@@ -407,3 +407,336 @@ fn the_program_started_to_read_usage_leaves_by_the_accounts_route_or_is_not_star
     assert!(why.contains("client certificate"), "{why}");
     assert!(!unread.exists(), "it was started");
 }
+
+/// A stand-in third-party account maker whose `models` answer can be scripted per call, to test the host's guard and
+/// last-good-with-age fallback for providers not ours.
+struct ScriptedModels {
+    kind: &'static str,
+    answer: Arc<std::sync::Mutex<Result<ModelListing, String>>>,
+}
+
+impl coqui_acp_api::AccountProviderOffers for ScriptedModels {}
+
+impl coqui_acp_api::AccountProvider for ScriptedModels {
+    fn describe(&self) -> Result<coqui_acp_api::AccountProviderInfo, ProviderError> {
+        Ok(coqui_acp_api::AccountProviderInfo::new("Scripted"))
+    }
+
+    fn offers(&self) -> Result<coqui_acp_api::AccountOffer, ProviderError> {
+        let mut offer = coqui_acp_api::AccountOffer::new();
+        offer.kinds = vec![
+            coqui_acp_api::AccountKindInfo::new(self.kind, "Scripted")
+                .provides([coqui_acp_api::standard::ANTHROPIC_API]),
+        ];
+        Ok(offer)
+    }
+
+    fn provides(&self, account: coqui_acp_api::AccountRef) -> Result<Vec<String>, ProviderError> {
+        if account.kind == self.kind {
+            Ok(vec![coqui_acp_api::standard::ANTHROPIC_API.to_owned()])
+        } else {
+            Err(ProviderError::bad_value("unknown kind"))
+        }
+    }
+
+    fn login(
+        &self,
+        _: coqui_acp_api::LoginRequest,
+        _: Object<dyn ProcessSpawner>,
+        _: Object<dyn coqui_acp_api::LoginPrompter>,
+    ) -> Result<coqui_acp_api::LoginOutcome, ProviderError> {
+        Err(ProviderError::new(
+            coqui_acp_api::guatiao::Status::GUATIAO_ERR_UNSUPPORTED,
+            "stand-in",
+        ))
+    }
+
+    fn renew(
+        &self,
+        _: coqui_acp_api::RenewRequest,
+        _: Object<dyn ProcessSpawner>,
+    ) -> Result<coqui_acp_api::RenewReport, ProviderError> {
+        Err(ProviderError::new(
+            coqui_acp_api::guatiao::Status::GUATIAO_ERR_UNSUPPORTED,
+            "stand-in",
+        ))
+    }
+
+    fn watch(
+        &self,
+        _: coqui_acp_api::WatchRequest,
+        _: Object<dyn ProcessSpawner>,
+        _: Object<dyn coqui_acp_api::AccountKeeper>,
+    ) -> Result<Object<dyn coqui_acp_api::AccountWatch>, ProviderError> {
+        Err(ProviderError::new(
+            coqui_acp_api::guatiao::Status::GUATIAO_ERR_UNSUPPORTED,
+            "stand-in",
+        ))
+    }
+
+    fn usage(
+        &self,
+        _: coqui_acp_api::AccountUsageQuery,
+        _: Object<dyn ProcessSpawner>,
+        _: Object<dyn coqui_acp_api::AccountKeeper>,
+    ) -> Result<coqui_acp_api::AccountUsage, ProviderError> {
+        Ok(coqui_acp_api::AccountUsage::unsupported("stand-in"))
+    }
+
+    fn signed_in(
+        &self,
+        _: coqui_acp_api::SignedInQuery,
+    ) -> Result<coqui_acp_api::SignedInCheck, ProviderError> {
+        Err(ProviderError::new(
+            coqui_acp_api::guatiao::Status::GUATIAO_ERR_UNSUPPORTED,
+            "stand-in",
+        ))
+    }
+
+    fn models(
+        &self,
+        _: coqui_acp_api::AccountModelsQuery,
+        _: Object<dyn ProcessSpawner>,
+        _: Object<dyn coqui_acp_api::AccountKeeper>,
+    ) -> Result<ModelListing, ProviderError> {
+        match self.answer.lock().expect("lock").clone() {
+            Ok(listing) => Ok(listing),
+            Err(why) => Err(ProviderError::new(
+                coqui_acp_api::guatiao::Status::GUATIAO_ERR_GONE,
+                &why,
+            )),
+        }
+    }
+}
+
+fn scripted_setup(
+    kind: &'static str,
+    account_id: &str,
+    first: Result<ModelListing, String>,
+) -> (
+    Dir,
+    Config,
+    Arc<Accounts>,
+    Arc<std::sync::Mutex<Result<ModelListing, String>>>,
+    crate::makers::stand_ins::Guard,
+) {
+    let dir = Dir::new();
+    let root = dir.0.join("accounts");
+    let store = Accounts::with_store(root.clone(), Box::new(FileStore::new(root))).expect("opens");
+    store
+        .store_login(
+            account_id,
+            &Credentials::from_iter([("api_key", "k-test")]),
+            None,
+        )
+        .expect("stored");
+    let answer = Arc::new(std::sync::Mutex::new(first));
+    let provider: Arc<dyn coqui_acp_api::AccountProvider> = Arc::new(ScriptedModels {
+        kind,
+        answer: Arc::clone(&answer),
+    });
+    let offers = provider.offers().expect("offers");
+    let guard = crate::makers::stand_ins::serving(vec![crate::makers::Maker::new(
+        "scripted_accounts",
+        offers,
+        provider,
+    )]);
+    let config = Config::from_str_in(
+        &format!(
+            "[host.agents.Claude]\nharness = \"claude\"\naccounts = [\"gw\"]\n\
+             [host.accounts.gw]\nkind = \"{kind}\"\nid = \"{account_id}\"\n"
+        ),
+        &dir.0,
+    )
+    .expect("parses");
+    (dir, config, store, answer, guard)
+}
+
+#[test]
+fn a_providers_empty_or_idless_list_is_a_named_failure_even_when_marked_known() {
+    let (_dir, config, store, answer, _guard) = scripted_setup(
+        "scripted-empty",
+        "id-scripted-empty",
+        Ok(ModelListing::of(Vec::new())),
+    );
+    let ask = |now: i64| {
+        entry_with(
+            &config,
+            "Claude",
+            &Asking {
+                account: Some(("gw".to_owned(), Arc::clone(&store))),
+                now: Some(now),
+                ..Asking::default()
+            },
+        )
+        .expect("an entry")
+    };
+    let empty = ask(1_700_000_000);
+    assert!(!empty.known, "{empty:?}");
+    assert_eq!(empty.unknown_kind, Some("failed"));
+    assert!(
+        empty
+            .unknown_because
+            .as_deref()
+            .is_some_and(|why| why.contains("empty")),
+        "{empty:?}"
+    );
+
+    *answer.lock().expect("lock") = Ok(ModelListing::of(vec![
+        ModelInfo::new(""),
+        ModelInfo::new("   "),
+    ]));
+    let idless = ask(1_700_000_001);
+    assert!(!idless.known, "{idless:?}");
+    assert_eq!(idless.unknown_kind, Some("failed"));
+    assert!(
+        idless
+            .unknown_because
+            .as_deref()
+            .is_some_and(|why| why.contains("no entry") && why.contains("2 read")),
+        "{idless:?}"
+    );
+}
+
+#[test]
+fn a_good_model_list_stays_with_its_age_and_reason_after_empty_idless_or_error() {
+    let (_dir, config, store, answer, _guard) = scripted_setup(
+        "scripted-keep",
+        "id-scripted-keep",
+        Ok(ModelListing::of(vec![
+            ModelInfo::new("model-alpha"),
+            ModelInfo::new("model-beta"),
+        ])),
+    );
+    let ask = |now: i64| {
+        entry_with(
+            &config,
+            "Claude",
+            &Asking {
+                account: Some(("gw".to_owned(), Arc::clone(&store))),
+                now: Some(now),
+                ..Asking::default()
+            },
+        )
+        .expect("an entry")
+    };
+
+    let t0 = 1_700_000_000;
+    let good = ask(t0);
+    assert!(good.known && good.stale_because.is_none() && good.age_seconds.is_none());
+    assert_eq!(good.listed_at, Some(t0));
+    assert_eq!(
+        good.models
+            .iter()
+            .map(|m| m.id.as_str())
+            .collect::<Vec<_>>(),
+        ["model-alpha", "model-beta"]
+    );
+
+    // After the 10-minute fresh window, an empty list, an id-less list, and a 500 error each serve the last good list
+    // with its age and the reason of the failure.
+    for (offset, next, expected_word) in [
+        (700_i64, Ok(ModelListing::of(Vec::new())), "empty"),
+        (
+            850_i64,
+            Ok(ModelListing::of(vec![ModelInfo::new("  ")])),
+            "no entry",
+        ),
+        (
+            1_000_i64,
+            Err("gateway returned HTTP 500".to_owned()),
+            "500",
+        ),
+    ] {
+        *answer.lock().expect("lock") = next;
+        let kept = ask(t0 + offset);
+        assert!(kept.known, "{kept:?}");
+        assert_eq!(
+            kept.models
+                .iter()
+                .map(|m| m.id.as_str())
+                .collect::<Vec<_>>(),
+            ["model-alpha", "model-beta"],
+            "{kept:?}"
+        );
+        assert_eq!(kept.age_seconds, Some(offset as u64), "{kept:?}");
+        assert_eq!(kept.listed_at, Some(t0), "{kept:?}");
+        assert!(
+            kept.stale_because
+                .as_deref()
+                .is_some_and(|why| why.contains(expected_word)),
+            "expected {expected_word:?} in {:?}",
+            kept.stale_because
+        );
+        let wire = kept.to_json();
+        assert_eq!(wire["known"], serde_json::json!(true));
+        assert_eq!(wire["age_seconds"], serde_json::json!(offset));
+        assert_eq!(wire["listed_at"], serde_json::json!(t0));
+        assert!(
+            wire["stale_because"]
+                .as_str()
+                .is_some_and(|why| why.contains(expected_word)),
+            "{wire}"
+        );
+    }
+
+    // A credential stored again (a renewal) asks afresh and still keeps the list when the provider fails.
+    store
+        .store_login(
+            "id-scripted-keep",
+            &Credentials::from_iter([("api_key", "k-renewed")]),
+            None,
+        )
+        .expect("stored");
+    let renewed = ask(t0 + 1_100);
+    assert!(renewed.known, "{renewed:?}");
+    assert_eq!(renewed.age_seconds, Some(1_100), "{renewed:?}");
+
+    // A fresh good answer replaces the stale list and clears the stale fields.
+    *answer.lock().expect("lock") = Ok(ModelListing::of(vec![ModelInfo::new("model-gamma")]));
+    let recovered = ask(t0 + 1_200);
+    assert!(
+        recovered.known && recovered.stale_because.is_none() && recovered.age_seconds.is_none()
+    );
+    assert_eq!(recovered.listed_at, Some(t0 + 1_200));
+    assert_eq!(
+        recovered
+            .models
+            .iter()
+            .map(|m| m.id.as_str())
+            .collect::<Vec<_>>(),
+        ["model-gamma"]
+    );
+}
+
+#[test]
+fn a_list_is_not_kept_past_an_answer_that_says_nobody_is_signed_in() {
+    let (_dir, config, store, answer, _guard) = scripted_setup(
+        "scripted-out",
+        "id-scripted-out",
+        Ok(ModelListing::of(vec![ModelInfo::new("model-alpha")])),
+    );
+    let ask = |now: i64| {
+        entry_with(
+            &config,
+            "Claude",
+            &Asking {
+                account: Some(("gw".to_owned(), Arc::clone(&store))),
+                now: Some(now),
+                ..Asking::default()
+            },
+        )
+        .expect("an entry")
+    };
+    let t0 = 1_700_000_000;
+    assert!(ask(t0).known);
+    *answer.lock().expect("lock") =
+        Ok(ModelListing::of(vec![ModelInfo::new("model-alpha")]).signed_out());
+    assert!(ask(t0 + 700).signed_out);
+    *answer.lock().expect("lock") = Err("gateway returned HTTP 500".to_owned());
+    let failed = ask(t0 + 800);
+    assert!(
+        !failed.known && failed.stale_because.is_none(),
+        "{failed:?}"
+    );
+}

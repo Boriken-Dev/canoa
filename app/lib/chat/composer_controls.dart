@@ -223,13 +223,23 @@ class ModelEffortChooser extends StatelessWidget {
       );
     }
     final connecting = session.status == SessionStatus.connecting;
+    final stale = draft && asked != null && asked.isStale;
+    final tooltip = stale
+        ? context.t('composer.models_stale', {
+            'age': readAgo(context, asked.staleAgeSeconds(DateTime.now())),
+            'because': asked.staleBecause!,
+          })
+        : _seenLabel(draft ? seen : null, context.t('composer.model_effort'));
     return InkWell(
       key: const Key('option-model'),
       borderRadius: BorderRadius.circular(8),
       onTap: connecting ? null : () => _open(context),
       child: Tooltip(
-        message: _seenLabel(draft ? seen : null, context.t('composer.model_effort')),
-        child: ComposerPill(label: label, icon: Icons.memory),
+        message: tooltip,
+        child: ComposerPill(
+          label: label,
+          icon: stale ? Icons.warning_amber_rounded : Icons.memory,
+        ),
       ),
     );
   }

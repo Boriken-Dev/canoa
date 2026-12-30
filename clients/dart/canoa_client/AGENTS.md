@@ -62,6 +62,7 @@ AgentMark? parseMarkSvg(String svg);
 AgentSource.hosted(String hostEntry, {...});  List<AgentSource> hostedSources(Iterable<HostListening> serving);
 String sourceKey(AgentSource source);  SourceCheck, SourceState, reconcileRows(...)
 SourceChoices, ModelChoice, ChoicesLoader, AccountChoicesLoader
+  // a failed or empty reading keeps the last good list: isStale, staleBecause, staleAgeSeconds(now), keptOnFailure(reason, now)
 // acp/agent_commands.dart: AgentCommand, parseCommand, usageFor.
 // control/host_listening.dart: HostListening.parse(line), what `serve` prints for an entry.
 // accounts/account_models.dart: AccountCatalog, AccountEntry, AccountInfo, PoolInfo, TurnAdvice, TurnRefused.

@@ -13,6 +13,7 @@ import '../brand.dart';
 import '../l10n/app_text.dart';
 import '../history/agent_switch.dart' show cannotTake;
 import '../listenable.dart';
+import '../rail/session_groups.dart' show ageLabel;
 import '../roles/role_control.dart';
 import '../session_store.dart';
 import '../sources/source_choices.dart' show ModelChoice;
@@ -417,6 +418,7 @@ class _SessionPickerState extends State<SessionPicker> {
   Widget _middle(BuildContext context, List<ConfigOption> options, List<_ModelRow> rows) {
     final look = context.chatLook;
     final source = session.source;
+    final choices = source == null ? null : store.choicesFor(session);
     final trouble = source == null ? null : sourceTrouble(source, store.choicesOf(source), accounts: kit.accountsFor(session));
     final modelOption = optionIn(options, OptionRole.model);
     final known = modelOption != null || pendingChoice(session, OptionRole.model) != null;
@@ -426,6 +428,30 @@ class _SessionPickerState extends State<SessionPicker> {
       if (roles != null) RoleControl(store: store, session: session, roles: roles, sources: kit.sourcesFor(session)),
       _environments(context),
       _accounts(context),
+      if (choices != null && choices.isStale && !_stars)
+        Padding(
+          key: const Key('picker-models-stale'),
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Row(children: [
+            Icon(Icons.warning_amber_rounded, size: 15, color: Theme.of(context).colorScheme.tertiary),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                context.t('picker.models_stale', {
+                  'age': readAgo(context, choices.staleAgeSeconds(DateTime.now())),
+                  'because': choices.staleBecause!,
+                }),
+                style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.tertiary),
+              ),
+            ),
+            if (source != null)
+              TextButton(
+                key: const Key('picker-models-retry'),
+                onPressed: () => unawaited(store.askChoicesAgain(source)),
+                child: Text(context.t('picker.try_again')),
+              ),
+          ]),
+        ),
       TextField(
         key: const Key('picker-search'),
         controller: _search,
@@ -830,4 +856,10 @@ class _SessionPickerState extends State<SessionPicker> {
     ]);
   }
 
+}
+
+/// How long ago something [seconds] old was read, in the app's language.
+String readAgo(BuildContext context, int seconds) {
+  final now = DateTime.now();
+  return seconds < 60 ? context.t('age.just_now') : context.t('age.ago', {'age': ageLabel(now, now.subtract(Duration(seconds: seconds)))});
 }

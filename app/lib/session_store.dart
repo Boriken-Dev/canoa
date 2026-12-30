@@ -288,9 +288,35 @@ class SessionStore extends ChangeNotifier implements AgentSecrets {
     return choicesLoader?.call(source);
   }
 
+  /// Combines a newly fetched listing [got] with [previous] (when both belong to the same account) so a failed or empty answer
+  /// never replaces a previously good model list.
+  static SourceChoices _mergeChoices(SourceChoices? previous, SourceChoices got, DateTime now) {
+    final hasChoices = got.models.isNotEmpty || got.modes.isNotEmpty;
+    final previousGood = previous != null && previous.known && (previous.models.isNotEmpty || previous.modes.isNotEmpty);
+    final badAnswer = !got.known || (!hasChoices && !got.signedOut);
+    if (badAnswer && got.unknownKind != UnknownKind.notInstalled && !got.signedOut && previousGood) {
+      return previous.keptOnFailure(got.unknownBecause ?? 'the provider returned an empty model list', now);
+    }
+    if (got.known && !hasChoices && !got.signedOut) {
+      return SourceChoices(
+        known: false,
+        unknownKind: UnknownKind.failed,
+        unknownBecause: got.unknownBecause ?? 'the provider returned an empty model list',
+        programVersion: got.programVersion,
+        cacheLifetime: got.cacheLifetime,
+        cacheLifetimeSetting: got.cacheLifetimeSetting,
+        cacheChoices: got.cacheChoices,
+        members: got.members,
+        fetchedAt: now,
+      );
+    }
+    return got.at(now);
+  }
+
   /// Asks for [source]'s choices as [account] (the source's default when null) unless they are held for that account and
   /// recent, or being asked now. A source whose provider cannot say, or a host that cannot be asked, leaves the composer
-  /// saying why, or that its choices come after the agent starts.
+  /// saying why, or that its choices come after the agent starts. A failed or empty answer never replaces a good list for the
+  /// same account.
   void _askChoices(AgentSource? source, {String? account}) {
     if (choicesLoader == null || source == null) return;
     final key = sourceKey(source);
@@ -301,6 +327,7 @@ class SessionStore extends ChangeNotifier implements AgentSecrets {
     if (same && _asking.contains(key)) return;
     if (same &&
         held != null &&
+        !held.isStale &&
         DateTime.now().difference(held.fetchedAt) < choicesLife) {
       return;
     }
@@ -311,15 +338,23 @@ class SessionStore extends ChangeNotifier implements AgentSecrets {
       try {
         final got = await _loadChoices(source, as);
         if (got != null && !_disposed && _asks[key] == mine) {
-          _choices[key] = got.at(DateTime.now());
+          final previous = _answeredAs[key] == as ? _choices[key] : null;
+          final merged = _mergeChoices(previous, got, DateTime.now());
+          _choices[key] = merged;
           _answeredAs[key] = as;
-          _dropUnlistedModels(key, as, got);
+          if (!merged.isStale) _dropUnlistedModels(key, as, merged);
           _settlePresets();
         }
       } catch (error) {
         debugPrint(
           '${Brand.name}: choices of ${source.label} could not be asked: ${reasonOf(error)}',
         );
+        if (!_disposed && _asks[key] == mine) {
+          final previous = _answeredAs[key] == as ? _choices[key] : null;
+          if (previous != null && previous.known && (previous.models.isNotEmpty || previous.modes.isNotEmpty)) {
+            _choices[key] = previous.keptOnFailure(reasonOf(error), DateTime.now());
+          }
+        }
       } finally {
         if (_asks[key] == mine) _asking.remove(key);
         if (!_disposed) notifyListeners();
@@ -342,25 +377,33 @@ class SessionStore extends ChangeNotifier implements AgentSecrets {
   }
 
   /// Asks the host for [source]'s choices again now, whatever is held, and tells whoever listens; what it answers, or what was
-  /// held when the host cannot be asked.
+  /// held (marked stale with the reason) when the host cannot be asked or answers empty.
   Future<SourceChoices?> askChoicesAgain(AgentSource source) async {
     if (choicesLoader == null) return choicesOf(source);
     final key = sourceKey(source);
+    final as = _askedAs.containsKey(key)
+        ? _askedAs[key]
+        : defaultAccountOf?.call(source);
+    final effective = as == machineLogin ? null : as;
+    _askedAs[key] = effective;
+    final previous = _answeredAs[key] == effective ? _choices[key] : null;
     try {
-      final as = _askedAs.containsKey(key)
-          ? _askedAs[key]
-          : defaultAccountOf?.call(source);
-      _askedAs[key] = as;
-      final got = await _loadChoices(source, as);
+      final got = await _loadChoices(source, effective);
       if (got != null && !_disposed) {
-        _choices[key] = got.at(DateTime.now());
-        _answeredAs[key] = as;
+        final merged = _mergeChoices(previous, got, DateTime.now());
+        _choices[key] = merged;
+        _answeredAs[key] = effective;
+        if (!merged.isStale) _dropUnlistedModels(key, effective, merged);
         notifyListeners();
       }
     } catch (error) {
       debugPrint(
         '${Brand.name}: choices of ${source.label} could not be asked: ${reasonOf(error)}',
       );
+      if (!_disposed && previous != null && previous.known && (previous.models.isNotEmpty || previous.modes.isNotEmpty)) {
+        _choices[key] = previous.keptOnFailure(reasonOf(error), DateTime.now());
+        notifyListeners();
+      }
     }
     return choicesOf(source);
   }

@@ -16,11 +16,12 @@ use std::sync::Mutex;
 use std::sync::mpsc;
 
 use coqui_acp_api::guatiao::library::Object;
+use coqui_acp_api::guatiao::{FromValue, Schema, ToValue};
 use coqui_acp_api::{
     AccountGrant, AccountKeeper, AccountModelsQuery, AccountProvider, AcpHarness, CacheLifetime,
     HARNESS_LOGIN, LOCAL_ACCOUNT, ModelInfo, ModelListing, ProcessSpawner, UnknownKind,
 };
-use coqui_acp_pool::SharedCache;
+use coqui_acp_pool::DEFAULT_MAX_ENTRIES;
 use serde_json::{Map, Value, json};
 
 use crate::spawn::{Command, Stdio};
@@ -45,10 +46,83 @@ pub const PROBE_WAIT: Duration = Duration::from_secs(20);
 /// How long what an account's provider listed is kept, in seconds.
 const LISTED_FOR: i64 = 600;
 
-/// What an account's provider listed, kept for [`LISTED_FOR`] by the account, the entry's provider and what the host knew when it
-/// was asked: [`listing_key`] holds no credential, and a listing that was not read, is empty or says nobody is signed in is never
-/// put here.
-static LISTED_MODELS: SharedCache<ModelListing> = SharedCache::new(LISTED_FOR);
+/// One good model listing kept in memory, with when it was read and the state it was read in.
+#[derive(Clone, Debug)]
+struct KeptListing {
+    state: String,
+    listed_at: i64,
+    listing: ModelListing,
+}
+
+/// Which account's listing is kept, and the state of it and of the host that the listing was read in. A listing is served fresh
+/// only in the same state; after a failure the account's last good one is served whatever the state, so a renewed credential or
+/// an edited canoa.cfg does not lose it.
+struct ListingKey {
+    account: String,
+    state: String,
+}
+
+/// Each account's last good model listing, kept for as long as the host runs: served fresh for [`LISTED_FOR`], and after that
+/// only when a later lookup fails or comes back empty. No credential is in a key, and a listing that was not read, is empty or
+/// says nobody is signed in is never put here.
+struct ModelCache(Mutex<BTreeMap<String, KeptListing>>);
+
+impl ModelCache {
+    const fn new() -> Self {
+        Self(Mutex::new(BTreeMap::new()))
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, KeptListing>> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The listing read in this state less than [`LISTED_FOR`] seconds before `now`.
+    fn fresh(&self, key: &ListingKey, now: i64) -> Option<KeptListing> {
+        self.lock()
+            .get(&key.account)
+            .filter(|kept| {
+                kept.state == key.state && now.saturating_sub(kept.listed_at) < LISTED_FOR
+            })
+            .cloned()
+    }
+
+    /// The account's last good listing, whatever its age.
+    fn last_good(&self, key: &ListingKey) -> Option<KeptListing> {
+        self.lock().get(&key.account).cloned()
+    }
+
+    /// Keeps `listing` as the account's, read at `now`, dropping the oldest entry when the cache is full.
+    fn put(&self, key: ListingKey, listing: ModelListing, now: i64) {
+        let mut held = self.lock();
+        held.insert(
+            key.account,
+            KeptListing {
+                state: key.state,
+                listed_at: now,
+                listing,
+            },
+        );
+        while held.len() > DEFAULT_MAX_ENTRIES {
+            let oldest = held
+                .iter()
+                .min_by_key(|(_, kept)| kept.listed_at)
+                .map(|(account, _)| account.clone());
+            match oldest {
+                Some(account) => held.remove(&account),
+                None => break,
+            };
+        }
+    }
+
+    /// Drops the account's listing: it is no longer what it lists once nobody is signed in.
+    fn forget(&self, key: &ListingKey) {
+        self.lock().remove(&key.account);
+    }
+}
+
+static LISTED_MODELS: ModelCache = ModelCache::new();
 
 /// What a probe session answered, by the entry, its program and the program's version: asked once per version.
 static PROBED: Mutex<BTreeMap<String, Choices>> = Mutex::new(BTreeMap::new());
@@ -65,6 +139,9 @@ pub struct Asking {
     /// Whether the account may be any of the provider's, as for the person at this computer or a key trusted with accounts, and
     /// not only one the entry lists.
     pub(crate) any_account: bool,
+    /// Unix seconds to treat as now, for tests; `None` uses the system clock.
+    #[cfg(test)]
+    pub(crate) now: Option<i64>,
 }
 
 impl Default for Asking {
@@ -73,7 +150,19 @@ impl Default for Asking {
             wait: PROBE_WAIT,
             account: None,
             any_account: false,
+            #[cfg(test)]
+            now: None,
         }
+    }
+}
+
+impl Asking {
+    fn clock(&self) -> i64 {
+        #[cfg(test)]
+        if let Some(now) = self.now {
+            return now;
+        }
+        unix_now()
     }
 }
 
@@ -88,6 +177,12 @@ pub struct Choices {
     /// What kind of reason that is, when the provider could not be started: `not_installed` or `failed`; `None` for a source
     /// that lists its models only in its session.
     pub unknown_kind: Option<&'static str>,
+    /// Why the last attempt to refresh the model list failed, when serving the last good list instead of an empty or failed one.
+    pub stale_because: Option<String>,
+    /// How old the served good list is, in seconds, when [`Self::stale_because`] is set.
+    pub age_seconds: Option<u64>,
+    /// When the served good list was read, in Unix seconds, when known.
+    pub listed_at: Option<i64>,
     /// Whether the provider listed its models and says nobody is signed in on the machine's own login.
     pub signed_out: bool,
     /// The models in the provider's order, each with its own efforts.
@@ -114,12 +209,80 @@ pub struct Choices {
     pub members: Vec<(String, Option<String>)>,
 }
 
+/// Wire shape of a prompt-cache lifetime choice in `Choices`.
+#[derive(ToValue, FromValue, Schema, Clone, Debug, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct CacheChoiceWire {
+    id: String,
+    label: String,
+}
+
+/// Wire shape of a session mode in `Choices`.
+#[derive(ToValue, FromValue, Schema, Clone, Debug, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct ModeWire {
+    id: String,
+    name: String,
+}
+
+/// Wire shape of one model entry in `Choices`.
+#[derive(ToValue, FromValue, Schema, Clone, Debug, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct ModelWire {
+    id: String,
+    name: Option<String>,
+    description: Option<String>,
+    resolved: Option<String>,
+    version: Option<String>,
+    #[map(default)]
+    efforts: Vec<String>,
+    default_effort: Option<String>,
+    capabilities: Option<Vec<String>>,
+    is_default: Option<bool>,
+    accounts: Option<Vec<String>>,
+}
+
+/// Wire shape of a pool member's listing outcome in `Choices`.
+#[derive(ToValue, FromValue, Schema, Clone, Debug, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct PoolAccountWire {
+    name: String,
+    listed: bool,
+    why: Option<String>,
+}
+
+/// Wire shape of `Choices`, as `canoa options --format json` and `options/choices` answer it.
+#[derive(ToValue, FromValue, Schema, Clone, Debug, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct ChoicesWire {
+    known: bool,
+    unknown_because: Option<String>,
+    unknown_kind: Option<String>,
+    stale_because: Option<String>,
+    age_seconds: Option<u64>,
+    listed_at: Option<i64>,
+    signed_out: Option<bool>,
+    program: Option<String>,
+    program_version: Option<String>,
+    cache_lifetime: Option<String>,
+    cache_lifetime_setting: Option<String>,
+    cache_choices: Option<Vec<CacheChoiceWire>>,
+    default_mode: Option<String>,
+    modes: Option<Vec<ModeWire>>,
+    #[map(default)]
+    models: Vec<ModelWire>,
+    accounts: Option<Vec<PoolAccountWire>>,
+}
+
 impl Choices {
     fn unknown(why: impl Into<String>) -> Self {
         Self {
             known: false,
             unknown_because: Some(why.into()),
             unknown_kind: None,
+            stale_because: None,
+            age_seconds: None,
+            listed_at: None,
             signed_out: false,
             models: Vec::new(),
             modes: Vec::new(),
@@ -157,103 +320,84 @@ impl Choices {
         }
     }
 
+    fn to_wire(&self) -> ChoicesWire {
+        let models = self
+            .models
+            .iter()
+            .enumerate()
+            .map(|(index, model)| ModelWire {
+                id: model.id.clone(),
+                name: model.name.clone(),
+                description: model.description.clone(),
+                resolved: model.resolved.clone(),
+                version: model.version.clone(),
+                efforts: model.efforts.clone(),
+                default_effort: model.default_effort.clone(),
+                capabilities: (!model.capabilities.is_empty()).then(|| model.capabilities.clone()),
+                is_default: model.is_default.then_some(true),
+                accounts: self.model_accounts.get(index).cloned(),
+            })
+            .collect();
+        ChoicesWire {
+            known: self.known,
+            unknown_because: self.unknown_because.clone(),
+            unknown_kind: self.unknown_kind.map(str::to_owned),
+            stale_because: self.stale_because.clone(),
+            age_seconds: self.age_seconds,
+            listed_at: self.listed_at,
+            signed_out: self.signed_out.then_some(true),
+            program: self.program.clone(),
+            program_version: self.program_version.clone(),
+            cache_lifetime: self.cache_lifetime.clone(),
+            cache_lifetime_setting: self.configured_cache_lifetime.clone(),
+            cache_choices: (!self.cache_choices.is_empty()).then(|| {
+                self.cache_choices
+                    .iter()
+                    .map(|(lifetime, label)| CacheChoiceWire {
+                        id: cache_lifetime_name(*lifetime).to_owned(),
+                        label: label.clone(),
+                    })
+                    .collect()
+            }),
+            default_mode: self.default_mode.clone(),
+            modes: (!self.modes.is_empty()).then(|| {
+                self.modes
+                    .iter()
+                    .map(|(id, name)| ModeWire {
+                        id: id.clone(),
+                        name: name.clone(),
+                    })
+                    .collect()
+            }),
+            models,
+            accounts: (!self.members.is_empty()).then(|| {
+                self.members
+                    .iter()
+                    .map(|(name, why)| PoolAccountWire {
+                        name: name.clone(),
+                        listed: why.is_none(),
+                        why: why.clone(),
+                    })
+                    .collect()
+            }),
+        }
+    }
+
     /// The choices as one JSON object: `known`, `unknown_because` and `unknown_kind` (`not_installed` or `failed`) when
-    /// not known, `signed_out` when true, `program`, `program_version`,
+    /// not known, `stale_because`, `age_seconds` and `listed_at` when serving a last good list after a failure,
+    /// `signed_out` when true, `program`, `program_version`,
     /// `cache_lifetime` (the provider's sentence on what it does with the prompt-cache lifetime),
     /// `cache_choices` (`[{id, label}]`, the lifetimes it honours beyond the default; absent when none) and
     /// `modes` (`[{id, name}]`, with `default_mode`, for a program that lists them in its session) and
     /// `models`, each `{id, name?, description?, resolved?, version?, efforts, default_effort?, capabilities?, is_default?}`.
     #[must_use]
     pub fn to_json(&self) -> Value {
-        let mut out = Map::new();
-        out.insert("known".into(), json!(self.known));
-        let mut put = |key: &str, value: &Option<String>| {
-            if let Some(value) = value {
-                out.insert(key.into(), json!(value));
-            }
-        };
-        put("unknown_because", &self.unknown_because);
-        put("program", &self.program);
-        put("program_version", &self.program_version);
-        put("cache_lifetime", &self.cache_lifetime);
-        put("cache_lifetime_setting", &self.configured_cache_lifetime);
-        put("default_mode", &self.default_mode);
-        if !self.cache_choices.is_empty() {
-            out.insert(
-                "cache_choices".into(),
-                Value::Array(
-                    self.cache_choices
-                        .iter()
-                        .map(|(lifetime, label)| {
-                            json!({"id": cache_lifetime_name(*lifetime), "label": label})
-                        })
-                        .collect(),
-                ),
-            );
-        }
-        if let Some(kind) = self.unknown_kind {
-            out.insert("unknown_kind".into(), json!(kind));
-        }
-        if self.signed_out {
-            out.insert("signed_out".into(), json!(true));
-        }
-        if !self.modes.is_empty() {
-            out.insert(
-                "modes".into(),
-                Value::Array(
-                    self.modes
-                        .iter()
-                        .map(|(id, name)| json!({"id": id, "name": name}))
-                        .collect(),
-                ),
-            );
-        }
-        let mut models: Vec<Value> = self.models.iter().map(model_json).collect();
-        for (model, accounts) in models.iter_mut().zip(&self.model_accounts) {
-            model["accounts"] = json!(accounts);
-        }
-        out.insert("models".into(), Value::Array(models));
-        if !self.members.is_empty() {
-            out.insert(
-                "accounts".into(),
-                Value::Array(
-                    self.members
-                        .iter()
-                        .map(|(name, why)| match why {
-                            Some(why) => json!({"name": name, "listed": false, "why": why}),
-                            None => json!({"name": name, "listed": true}),
-                        })
-                        .collect(),
-                ),
-            );
-        }
-        Value::Object(out)
+        let value = self
+            .to_wire()
+            .to_value()
+            .unwrap_or_else(|_| coqui_acp_api::guatiao::Value::null());
+        serde_json::to_value(guatiao_serde::Serializable::from(&value)).unwrap_or(Value::Null)
     }
-}
-
-fn model_json(model: &ModelInfo) -> Value {
-    let mut out = Map::new();
-    out.insert("id".into(), json!(model.id));
-    for (key, value) in [
-        ("name", &model.name),
-        ("description", &model.description),
-        ("resolved", &model.resolved),
-        ("version", &model.version),
-        ("default_effort", &model.default_effort),
-    ] {
-        if let Some(value) = value {
-            out.insert(key.into(), json!(value));
-        }
-    }
-    out.insert("efforts".into(), json!(model.efforts));
-    // What the model can do; absent when the provider reports none, which is not the same as none.
-    if !model.capabilities.is_empty() {
-        out.insert("capabilities".into(), json!(model.capabilities));
-    }
-    if model.is_default {
-        out.insert("is_default".into(), json!(true));
-    }
-    Value::Object(out)
 }
 
 /// What a built-in harness offers, run as the `canoa agent` command would run it: `executable` when given, else the
@@ -290,6 +434,7 @@ pub fn preset(harness: &str, executable: Option<&OsStr>) -> Choices {
                 connection.harness.as_ref(),
                 (connection.spawner, NoAccounts.into_object()),
                 Who::Local,
+                unix_now(),
             )
         }
         Err(error) => Choices::failed(error.to_string()),
@@ -329,11 +474,19 @@ pub fn entry_with(config: &Config, name: &str, asking: &Asking) -> Option<Choice
                         )));
                     }
                     match built.pool_named(account, asking.any_account) {
-                        Some(pool) => pool_choices(config, &built, pool, asking.any_account),
-                        None => as_account(config, &built, account, asking.any_account),
+                        Some(pool) => {
+                            pool_choices(config, &built, pool, asking.any_account, asking.clock())
+                        }
+                        None => as_account_at(
+                            config,
+                            &built,
+                            account,
+                            asking.any_account,
+                            asking.clock(),
+                        ),
                     }
                 }
-                None => as_local(&built),
+                None => as_local_at(&built, asking.clock()),
             };
             choices.configured_cache_lifetime = options
                 .cache_lifetime
@@ -462,12 +615,17 @@ fn other_harness(config: &Config, held: &crate::accounts::Held, runs: &str) -> O
 
 /// What the harness lists on the login it has where it runs, as the automatic `local` account is.
 pub(crate) fn as_local(built: &kind::Harness) -> Choices {
+    as_local_at(built, unix_now())
+}
+
+fn as_local_at(built: &kind::Harness, now: i64) -> Choices {
     let connection = built.connection(None, None, CacheLifetime::Default);
     ask(
         built,
         connection.harness.as_ref(),
         (connection.spawner, NoAccounts.into_object()),
         Who::Local,
+        now,
     )
 }
 
@@ -480,6 +638,16 @@ pub(crate) fn as_account(
     account: &str,
     any: bool,
 ) -> Choices {
+    as_account_at(config, built, account, any, unix_now())
+}
+
+fn as_account_at(
+    config: &Config,
+    built: &kind::Harness,
+    account: &str,
+    any: bool,
+    now: i64,
+) -> Choices {
     if built.accounts_host().is_none() {
         return Choices::failed(format!("{} offers no accounts", built.id()));
     }
@@ -487,7 +655,7 @@ pub(crate) fn as_account(
         Ok(taken) => taken,
         Err(refusal) => return Choices::failed(refusal.client_reason()),
     };
-    held_choices(config, built, &held)
+    held_choices(config, built, &held, now)
 }
 
 /// Who made the account a call lists the models of, when it was not the harness's own provider: that provider, and the number of the
@@ -518,7 +686,12 @@ fn maker_of(config: &Config, built: &kind::Harness, held: &Held) -> Result<Maker
 }
 
 /// What the account `held` lists, asked as [`as_account`] asks it, of an account a connection already holds: it is not held again.
-pub(crate) fn held_choices(config: &Config, built: &kind::Harness, held: &Held) -> Choices {
+pub(crate) fn held_choices(
+    config: &Config,
+    built: &kind::Harness,
+    held: &Held,
+    now: i64,
+) -> Choices {
     let owner = match maker_of(config, built, held) {
         Ok(owner) => owner,
         Err(why) => return Choices::failed(why),
@@ -534,22 +707,13 @@ pub(crate) fn held_choices(config: &Config, built: &kind::Harness, held: &Held) 
         connection.harness.as_ref(),
         (connection.spawner, keeper),
         Who::Held(held, owner.map(|(provider, _)| provider)),
+        now,
     )
 }
 
 /// The models the account `held` lists and nothing else of it: what a session's model choices are kept to asks no more of the
 /// program than the listing takes (no version, no description of it), and a listing read in the last ten minutes is not asked again.
 pub(crate) fn held_models(config: &Config, built: &kind::Harness, held: &Held) -> ModelListing {
-    if let Some(listing) = held.gateway_models() {
-        return listing;
-    }
-    let way = match account_way(held.id()) {
-        Ok(way) => way,
-        Err(failure) => return ModelListing::unavailable(UnknownKind::Failed, failure.to_string()),
-    };
-    if let Some(kept) = LISTED_MODELS.get(&listing_key(built, held, &way), unix_now()) {
-        return kept;
-    }
     let owner = match maker_of(config, built, held) {
         Ok(owner) => owner,
         Err(why) => return ModelListing::unavailable(UnknownKind::Failed, why),
@@ -560,13 +724,13 @@ pub(crate) fn held_models(config: &Config, built: &kind::Harness, held: &Held) -
             .as_ref()
             .map_or_else(|| built.plain_source(), |(_, source)| *source),
     );
-    way.run(held.id(), || {
-        models_of(
-            built,
-            (connection.spawner, keeper),
-            Who::Held(held, owner.map(|(provider, _)| provider)),
-        )
-    })
+    models_of_at(
+        built,
+        (connection.spawner, keeper),
+        Who::Held(held, owner.map(|(provider, _)| provider)),
+        unix_now(),
+    )
+    .listing
 }
 
 /// A number that tells `text` from other text.
@@ -577,21 +741,20 @@ fn digest(text: &str) -> u64 {
     hasher.finish()
 }
 
-/// What a listing the account `held` gave stands under: the account (its id, kind, maker, settings and how many times its
-/// credentials were stored, never a credential), the entry's provider, canoa.cfg's entries and accounts as the host read them, the
-/// route the account leaves by, and how many times the host's accounts and files were said to have moved (a sign-in, a sign-out,
-/// a change of an account or of canoa.cfg). A listing of another state is another key, so it is asked again.
-fn listing_key(built: &kind::Harness, held: &Held, way: &Way) -> String {
+/// The key of what the account `held` lists for `built`'s harness, asked the way `way` leaves.
+fn listing_key(built: &kind::Harness, held: &Held, way: &Way) -> ListingKey {
     let config = built.config().map_or(0, |config| {
         digest(&format!("{:?}", (&config.entries, &config.accounts)))
     });
     let route = digest(way.mark());
-    format!(
-        "{}\0{}\0{config:x}\0{route:x}\0{}",
-        built.id(),
-        held.stamp(),
-        crate::setup::generation()
-    )
+    ListingKey {
+        account: format!("{}\0{}", built.id(), held.identity()),
+        state: format!(
+            "{}\0{config:x}\0{route:x}\0{}",
+            held.revision(),
+            crate::setup::generation()
+        ),
+    }
 }
 
 /// What a pool lists: the models any of its accounts a connection may use lists, each once, with the accounts that list it. A
@@ -601,21 +764,32 @@ pub(crate) fn pool_choices(
     built: &kind::Harness,
     pool: &coqui_acp_pool::accounts::EntryPool,
     any: bool,
+    now: i64,
 ) -> Choices {
     let mut merged = Choices::unknown("no account of the pool listed its models");
     let mut models: Vec<ModelInfo> = Vec::new();
     let mut of: Vec<Vec<String>> = Vec::new();
+    let mut stale: Option<(u64, Option<i64>, String)> = None;
     for member in pool.usable(any) {
-        let one = as_account(config, built, &member.name, any);
+        let one = as_account_at(config, built, &member.name, any, now);
         let why = (!one.known).then(|| {
             one.unknown_because
                 .clone()
                 .unwrap_or_else(|| "it lists no models before a session".to_owned())
         });
+        if let Some(reason) = &one.stale_because {
+            let age = one.age_seconds.unwrap_or(0);
+            if stale.as_ref().is_none_or(|(best, ..)| age > *best) {
+                stale = Some((age, one.listed_at, format!("{}: {reason}", member.name)));
+            }
+        }
         if one.known && !merged.known {
             merged = Choices {
                 models: Vec::new(),
                 members: Vec::new(),
+                stale_because: None,
+                age_seconds: None,
+                listed_at: None,
                 ..one.clone()
             };
         }
@@ -629,6 +803,11 @@ pub(crate) fn pool_choices(
             }
         }
         merged.members.push((member.name.clone(), why));
+    }
+    if let Some((age, listed_at, reason)) = stale {
+        merged.stale_because = Some(reason);
+        merged.age_seconds = Some(age);
+        merged.listed_at = listed_at;
     }
     merged.models = models;
     merged.model_accounts = of;
@@ -702,29 +881,120 @@ enum Who<'a> {
     Held(&'a Held, Option<Arc<dyn AccountProvider>>),
 }
 
+/// What a model lookup answered: the listing itself, when it was read, and (when a failure fell back to the last good list)
+/// why the refresh failed and how old the kept list is.
+struct LookedUp {
+    listing: ModelListing,
+    listed_at: Option<i64>,
+    stale_because: Option<String>,
+    age_seconds: Option<u64>,
+}
+
+/// Guards a provider's answer so an empty or id-less list is always a named failure, even for providers not ours.
+fn guard_listing(listing: ModelListing) -> ModelListing {
+    if !listing.known || listing.signed_out {
+        return listing;
+    }
+    ModelListing::read(
+        "the provider's model list",
+        listing.models.len(),
+        listing.models,
+    )
+}
+
+/// The key of what a harness lists on the login it has where it runs.
+fn local_listing_key(built: &kind::Harness) -> ListingKey {
+    ListingKey {
+        account: format!(
+            "{}\0local\0{}",
+            built.id(),
+            built.login_usage_id().unwrap_or_default()
+        ),
+        state: String::new(),
+    }
+}
+
+/// Finishes a lookup against [`LISTED_MODELS`]: stores a good listing, and on failure serves the last good listing kept in memory
+/// with its age and the failure reason.
+fn settle_listing(key: ListingKey, raw: ModelListing, now: i64) -> LookedUp {
+    let listing = guard_listing(raw);
+    if listing.known && !listing.models.is_empty() && !listing.signed_out {
+        LISTED_MODELS.put(key, listing.clone(), now);
+        return LookedUp {
+            listing,
+            listed_at: Some(now),
+            stale_because: None,
+            age_seconds: None,
+        };
+    }
+    if listing.signed_out {
+        LISTED_MODELS.forget(&key);
+    } else if !listing.known
+        && listing.unknown_kind != Some(UnknownKind::NotInstalled)
+        && let Some(kept) = LISTED_MODELS.last_good(&key)
+    {
+        let reason = listing
+            .unknown_because
+            .unwrap_or_else(|| "the provider could not list its models".to_owned());
+        let age = u64::try_from(now.saturating_sub(kept.listed_at)).unwrap_or(0);
+        return LookedUp {
+            listing: kept.listing,
+            listed_at: Some(kept.listed_at),
+            stale_because: Some(reason),
+            age_seconds: Some(age),
+        };
+    }
+    LookedUp {
+        listing,
+        listed_at: None,
+        stale_because: None,
+        age_seconds: None,
+    }
+}
+
 /// The models of the account asked for, as the account provider of its kind lists them (an account a gateway serves is listed by
-/// the gateway's own model, which no account provider describes). What an account listed is kept for ten minutes.
-fn models_of(
+/// the gateway's own model, which no account provider describes). A good listing is served fresh for ten minutes and kept for as
+/// long as the host runs so a later failure or empty answer serves it with its age and the reason of the failure.
+fn models_of_at(
     built: &kind::Harness,
     (spawner, keeper): (Object<dyn ProcessSpawner>, Object<dyn AccountKeeper>),
     who: Who<'_>,
-) -> ModelListing {
-    let (grant, other, kept) = match who {
-        Who::Local => (AccountGrant::new(LOCAL_ACCOUNT, HARNESS_LOGIN), None, None),
+    now: i64,
+) -> LookedUp {
+    let (grant, other, key, way) = match who {
+        Who::Local => (
+            AccountGrant::new(LOCAL_ACCOUNT, HARNESS_LOGIN),
+            None,
+            local_listing_key(built),
+            None,
+        ),
         Who::Held(held, other) => {
-            if let Some(listing) = held.gateway_models() {
-                return listing;
-            }
             // A route that cannot be used refuses here: an earlier listing would hide that.
             let way = match account_way(held.id()) {
                 Ok(way) => way,
                 Err(failure) => {
-                    return ModelListing::unavailable(UnknownKind::Failed, failure.to_string());
+                    return LookedUp {
+                        listing: ModelListing::unavailable(
+                            UnknownKind::Failed,
+                            failure.to_string(),
+                        ),
+                        listed_at: None,
+                        stale_because: None,
+                        age_seconds: None,
+                    };
                 }
             };
             let key = listing_key(built, held, &way);
-            if let Some(kept) = LISTED_MODELS.get(&key, unix_now()) {
-                return kept;
+            if let Some(kept) = LISTED_MODELS.fresh(&key, now) {
+                return LookedUp {
+                    listing: kept.listing,
+                    listed_at: Some(kept.listed_at),
+                    stale_because: None,
+                    age_seconds: None,
+                };
+            }
+            if let Some(listing) = held.gateway_models() {
+                return settle_listing(key, listing, now);
             }
             // The account's own provider, a maker included, is given every credential the account holds.
             (
@@ -734,7 +1004,8 @@ fn models_of(
                     held.grant()
                 },
                 other,
-                Some((key, way)),
+                key,
+                Some(way),
             )
         }
     };
@@ -742,24 +1013,24 @@ fn models_of(
         Some(provider) => provider,
         None => match built.account_provider() {
             Ok(provider) => Arc::clone(provider),
-            Err(why) => return ModelListing::unknown(why),
+            Err(why) => {
+                return LookedUp {
+                    listing: ModelListing::unknown(why),
+                    listed_at: None,
+                    stale_because: None,
+                    age_seconds: None,
+                };
+            }
         },
     };
     let id = grant.id.clone();
     let ask = || provider.models(AccountModelsQuery::new(grant), spawner, keeper);
-    let listing = match &kept {
-        Some((_, way)) => way.run(&id, ask),
+    let raw = match &way {
+        Some(way) => way.run(&id, ask),
         None => ask(),
     }
     .unwrap_or_else(|error| ModelListing::unavailable(UnknownKind::Failed, error.message()));
-    if let Some((key, _)) = kept
-        && listing.known
-        && !listing.models.is_empty()
-        && !listing.signed_out
-    {
-        LISTED_MODELS.put(key, listing.clone(), unix_now());
-    }
-    listing
+    settle_listing(key, raw, now)
 }
 
 /// Asks the account provider for the models of the account `who` names, and `harness` for its program and its version. The
@@ -769,8 +1040,10 @@ fn ask(
     harness: &dyn AcpHarness,
     handed: (Object<dyn ProcessSpawner>, Object<dyn AccountKeeper>),
     who: Who<'_>,
+    now: i64,
 ) -> Choices {
-    let listing = models_of(built, handed, who);
+    let looked = models_of_at(built, handed, who, now);
+    let listing = looked.listing;
     let info = harness.describe().ok();
     let program = harness.program().ok().flatten();
     let program_version = program.as_deref().and_then(version_of);
@@ -781,6 +1054,9 @@ fn ask(
             UnknownKind::NotInstalled => "not_installed",
             _ => "failed",
         }),
+        stale_because: looked.stale_because,
+        age_seconds: looked.age_seconds,
+        listed_at: looked.listed_at,
         signed_out: listing.signed_out,
         models: listing.models,
         modes: Vec::new(),

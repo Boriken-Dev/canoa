@@ -58,6 +58,7 @@ final class ModelChoice {
     if (json is! Map || json['id'] is! String) return null;
     String? text(String key) => json[key] is String ? json[key] as String : null;
     final id = json['id'] as String;
+    if (id.trim().isEmpty) return null;
     return ModelChoice(
       id: id,
       name: text('name') ?? id,
@@ -127,6 +128,9 @@ final class SourceChoices {
     required this.known,
     this.unknownBecause,
     this.unknownKind,
+    this.staleBecause,
+    this.ageSeconds,
+    this.listedAt,
     this.signedOut = false,
     this.models = const [],
     this.modes = const [],
@@ -136,14 +140,26 @@ final class SourceChoices {
     this.cacheLifetimeSetting,
     this.cacheChoices = const [],
     this.members = const [],
-    this._fetchedAt,
-  });
+    DateTime? fetchedAt,
+  }) : _fetchedAt = fetchedAt;
 
   final bool known;
   final String? unknownBecause;
 
   /// Why the provider could not be asked at all, when it could not be started.
   final UnknownKind? unknownKind;
+
+  /// Why the latest refresh failed when serving a previously good model list.
+  final String? staleBecause;
+
+  /// Age in seconds of the served good model list when [staleBecause] is set.
+  final int? ageSeconds;
+
+  /// Unix seconds when the good model list was originally read, when reported.
+  final int? listedAt;
+
+  /// Whether this listing is a previously good list kept after a refresh failure.
+  bool get isStale => staleBecause != null;
 
   /// Whether the provider listed its models and says nobody is signed in on the machine's own login. Says nothing of an
   /// account the host applies.
@@ -186,6 +202,9 @@ final class SourceChoices {
         known: known,
         unknownBecause: unknownBecause,
         unknownKind: unknownKind,
+        staleBecause: staleBecause,
+        ageSeconds: ageSeconds,
+        listedAt: listedAt,
         signedOut: signedOut,
         models: models,
         modes: modes,
@@ -198,6 +217,41 @@ final class SourceChoices {
         fetchedAt: when,
       );
 
+  /// Keeps this good listing after a failed or empty refresh, recording [reason] and the list's age at [now].
+  SourceChoices keptOnFailure(String reason, DateTime now) {
+    final origin = listedAt ?? (_fetchedAt == null ? null : _fetchedAt.millisecondsSinceEpoch ~/ 1000);
+    final age = origin == null
+        ? (ageSeconds ?? 0)
+        : ((now.millisecondsSinceEpoch ~/ 1000) - origin).clamp(0, 1000000000);
+    return SourceChoices(
+      known: known,
+      unknownBecause: unknownBecause,
+      unknownKind: unknownKind,
+      staleBecause: reason,
+      ageSeconds: age,
+      listedAt: origin,
+      signedOut: signedOut,
+      models: models,
+      modes: modes,
+      defaultMode: defaultMode,
+      programVersion: programVersion,
+      cacheLifetime: cacheLifetime,
+      cacheLifetimeSetting: cacheLifetimeSetting,
+      cacheChoices: cacheChoices,
+      members: members,
+      fetchedAt: _fetchedAt ?? now,
+    );
+  }
+
+  /// Age in seconds of a stale listing at [now], preferring the host's [listedAt] or [ageSeconds].
+  int staleAgeSeconds(DateTime now) {
+    if (listedAt != null) {
+      return ((now.millisecondsSinceEpoch ~/ 1000) - listedAt!).clamp(0, 1000000000);
+    }
+    if (ageSeconds != null) return ageSeconds!;
+    return _fetchedAt == null ? 0 : now.difference(_fetchedAt).inSeconds.clamp(0, 1000000000);
+  }
+
   /// The object `canoa options --format json` prints, in [text]; null when it holds none.
   static SourceChoices? parse(String text) {
     for (final line in const LineSplitter().convert(text).reversed) {
@@ -208,6 +262,9 @@ final class SourceChoices {
           known: value['known'] as bool,
           unknownBecause: value['unknown_because'] is String ? value['unknown_because'] as String : null,
           unknownKind: UnknownKind.named(value['unknown_kind']),
+          staleBecause: value['stale_because'] is String ? value['stale_because'] as String : null,
+          ageSeconds: value['age_seconds'] is int ? value['age_seconds'] as int : null,
+          listedAt: value['listed_at'] is int ? value['listed_at'] as int : null,
           signedOut: value['signed_out'] == true,
           models: [if (value['models'] is List) for (final model in value['models'] as List) ?ModelChoice._parse(model)],
           modes: [

@@ -195,4 +195,80 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 20));
     expect(asked, [null, 'found', null], reason: 'the account is gone: the machine\'s own login lists again');
   });
+
+  test('a failed, empty, or id-less refresh keeps the last good model list with its age and reason', () async {
+    SourceChoices next = fixtureChoices('Claude')!;
+    final store = SessionStore()
+      ..choicesLoader = ((source) async => next)
+      ..accountChoicesLoader = ((source, account) async => next)
+      ..defaultAccountOf = (source) => 'work';
+    final draft = store.createDraft(source: claude);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    final goodIds = [for (final m in store.choicesFor(draft)!.models) m.id];
+    expect(goodIds, isNotEmpty);
+
+    // Empty list (data: [])
+    next = SourceChoices.parse(jsonEncode({'known': true, 'models': <Object?>[]}))!;
+    await store.askChoicesAgain(claude);
+    final afterEmpty = store.choicesFor(draft)!;
+    expect(afterEmpty.known, isTrue);
+    expect(afterEmpty.isStale, isTrue);
+    expect(afterEmpty.staleBecause, contains('empty'));
+    expect(afterEmpty.ageSeconds, isNotNull);
+    expect([for (final m in afterEmpty.models) m.id], goodIds);
+
+    // Rows without ids
+    next = SourceChoices.parse(jsonEncode({
+      'known': true,
+      'models': [
+        {'id': '', 'name': 'Missing'},
+        {'name': 'No id'},
+      ],
+    }))!;
+    await store.askChoicesAgain(claude);
+    final afterIdless = store.choicesFor(draft)!;
+    expect(afterIdless.known, isTrue);
+    expect(afterIdless.isStale, isTrue);
+    expect([for (final m in afterIdless.models) m.id], goodIds);
+
+    // Explicit failure (500)
+    next = const SourceChoices(known: false, unknownKind: UnknownKind.failed, unknownBecause: 'HTTP 500');
+    await store.askChoicesAgain(claude);
+    final after500 = store.choicesFor(draft)!;
+    expect(after500.known, isTrue);
+    expect(after500.isStale, isTrue);
+    expect(after500.staleBecause, 'HTTP 500');
+    expect([for (final m in after500.models) m.id], goodIds);
+  });
+
+  testWidgets('a stale model list shows both its age and the failure reason in the composer and picker', (tester) async {
+    final nowSeconds = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final stale = SourceChoices.parse(jsonEncode({
+      ...claudeAnswer,
+      'stale_because': 'gateway returned HTTP 500',
+      'age_seconds': 900,
+      'listed_at': nowSeconds - 900,
+    }))!;
+    final agent = OptionsAgent(modes: OptionsAgent.claudeModes);
+    await pumpApp(tester, _store(), linked: agent.openLink, askChoices: (source) async => stale);
+    await newSession(tester);
+    await chooseSource(tester, 'Claude');
+    await openFolder(tester);
+    await settle(tester);
+
+    // Composer model pill shows the warning tooltip with both age and reason while keeping the models.
+    final tooltip = tester.widget<Tooltip>(find.descendant(of: find.byKey(const Key('option-model')), matching: find.byType(Tooltip)));
+    expect(tooltip.message, contains('15m ago'));
+    expect(tooltip.message, contains('gateway returned HTTP 500'));
+
+    // Opening the model picker shows the stale banner with age, failure reason, and the models still selectable.
+    await tester.tap(find.byKey(const Key('option-model')));
+    await settle(tester);
+    expect(find.byKey(const Key('picker-models-stale')), findsOneWidget);
+    expect(find.textContaining('15m ago'), findsOneWidget);
+    expect(find.textContaining('gateway returned HTTP 500'), findsOneWidget);
+    expect(find.byKey(const Key('picker-models-retry')), findsOneWidget);
+    expect(find.byKey(const ValueKey('model-choice=sonnet')), findsOneWidget);
+    await finish(tester);
+  });
 }

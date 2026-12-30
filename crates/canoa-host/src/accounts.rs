@@ -1021,9 +1021,9 @@ impl Held {
         &self.grant.id
     }
 
-    /// What tells one state of the account from another for what it lists: its id, kind, maker, how many times its credentials were
-    /// stored, and a digest of its settings and of how a harness is given it. No credential is in it.
-    pub(crate) fn stamp(&self) -> String {
+    /// What tells one account from another for what it lists: its id, kind, maker, and a digest of its settings and of how a
+    /// harness is given it. No credential is in it.
+    pub(crate) fn identity(&self) -> String {
         use core::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         format!(
@@ -1036,13 +1036,17 @@ impl Held {
         )
         .hash(&mut hasher);
         format!(
-            "{}\0{}\0{}\0{}\0{:x}",
+            "{}\0{}\0{}\0{:x}",
             self.grant.id,
             self.grant.kind,
             self.owner,
-            self.grant.revision,
             hasher.finish()
         )
+    }
+
+    /// How many times the account's credentials were stored.
+    pub(crate) fn revision(&self) -> u64 {
+        self.grant.revision
     }
 
     /// The models of an account a gateway serves, which the gateway's own model lists and no account provider does; `None` for any
