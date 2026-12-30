@@ -510,6 +510,17 @@ pub(crate) fn shown_texts() -> BTreeSet<String> {
     }
     shown.extend(canoa::texts::of_settings::<SystemSettings>());
     shown.extend(canoa::texts::of_settings::<FileSettings>());
+    let vaults = canoa_guacara::built_in().expect("registered");
+    for vaults in canoa_guacara::offered(&vaults) {
+        let info = vaults.info();
+        let help = info.description.as_deref();
+        shown.extend(canoa::texts::of_description(
+            &info.title,
+            help,
+            vaults.schema(),
+            None,
+        ));
+    }
     shown
 }
 

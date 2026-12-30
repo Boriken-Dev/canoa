@@ -3,7 +3,23 @@
 
 /// The Spanish words as `(English, Spanish)` pairs.
 pub const SPANISH: &[(&str, &str)] = &[
-    // What the adapter refuses with.
+    // What the adapter and the host refuse with.
+    (
+        "the setting {name} is true or false",
+        "el ajuste {name} es true o false",
+    ),
+    (
+        "an agent started this command, so it does not ask another program for its vaults: turn on ask_for_agents for this vault to let it",
+        "un agente inició este comando, así que no pide sus bóvedas a otro programa: activa ask_for_agents en esta bóveda para permitirlo",
+    ),
+    (
+        "{name} did not put that item in the vault, so it does not change it: turn on change_others for this vault to let it",
+        "{name} no puso ese elemento en la bóveda, así que no lo cambia: activa change_others en esta bóveda para permitirlo",
+    ),
+    (
+        "the network cannot be used: {error}",
+        "no se puede usar la red: {error}",
+    ),
     (
         "a name is an item of the vault, or an item, # and one of its fields",
         "un nombre es un elemento de la bóveda, o un elemento, # y uno de sus campos",
@@ -130,23 +146,23 @@ pub const SPANISH: &[(&str, &str)] = &[
     ),
     ("File", "Archivo"),
     (
-        "The sealed file the items are kept in.",
-        "El archivo sellado donde se guardan los elementos.",
+        "The encrypted file this vault is kept in.",
+        "El archivo cifrado donde se guarda esta bóveda.",
     ),
     ("Offer to make the file", "Ofrecer crear el archivo"),
     (
-        "Whether the instance offers `set_up` to make the file when it is not there. Default false: a missing file makes the instance unavailable.",
-        "Si se ofrece crear el archivo cuando no existe. De entrada, no: si falta el archivo, la bóveda no está disponible.",
+        "Turn this on for a new vault: when the file is not there you are asked for a password and it is made.",
+        "Actívalo para una bóveda nueva: si el archivo no existe, se te pide una contraseña y se crea.",
     ),
     ("Lock after", "Bloquear tras"),
     (
-        "How many seconds after it was opened the instance locks itself; never when absent.",
-        "Cuántos segundos después de abrirse se bloquea sola; nunca si no se indica.",
+        "How many seconds after it was opened this vault locks itself. Leave empty to keep it open.",
+        "Cuántos segundos después de abrirse se bloquea sola esta bóveda. Déjalo vacío para que siga abierta.",
     ),
     ("Key", "Clave"),
     (
-        "A 32-byte key in base64 that opens a key slot of the file, a secret, typically a reference to another instance. With it the instance opens itself whenever it is used, until it is locked by hand.",
-        "Una clave de 32 bytes en base64 que abre una ranura del archivo; es un secreto, normalmente una referencia a otra bóveda. Con ella se abre sola cada vez que se usa, hasta que se bloquea a mano.",
+        "Where a key that opens this file is kept, in another vault: 32 bytes in base64. With it this vault opens itself whenever it is used, until you lock it.",
+        "Dónde se guarda, en otra bóveda, una clave que abre este archivo: 32 bytes en base64. Con ella esta bóveda se abre sola cada vez que se usa, hasta que la bloquees.",
     ),
     // The system's store.
     ("System store", "Almacén del sistema"),
@@ -163,8 +179,8 @@ pub const SPANISH: &[(&str, &str)] = &[
         "Nombre en el almacén del sistema",
     ),
     (
-        "The name every entry of this instance lives under in the system's store, so another program's entries and these never meet, and two installations with different names never share an entry. Default `guacara`.",
-        "El nombre bajo el que está cada entrada de esta bóveda en el almacén del sistema, para que las de otro programa y estas nunca se mezclen, y dos instalaciones con nombres distintos no compartan ninguna. De entrada, `guacara`.",
+        "The name your entries are filed under in the system's own store. Leave it as it is unless you want a separate set of entries.",
+        "El nombre con el que se archivan tus entradas en el almacén del sistema. Déjalo como está, salvo que quieras un grupo de entradas aparte.",
     ),
     // A Bitwarden server.
     (
@@ -177,64 +193,64 @@ pub const SPANISH: &[(&str, &str)] = &[
     ),
     ("Server", "Servidor"),
     (
-        "The vault's address: `https://vault.bitwarden.com` (the default), `https://vault.bitwarden.eu`, or a self-hosted server's or a Vaultwarden's. `https` unless `allow_http` is set.",
-        "La dirección de la bóveda: `https://vault.bitwarden.com` (la de entrada), `https://vault.bitwarden.eu`, o la de un servidor propio o un Vaultwarden. `https`, salvo que se active `allow_http`.",
+        "Leave empty for bitwarden.com. For Bitwarden's other service or a server of your own, type its address, for example https://vault.example.com.",
+        "Déjalo vacío para bitwarden.com. Para el otro servicio de Bitwarden o un servidor tuyo, escribe su dirección, por ejemplo https://vault.example.com.",
     ),
     ("Identity service", "Servicio de identidad"),
     (
-        "The identity service's address, for a server that keeps it apart; `<server>/identity` when absent (Bitwarden's own clouds have theirs built in).",
-        "La dirección del servicio de identidad, para un servidor que lo tiene aparte; `<server>/identity` si no se indica (las nubes de Bitwarden ya se conocen).",
+        "Only for a server that keeps its sign-in service at another address. Leave empty to use the server's own.",
+        "Solo para un servidor que tiene su inicio de sesión en otra dirección. Déjalo vacío para usar la del servidor.",
     ),
     ("API address", "Dirección de la API"),
     (
-        "The API's address, for a server that keeps it apart; `<server>/api` when absent.",
-        "La dirección de la API, para un servidor que la tiene aparte; `<server>/api` si no se indica.",
+        "Only for a server that keeps its API at another address. Leave empty to use the server's own.",
+        "Solo para un servidor que tiene su API en otra dirección. Déjalo vacío para usar la del servidor.",
     ),
     (
         "Allow an unencrypted server address",
         "Permitir una dirección sin cifrar",
     ),
     (
-        "Whether `http` addresses are accepted for this server. With it the vault is still encrypted, but the API key, the proof of the master password and the access token cross the network in the clear. Default false.",
-        "Si se aceptan direcciones `http` para este servidor. La bóveda sigue cifrada, pero la clave de la API, la prueba de la contraseña maestra y el token de acceso cruzan la red a la vista. De entrada, no.",
+        "Lets you use an address that starts with http instead of https. Your vault stays encrypted, but your sign-in details cross the network in the clear. Leave it off unless you know the connection is safe.",
+        "Permite usar una dirección que empieza por http en vez de https. Tu bóveda sigue cifrada, pero tus datos de inicio de sesión cruzan la red sin cifrar. Déjalo apagado salvo que sepas que la conexión es segura.",
     ),
     ("E-mail address", "Dirección de correo"),
     (
-        "The account's e-mail address: the master key is salted with it, and a password login names it.",
-        "La dirección de correo de la cuenta: la clave maestra se deriva con ella y un inicio de sesión con contraseña la nombra.",
+        "The address you sign in to Bitwarden with.",
+        "La dirección con la que inicias sesión en Bitwarden.",
     ),
     ("Master password", "Contraseña maestra"),
     (
-        "The master password the instance unlocks the vault with when it is first needed, a secret. Without it the instance starts locked and a caller unlocks it with the master password.",
-        "La contraseña maestra con que se desbloquea la bóveda cuando hace falta por primera vez; es un secreto. Sin ella empieza bloqueada y se desbloquea con la contraseña maestra.",
+        "Where the master password is kept, in another vault, so that this vault unlocks itself. Leave it empty to type the password each time you unlock.",
+        "Dónde se guarda, en otra bóveda, la contraseña maestra, para que esta se desbloquee sola. Déjalo vacío para escribir la contraseña cada vez que la desbloquees.",
     ),
     ("API key: client ID", "Clave de la API: ID de cliente"),
     (
-        "The personal API key's `client_id` (`user.<uuid>`): logs in without two-step login. Needs `client_secret`.",
-        "El `client_id` de la clave personal de la API (`user.<uuid>`): inicia sesión sin verificación en dos pasos. Necesita `client_secret`.",
+        "To sign in with a personal API key instead of your password, which skips the two-step sign-in. It starts with user. and needs the client secret too.",
+        "Para iniciar sesión con una clave personal de la API en vez de tu contraseña, sin la verificación en dos pasos. Empieza por user. y también necesita el secreto de cliente.",
     ),
     (
         "API key: client secret",
         "Clave de la API: secreto de cliente",
     ),
     (
-        "The personal API key's `client_secret`, a secret. Needs `client_id`.",
-        "El `client_secret` de la clave personal de la API; es un secreto. Necesita `client_id`.",
+        "Where the secret that goes with the client ID is kept, in another vault.",
+        "Dónde se guarda, en otra bóveda, el secreto que acompaña al ID de cliente.",
     ),
     ("Device ID", "ID del dispositivo"),
     (
-        "The identifier this instance gives the server as its device: a UUID. Not a secret. One is made when the instance is built if absent; keep it in the configuration, or the server sees a new device every time.",
-        "El identificador que se le da al servidor como dispositivo: un UUID. No es un secreto. Si falta se crea uno cada vez; guárdalo en la configuración, o el servidor verá un dispositivo nuevo en cada ocasión.",
+        "How this app names itself to the server. Leave it empty: one is made for you and kept.",
+        "Cómo se identifica esta aplicación ante el servidor. Déjalo vacío: se crea uno por ti y se conserva.",
     ),
     ("A call may take", "Una llamada puede tardar"),
     (
-        "How many seconds one exchange with the server may take. Default 60.",
-        "Cuántos segundos puede tardar un intercambio con el servidor. De entrada, 60.",
+        "How long to wait for the server to answer before giving up. The default is 60 seconds.",
+        "Cuánto se espera la respuesta del servidor antes de desistir. De entrada, 60 segundos.",
     ),
     ("Keep the vault for", "Conservar la bóveda durante"),
     (
-        "How many seconds the encrypted vault is kept in memory before it is fetched again, and how long a host may keep what it read (`Read::ask_again_in`). Absent: fetched for every call, and no `ask_again_in`.",
-        "Cuántos segundos se guarda en memoria la bóveda cifrada antes de volver a pedirla, y cuánto se puede conservar lo leído (`Read::ask_again_in`). Si no se indica, se pide en cada llamada y no hay `ask_again_in`.",
+        "How long the downloaded vault is kept before it is fetched again. Leave empty to fetch it every time.",
+        "Cuánto se conserva la bóveda descargada antes de volver a pedirla. Déjalo vacío para pedirla cada vez.",
     ),
     // What an entry has besides its provider's own settings.
     (
@@ -273,12 +289,17 @@ pub const SPANISH: &[(&str, &str)] = &[
     ),
     ("Address", "Dirección"),
     (
-        "Where it listens: `tcp://HOST:PORT`, or on this computer `pipe://NAME` or `pipe:///PATH`. Left out, where vaults are shared on this computer: what the variable `GUACARA_SOCK` names, or else the usual place.",
-        "Dónde escucha: `tcp://HOST:PORT`, o en este equipo `pipe://NAME` o `pipe:///PATH`. Si no se indica, donde se comparten bóvedas en este equipo: lo que nombra la variable `GUACARA_SOCK` o, si no, el lugar de siempre.",
+        "Where it listens: `tcp://HOST:PORT`, `ws://`, `wss://` or `webtransport://` with a host, `serial://` with a port of this computer, or on this computer `pipe://NAME` or `pipe:///PATH`. Left out, where vaults are shared on this computer: what the variable `GUACARA_SOCK` names, or else the usual place.",
+        "Dónde escucha: `tcp://HOST:PORT`, `ws://`, `wss://` o `webtransport://` con un equipo, `serial://` con un puerto de este equipo, o en este equipo `pipe://NAME` o `pipe:///PATH`. Si no se indica, donde se comparten bóvedas en este equipo: lo que nombra la variable `GUACARA_SOCK` o, si no, el lugar de siempre.",
     ),
     (
         "Its id, `sha256:...`, as pairing with it gave. Another one at that address is not asked. On this computer it can be left out: the system says that what listens there is this user's.",
         "Su id, `sha256:...`, tal como lo dio el emparejamiento. A otro que esté en esa dirección no se le pregunta. En este equipo se puede dejar vacío: el sistema dice que quien escucha ahí es de este usuario.",
     ),
-    ("This machine's identity", "Identidad de esta máquina"),
+    ("Id", "Identificador"),
+    ("Certificate", "Certificado"),
+    (
+        "The hash of the certificate it has there over `wss` or `webtransport`, `sha256:...`. Left out, the system's authorities say. Its own key is proven besides.",
+        "El hash del certificado que tiene ahí por `wss` o `webtransport`, `sha256:...`. Si no se indica, lo dicen las autoridades del sistema. Además se comprueba su propia clave.",
+    ),
 ];

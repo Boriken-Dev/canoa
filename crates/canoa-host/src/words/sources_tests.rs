@@ -22,6 +22,7 @@ use crate::forms::json_of;
 const NAMES: &[&str] = &[
     "SQLite",
     "Foundry Local",
+    "Bitwarden",
     "Phone (ntfy)",
     "Microsoft",
     "Windows",
