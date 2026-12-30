@@ -4372,7 +4372,7 @@
         ".github": 3,
         "docs": 9,
         "example": 144,
-        "test": 574
+        "test": 576
       },
       "deletedFlaggedFiles": [],
       "directories": [
@@ -4399,42 +4399,42 @@
         "mode": "checkout",
         "package": "caney",
         "path": ".",
-        "ref": "8e13f6e284658a5e6f1dff39ea167a767c3f72a8",
+        "ref": "128f157afd021701f7e07903758f7922155d9ae3",
         "url": "https://github.com/Boriken-Dev/caney.git"
       },
       {
         "mode": "checkout",
         "package": "caney_core",
         "path": "packages/caney_core",
-        "ref": "8e13f6e284658a5e6f1dff39ea167a767c3f72a8",
+        "ref": "128f157afd021701f7e07903758f7922155d9ae3",
         "url": "https://github.com/Boriken-Dev/caney.git"
       },
       {
         "mode": "checkout",
         "package": "coqui_acp",
         "path": "bindings/dart/coqui_acp",
-        "ref": "8cd352d706d36459e53a15457f80bdd68068e890",
+        "ref": "c674c443ea15be70efd6130dc8794fd5add1985d",
         "url": "https://github.com/Boriken-Dev/coqui-acp.git"
       },
       {
         "mode": "checkout",
         "package": "coqui_acp_chat",
         "path": "bindings/dart/coqui_acp_chat",
-        "ref": "8cd352d706d36459e53a15457f80bdd68068e890",
+        "ref": "c674c443ea15be70efd6130dc8794fd5add1985d",
         "url": "https://github.com/Boriken-Dev/coqui-acp.git"
       },
       {
         "mode": "checkout",
         "package": "coqui_acp_chat_ui",
         "path": "bindings/dart/coqui_acp_chat_ui",
-        "ref": "8cd352d706d36459e53a15457f80bdd68068e890",
+        "ref": "c674c443ea15be70efd6130dc8794fd5add1985d",
         "url": "https://github.com/Boriken-Dev/coqui-acp.git"
       },
       {
         "mode": "checkout",
         "package": "coqui_aos",
         "path": "dart",
-        "ref": "b73563b1d09c405f38636d396774a60c5c885b19",
+        "ref": "2d16d6c21832295c8b70039255bd8abd829d40d0",
         "url": "https://github.com/Boriken-Dev/coqui-aos.git"
       },
       {
@@ -4448,21 +4448,21 @@
         "mode": "checkout",
         "package": "guatiao",
         "path": "bindings/dart/guatiao",
-        "ref": "2a46d9bf58be1a592510c432d629303ddfe3eb9d",
+        "ref": "79c9a64b01e60d3d44edd3fdc5939d329a4fec40",
         "url": "https://github.com/Boriken-Dev/guatiao.git"
       },
       {
         "mode": "checkout",
         "package": "guatiao_flutter",
         "path": "bindings/dart/guatiao_flutter",
-        "ref": "2a46d9bf58be1a592510c432d629303ddfe3eb9d",
+        "ref": "79c9a64b01e60d3d44edd3fdc5939d329a4fec40",
         "url": "https://github.com/Boriken-Dev/guatiao.git"
       },
       {
         "mode": "checkout",
         "package": "guatiao_intake",
         "path": "bindings/dart/guatiao_intake",
-        "ref": "2a46d9bf58be1a592510c432d629303ddfe3eb9d",
+        "ref": "79c9a64b01e60d3d44edd3fdc5939d329a4fec40",
         "url": "https://github.com/Boriken-Dev/guatiao.git"
       },
       {
@@ -4643,7 +4643,7 @@
     "require": [],
     "systemPackages": []
   },
-  "sourceCommit": "a7f91d5fc507d7da8568f619cb0a04a86bb73101",
+  "sourceCommit": "6ee13f589ab00f2f3fd32594f6857ca901138dfb",
   "trees": {
     "office-js": {
       "commit": "498e88261bc578243d40dd79083953d86f84e7f6",
@@ -8515,10 +8515,10 @@
   },
   "vendors": {
     "crates": {
-      "crates": 837,
+      "crates": 839,
       "gitSources": 31,
       "lock": "Cargo.lock",
-      "lockSha256": "e7728b07a6b628f558d58d62c148714f59b09c0cb38e4879e96f7bdbca4ddd40"
+      "lockSha256": "0037f9a632c731fbf877fd5de6b1eea8a30e851edffc97fd698186367a0a16c6"
     },
     "crates-wasm-bindgen-cli": {
       "crates": 254,
@@ -8530,13 +8530,13 @@
       "crates": 0,
       "gitSources": 1,
       "lock": "app/tool/guatiao_wasm.lock",
-      "lockSha256": "4149a19bcbd3fd94f61948243469098ec9d4bd77a30637760d032422e48a1d2c"
+      "lockSha256": "858ec16a06451ca7989fe8698d455633a8ad552158f3572351445d1b6a7cce04"
     },
     "crates-web_noise": {
       "crates": 69,
       "gitSources": 3,
       "lock": "app/tool/noise_wasm.lock",
-      "lockSha256": "42e61f84684d63d5182911acfbbd12338373c90e3acf6164aecfc85dfd9a4338"
+      "lockSha256": "ab39be35a00002328faf06f7432df973c5caec1d45023459891dc31e9ae4ef9c"
     },
     "crates-web_whisper": {
       "crates": 164,
