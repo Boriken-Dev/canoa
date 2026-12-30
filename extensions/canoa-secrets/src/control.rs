@@ -6,10 +6,11 @@
 //! handle.
 
 use alloc::sync::Arc;
+use core::time::Duration;
 
 use canoa::connection_layer::{
-    ControlCall, ControlReply, KEEP_FIELD, PASSWORD_AGAIN_FIELD, PASSWORD_FIELD, Person, Refusal,
-    Unlocking, VALUE_FIELD, Vault, VaultError,
+    ControlCall, ControlReply, KEEP_FIELD, NearbyVault, PASSWORD_AGAIN_FIELD, PASSWORD_FIELD,
+    Person, Refusal, Unlocking, VALUE_FIELD, Vault, VaultError,
 };
 use coqui_acp_api::guatiao::{FromValue, ToValue};
 use guatiao_serde::Serde;
@@ -71,6 +72,34 @@ struct ConfigureParams {
     settings: Option<Serde<Map<String, Value>>>,
     from: Option<Serde<Map<String, Value>>>,
     unlock_with: Option<String>,
+}
+
+/// What `secrets/nearby` takes: how long to listen, which the host cuts.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct NearbyParams {
+    seconds: Option<u64>,
+}
+
+/// What `secrets/look_nearby` takes.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct LookNearbyParams {
+    always: Option<bool>,
+}
+
+/// What `secrets/nearby` answers: machines that say they share vaults, which nothing has proven.
+#[derive(ToValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct NearbyReply {
+    nearby: Vec<NearbyVault>,
+}
+
+/// What `secrets/look_nearby` answers.
+#[derive(ToValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct LookNearbyReply {
+    always: bool,
 }
 
 /// The entry of `[secrets.providers]` a configure writes: its provider and keep, the provider's settings beside them, and where
@@ -180,13 +209,28 @@ fn vault_failed(error: &VaultError) -> ControlReply {
     }
 }
 
-/// `secrets/providers`, `secrets/list`, `secrets/reveal`, `secrets/forget` and `secrets/configure`.
+/// `secrets/providers`, `secrets/list`, `secrets/nearby`, `secrets/look_nearby`, `secrets/reveal`, `secrets/forget` and
+/// `secrets/configure`.
 pub(crate) fn call(vault: &dyn Vault, call: &ControlCall) -> Result<ControlReply, ControlReply> {
     match call.method.as_str() {
         "configure" => configure(vault, call),
         // The vault's own rows, which the host shapes for the person's page.
         "providers" => Ok(ControlReply::ok(vault.providers().to_string())),
         "list" => Ok(ControlReply::ok(vault.list().to_string())),
+        "nearby" => {
+            let params: NearbyParams = call.params()?;
+            let found = vault.nearby(params.seconds.map(Duration::from_secs));
+            let nearby = found.map_err(refused)?;
+            Ok(ControlReply::ok_with(&NearbyReply { nearby }))
+        }
+        "look_nearby" => {
+            let params: LookNearbyParams = call.params()?;
+            let always = params
+                .always
+                .ok_or_else(|| bad("always is true or false"))?;
+            vault.look_nearby(always).map_err(refused)?;
+            Ok(ControlReply::ok_with(&LookNearbyReply { always }))
+        }
         "reveal" => {
             let (provider, name, _) = target(call)?;
             // The value is read for the person who asked, and goes nowhere else.

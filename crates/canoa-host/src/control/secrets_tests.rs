@@ -123,6 +123,8 @@ fn a_key_with_no_secrets_grant_reaches_none_of_the_methods_and_the_owner_all_of_
         "secrets/reveal",
         "secrets/forget",
         "secrets/configure",
+        "secrets/nearby",
+        "secrets/look_nearby",
     ] {
         let answer = ask(
             &rig.control,
@@ -563,6 +565,43 @@ fn a_provider_entry_is_set_up_with_plain_settings_and_a_secret_taken_from_anothe
         work["from"]["session"],
         json!({"entry": "form", "name": "bw_session"})
     );
+}
+
+#[test]
+fn machines_that_share_vaults_are_answered_and_whether_each_setup_looks_is_written_to_canoa_cfg() {
+    let (rig, config) = rig_in("nearby", true);
+    let vault = rig.hub.vault();
+    vault.configure(
+        crate::secrets::catalog::Catalog::carried_in(None),
+        crate::secrets::settings::source_of(Some(config.clone())),
+    );
+    vault.hears(|_| {
+        let at = vec!["192.0.2.7:7722".parse().expect("an address")];
+        Ok(vec![canoa_guacara::Nearby::new("desk", at)])
+    });
+    let owner = |method: &str, params: Value| ask(&rig.control, &Caller::Owner, method, params);
+    let found = owner("secrets/nearby", json!({"seconds": 1}));
+    assert_eq!(
+        found["result"]["nearby"],
+        json!([{"provider": "guacara-remote", "name": "desk",
+            "settings": {"address": "tcp://192.0.2.7:7722"}}]),
+        "{found}"
+    );
+    let looks = |provider: &str| {
+        let listed = owner("secrets/providers", json!({}));
+        let all = listed["result"]["providers"].as_array().expect("providers");
+        let found = all.iter().find(|each| each["id"] == provider);
+        found.expect("offered")["nearby"].clone()
+    };
+    assert_eq!(looks("guacara-remote"), "asked");
+    assert_eq!(looks("guacara-file"), Value::Null);
+    let written = || std::fs::read_to_string(&config).expect("canoa.cfg");
+    owner("secrets/look_nearby", json!({"always": true}));
+    assert!(written().contains("look_nearby = true"), "{}", written());
+    assert_eq!(looks("guacara-remote"), "always");
+    owner("secrets/look_nearby", json!({"always": false}));
+    assert!(!written().contains("look_nearby"), "{}", written());
+    assert_eq!(looks("guacara-remote"), "asked");
 }
 
 #[test]

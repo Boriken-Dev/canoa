@@ -80,6 +80,8 @@ pub struct Offered {
     info: ProviderInfo,
     schema: Option<Value>,
     identity: Option<String>,
+    /// The setting with the address of the machine it asks.
+    address: Option<String>,
     /// The setting with the id of the machine it asks.
     machine: Option<String>,
     reaches_out: bool,
@@ -133,7 +135,8 @@ impl Offered {
             .and_then(|schema| inline_refs(schema).ok());
         let setting = |what: SettingUse| declared.as_ref().and_then(|schema| what.find(schema));
         let identity = setting(SettingUse::MachineIdentity);
-        let reaches_out = setting(SettingUse::MachineAddress).is_some();
+        let address = setting(SettingUse::MachineAddress);
+        let reaches_out = address.is_some();
         let its_own = |name: &str| {
             let read = declared.as_ref().and_then(SchemaRef::new);
             read.is_some_and(|read| read.fields().any(|field| field.key() == name))
@@ -150,6 +153,7 @@ impl Offered {
                 .map(|schema| shown(schema, identity.as_deref(), &switches)),
             switches: switches.iter().map(|each| each.name).collect(),
             identity,
+            address,
             machine: setting(SettingUse::MachineId),
             provider: offer.id().to_owned(),
             registry,
@@ -180,6 +184,12 @@ impl Offered {
     #[must_use]
     pub fn reaches_out(&self) -> bool {
         self.reaches_out
+    }
+
+    /// The setting a machine heard on the local network ([`nearby`](crate::nearby)) is suggested for, where the provider asks machines.
+    #[must_use]
+    pub fn address_setting(&self) -> Option<&str> {
+        self.address.as_deref()
     }
 
     /// Whether `settings` lets a program that an agent started ask for this vault (`ask_for_agents` of [`SWITCHES`]).

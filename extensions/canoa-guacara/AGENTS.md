@@ -2,7 +2,7 @@
 
 Header-file-style reference for `canoa-guacara`: every provider of Guácara's kind `guacara_secrets` as a `secret_provider`, so it can be used without reading its source. It ships inside the package and is self-contained. Development documentation lives with the source at <https://github.com/Boriken-Dev/canoa>.
 
-MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published (`publish = false`). No Cargo features. `#![forbid(unsafe_code)]`. Depends on `canoa` (features `network`, `secret`), `coqui-acp-api`, `guatiao`, `ureq`, `guacara` (features `http`, `installation`), `guacara-link` (`web`, `serial`) and `guacara-providers` (`file`, `system`, `bitwarden`, `remote`).
+MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published (`publish = false`). No Cargo features. `#![forbid(unsafe_code)]`. Depends on `canoa` (features `network`, `secret`), `coqui-acp-api`, `guatiao`, `ureq`, `batey` (feature `near`), `guacara` (features `http`, `installation`), `guacara-link` (`web`, `serial`) and `guacara-providers` (`file`, `system`, `bitwarden`, `remote`).
 
 ## Exports
 
@@ -22,6 +22,7 @@ impl Offered {
     pub fn info(&self) -> &ProviderInfo;     // asked of one with no settings; one that needs some is taken to do everything
     pub fn schema(&self) -> Option<&Value>;  // its settings, references inlined; a secret is marked `x-from-secret`; without the one `settled` names
     pub fn reaches_out(&self) -> bool;       // it reads what another program or machine shares, which may ask a person
+    pub fn address_setting(&self) -> Option<&str>;  // the setting a `Nearby` is suggested for; `Some` where `reaches_out`
     pub fn asks_for_agents(&self, settings: &Value) -> bool;          // the entry lets a program an agent started ask: the host's to look at
     pub fn settled(&self, home: &Path) -> Option<(&str, String)>;     // the setting an entry leaves to the host: the file of the key it is known by
     pub fn known_as(&self, home: &Path, settings: &Value) -> Option<Result<String, String>>;  // `sha256:...`, by which the machine the settings name lets this program in; makes the key
@@ -30,6 +31,14 @@ impl Offered {
 }
 pub fn close(place: &str);                   // lets go of the vault opened there, which locks it: an entry that was removed
 pub struct GuacaraSecrets;                   // the `secret_provider`; Clone, Debug
+
+pub fn nearby(wait: Duration) -> Result<Vec<Nearby>, String>;   // who says on the local network (mDNS) that they share vaults; listens for `wait` and blocks
+pub struct Nearby { pub name: String, pub at: Vec<SocketAddr> }  // non_exhaustive; Clone, Debug, Eq
+impl Nearby {
+    pub fn new(name: &str, at: Vec<SocketAddr>) -> Self;         // the name cut to one line of 64 characters
+    pub fn address(&self) -> Option<String>;                     // `tcp://HOST:PORT`, as an entry takes it
+    pub fn is_at(&self, address: &str) -> bool;                  // whether an entry's address is this machine's, by address or name, and port
+}
 ```
 
 ## Behaviour
@@ -50,5 +59,6 @@ pub struct GuacaraSecrets;                   // the `secret_provider`; Clone, De
 
 ## Gotchas
 
+- What `nearby` hears is what anybody on the network says, and holds no id: suggest it, never connect by it. No test calls it.
 - The tests use the memory provider, a dev-dependency feature of `guacara-providers`. Never open `guacara-system` or a `guacara-remote` with no address in one: those are the person's own.
 - `guacara.cfg` is the Guácara app's and is not read.

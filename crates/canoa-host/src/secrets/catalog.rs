@@ -468,6 +468,11 @@ impl Catalog {
             .is_some_and(canoa_guacara::Offered::reaches_out)
     }
 
+    /// The setting of provider `id` that says which machine it asks, where it asks one.
+    pub(crate) fn address_setting(&self, id: &str) -> Option<&str> {
+        self.guacara(id)?.address_setting()
+    }
+
     /// Whether a program an agent started leaves the entry of provider `id` with the settings `config` closed: what it reads is another
     /// program's, and the entry does not say `ask_for_agents`.
     // typed-boundary: free-form the provider names its settings

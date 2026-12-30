@@ -132,7 +132,7 @@ dependencies = [
  "coqui-peer",
  "coqui-peer-webcrypto",
  "coqui-transport",
- "mdns-sd",
+ "mdns-sd 0.21.7",
  "serde_json",
  "url",
 ]
@@ -569,6 +569,7 @@ dependencies = [
  "coqui-access",
  "coqui-access-acl",
  "coqui-transport-pipe",
+ "mdns-sd 0.23.1",
 ]
 
 [[package]]
@@ -1408,6 +1409,7 @@ dependencies = [
 name = "canoa-guacara"
 version = "0.0.0-alpha.0"
 dependencies = [
+ "batey",
  "canoa",
  "coqui-acp-api",
  "coqui-acp-harness",
@@ -5784,6 +5786,20 @@ dependencies = [
  "flume",
  "if-addrs",
  "log",
+ "mio",
+ "socket-pktinfo",
+ "socket2",
+]
+
+[[package]]
+name = "mdns-sd"
+version = "0.23.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8f8b7c8adf0f20ef79dcd97e3d53ef9b733ed47496611a9abbccd2f8fd4eeaef"
+dependencies = [
+ "fastrand",
+ "flume",
+ "if-addrs",
  "mio",
  "socket-pktinfo",
  "socket2",

@@ -1123,6 +1123,7 @@ default = "form"          # who answers a name nothing else names
 store = "system"          # where Remember keeps it; "none" takes the choice away
 keep = "session"          # what the form offers first
 max_wait = 240            # the most seconds an agent's question waits for you (never more than the question lasts)
+look_nearby = false       # whether setting up a vault of another machine looks for those of this network by itself
 accounts = "auto"         # who keeps the credentials of your accounts and your mail passwords: the system store when it answers, else sealed files, or a setup of yours that keeps what it is given
 
 [secrets.names]
@@ -1171,6 +1172,8 @@ A vault that an entry of `names`, the `default` or the `store` points at is aske
 
 A vault on another machine (`address = "tcp://…"`, or `ws://`, `wss://`, `webtransport://` and `serial://`, and its `peer`) answers only a program it is paired with. {{ name }} is known to it by the key in `guacara-identity.pem` of its home, made the first time such a vault is asked; an entry with `identity = "/path/to/key.pem"` uses that key in its place, such as the one `guacara peers pair` made. It is dialled directly, whatever proxy `[network]` names, and `wss://` trusts the certificate authorities of the system, not a `ca_file` of `[network]`. The vault's page in Secrets shows the id of that key (`sha256:…`), to let {{ name }} in on the other machine. Whoever can read that file can pass for {{ name }} there.
 
+The app can fill that address in: when you set such a vault up, **Look on this network** has the host listen for the machines that say on its local network that they share vaults (mDNS, `_guacara._tcp`), for a few seconds, and lists their names and addresses. One that an entry already names is left out, by its address or its name and the port. Choosing one fills in the address and nothing else: nothing is connected to, any machine of the network can use any name, and the `peer` you enter is what proves which one it is. With `look_nearby = true` in `[secrets]`, the switch **Look each time**, the host looks as the form opens; it never listens at another time, and it announces none of your vaults.
+
 Three things are held back until the vault's entry lets them; each is `false` when it is left out, a switch in Secrets, and named by the message when it stops something:
 
 | Setting | With `true` |
@@ -1199,7 +1202,7 @@ unlock_with = "work:keyring-password"   # the secret keyring-password that the e
 - with the password you typed the last time, kept as the form keeps any secret: this once, for the session, until {{ name }} closes or for a time. A store that stays unlocked after one unlock needs no more than this once;
 - by asking you for the password, in the form only the app and the host can read.
 
-A vault that is not made yet, such as a sealed file with `create`, is shown as locked, and the first password makes it: the form asks for it twice. Only your own Unlock makes one, never a request for a secret. A vault that does not answer within 10 seconds is said not to, with the reason where it gave one, and does not hold up the others.
+A vault that is not made yet, such as a sealed file with `create`, is shown as locked, and the first password makes it: the form asks for it twice. Only your own Unlock makes one, never a request for a secret. A vault that does not answer within 10 seconds is said not to, with the reason where it gave one (one of another program or machine may be waiting for your answer there), and does not hold up the others.
 
 A request for some other secret opens a locked vault the first two ways and never by asking, so an agent never makes a question appear for a password; a wrong password is refused in the store's words and kept nowhere. On Linux the password reaches `gnome-keyring` through `gnome-keyring-daemon --unlock`, which reads it on its standard input (the Secret Service's own `Unlock` has no place for a password, only a prompt the daemon shows itself); a daemon with a window of its own for it (KeePassXC, KWallet) is waited for instead and is given no password. The password is never written to a log or to {{ config_file }}.
 

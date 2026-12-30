@@ -8,6 +8,7 @@
 //! keep = "session"           # what the form offers first: once, session, close, 15m, 1h, 8h, 1d
 //! max_wait = 240             # the most seconds a request waits for the person, whatever the agent asks (default 240, and never
 //!                            # more than a sealed question lasts)
+//! look_nearby = false        # whether setting up a vault of another machine looks for those of the local network by itself
 //!
 //! [secrets.names]
 //! github_token = "work_vault"
@@ -145,6 +146,8 @@ pub(crate) struct Settings {
     pub(crate) first: Keep,
     /// The most seconds a request waits for the person, whatever the agent asks for.
     pub(crate) max_wait: u64,
+    /// Whether setting up a vault of another machine looks for those of the local network without being told to.
+    pub(crate) look_nearby: bool,
     /// The entry that answers each name given a line.
     pub(crate) names: BTreeMap<String, String>,
     /// The entries, `form`, `system` and `file` included.
@@ -165,6 +168,7 @@ fn defaults() -> Settings {
         store: Some(SYSTEM.to_owned()),
         first: Keep::Session,
         max_wait: DEFAULT_WAIT,
+        look_nearby: false,
         names: BTreeMap::new(),
         entries: implicit(),
         accounts: AUTO.to_owned(),
@@ -215,6 +219,9 @@ struct RawSection {
     accounts: Option<String>,
     /// Most seconds a prompt waits for the person (at least 1).
     max_wait: Option<u64>,
+    /// Whether setting up a vault of another machine looks for those of the local network by itself. Default false: it looks when told to.
+    #[map(default)]
+    look_nearby: bool,
     /// Per-secret routing from secret name to provider entry name.
     #[map(default)]
     names: BTreeMap<String, String>,
@@ -294,6 +301,7 @@ impl Settings {
             }
             settings.max_wait = max_wait;
         }
+        settings.look_nearby = raw.look_nearby;
         for (name, target) in raw.names {
             if let Some(why) = canoa::secret_provider::name_problem(&name) {
                 return Err(format!("[secrets.names] {name}: {why}"));
@@ -610,6 +618,7 @@ mod tests {
             "keep",
             "accounts",
             "max_wait",
+            "look_nearby",
             "names",
             "providers",
         ] {

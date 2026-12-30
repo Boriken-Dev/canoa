@@ -144,6 +144,8 @@ guacara = { git = "https://github.com/Boriken-Dev/guacara", rev = "d5095c5c4880b
 # Its links to other machines, over the web and a serial line as well as TCP.
 guacara-link = { git = "https://github.com/Boriken-Dev/guacara", rev = "d5095c5c4880b149046ccf9ca80a698b4f34638c", features = ["web", "serial"] }
 guacara-providers = { git = "https://github.com/Boriken-Dev/guacara", rev = "d5095c5c4880b149046ccf9ca80a698b4f34638c", features = ["file", "system", "bitwarden", "remote"] }
+# What announces itself on the local network: the revision Guácara is built with.
+batey = { git = "https://github.com/Boriken-Dev/batey", rev = "4c120c2eab18ca22a603245828ae6c4e2d120f70", features = ["near"] }
 keyring-core = "1"
 aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc", "getrandom", "zeroize"] }
 zeroize = "1"

@@ -5,7 +5,7 @@
 //! (`secret_request`, `secret_use`, `secret_show`, from `coqui-acp-secrets`) behind a bearer of its own, binds each session once its
 //! agent names it, follows the session's permission mode, and asks the person's app, sealed to the key the connection proved, through
 //! the `_coqui_acp/secret_*` extension. It answers the control methods `secrets/providers`, `secrets/list`, `secrets/reveal`,
-//! `secrets/forget`, `secrets/configure`, `secrets/set` and `secrets/unlock`.
+//! `secrets/forget`, `secrets/configure`, `secrets/nearby`, `secrets/look_nearby`, `secrets/set` and `secrets/unlock`.
 //!
 //! The vault the secrets rest in, the host's identity and the account credentials stay with the host: this library reaches them
 //! through `canoa::connection_layer::LayerHost`.

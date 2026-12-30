@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use canoa::connection_layer::{
-    Answer, ControlCall, Keep, Person, Refusal, Unlocking, Vault, VaultError,
+    Answer, ControlCall, Keep, NearbyVault, Person, Refusal, Unlocking, Vault, VaultError,
 };
 use serde_json::{Map, Value, json};
 use zeroize::Zeroizing;
@@ -57,6 +57,22 @@ impl Vault for Rec {
             .lock()
             .expect("lock")
             .push((name.to_owned(), table));
+        Ok(())
+    }
+    fn nearby(&self, wait: Option<Duration>) -> Result<Vec<NearbyVault>, String> {
+        let waited = wait.map_or_else(|| "usual".to_owned(), |wait| wait.as_secs().to_string());
+        if waited == "9" {
+            return Err("no network".to_owned());
+        }
+        Ok(vec![NearbyVault {
+            provider: "far".to_owned(),
+            name: "desk".to_owned(),
+            settings: [("waited".to_owned(), waited)].into(),
+        }])
+    }
+    fn look_nearby(&self, always: bool) -> Result<(), String> {
+        let told = ("look_nearby".to_owned(), String::new(), always.to_string());
+        self.unlocked.lock().expect("lock").push(told);
         Ok(())
     }
     fn reveal(&self, provider: &str, name: &str) -> Result<Option<Zeroizing<String>>, String> {
@@ -262,6 +278,39 @@ fn configure_writes_the_provider_its_keep_its_settings_and_where_a_secret_is_tak
         json!({"provider": "os"}).as_object().cloned(),
         "nothing that was not given is written"
     );
+}
+
+#[test]
+fn a_look_at_the_network_is_as_long_as_asked_and_a_failure_is_said() {
+    let vault = Arc::new(Rec::default());
+    let near = |waited: &str| json!({"nearby": [{"provider": "far", "name": "desk", "settings": {"waited": waited}}]});
+    let look = |params: Value| run(&vault, None, "nearby", &params);
+    assert_eq!(look(json!({})).0, Some(near("usual")));
+    assert_eq!(look(json!({"seconds": 5})).0, Some(near("5")));
+    let failed = look(json!({"seconds": 9}));
+    assert_eq!(failed.1, Some(Refusal::Refused));
+    assert_eq!(failed.2, "no network");
+    assert_eq!(look(json!({"seconds": "soon"})).1, Some(Refusal::BadParams));
+}
+
+#[test]
+fn whether_each_setup_looks_is_set_by_a_word_that_is_given() {
+    let vault = Arc::new(Rec::default());
+    let set = |params: Value| run(&vault, None, "look_nearby", &params);
+    assert_eq!(
+        set(json!({"always": true})).0,
+        Some(json!({"always": true}))
+    );
+    assert_eq!(
+        set(json!({"always": false})).0,
+        Some(json!({"always": false}))
+    );
+    let missing = set(json!({}));
+    assert_eq!(missing.1, Some(Refusal::BadParams));
+    assert_eq!(missing.2, "always is true or false");
+    let told = vault.unlocked.lock().expect("lock");
+    let told: Vec<&str> = told.iter().map(|each| each.2.as_str()).collect();
+    assert_eq!(told, ["true", "false"]);
 }
 
 #[test]
@@ -477,6 +526,12 @@ impl Vault for Forms {
         json!({})
     }
     fn configure(&self, _: &str, _: Option<Map<String, Value>>) -> Result<(), String> {
+        Ok(())
+    }
+    fn nearby(&self, _: Option<Duration>) -> Result<Vec<NearbyVault>, String> {
+        Ok(Vec::new())
+    }
+    fn look_nearby(&self, _: bool) -> Result<(), String> {
         Ok(())
     }
     fn reveal(&self, _: &str, _: &str) -> Result<Option<Zeroizing<String>>, String> {

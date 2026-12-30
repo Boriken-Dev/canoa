@@ -509,6 +509,18 @@ pub enum Unlocking {
     Making(String),
 }
 
+/// A machine of the local network that says it shares vaults, which nothing has proven.
+#[derive(ToValue, Debug, Clone, PartialEq, Eq)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub struct NearbyVault {
+    /// The provider an entry for it is of.
+    pub provider: String,
+    /// What it calls itself, fit to be shown.
+    pub name: String,
+    /// The settings a new entry for it starts with.
+    pub settings: BTreeMap<String, String>,
+}
+
 /// The vault the host keeps: where accounts' credentials, the secrets the person has given and the providers that hold more rest.
 /// A layer reaches it through this narrow seam; what the host keeps accounts in is the host's.
 pub trait Vault: Send + Sync {
@@ -553,6 +565,21 @@ pub trait Vault: Send + Sync {
         name: &str,
         table: Option<serde_json::Map<String, serde_json::Value>>,
     ) -> Result<(), String>;
+
+    /// The machines of the local network that say they share vaults and are no entry yet. It listens for `wait`, or a usual while, and
+    /// blocks as long.
+    ///
+    /// # Errors
+    ///
+    /// Why the network could not be listened to.
+    fn nearby(&self, wait: Option<Duration>) -> Result<Vec<NearbyVault>, String>;
+
+    /// Sets whether the page looks for such machines each time it sets a vault up, or only when it is told to.
+    ///
+    /// # Errors
+    ///
+    /// Why the setting cannot be written.
+    fn look_nearby(&self, always: bool) -> Result<(), String>;
 
     /// The value of `name` in the entry `provider`, read for the person who asked.
     ///

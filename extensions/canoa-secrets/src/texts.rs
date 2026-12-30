@@ -15,6 +15,7 @@ use serde_json::Value;
 /// The Spanish words as `(English, Spanish)` pairs.
 pub const SPANISH: &[(&str, &str)] = &[
     ("{name} is text", "{name} debe ser un texto"),
+    ("always is true or false", "always es true o false"),
     (
         "{provider} holds no secret called {name}",
         "{provider} no guarda ningún secreto llamado {name}",

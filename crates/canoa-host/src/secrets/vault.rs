@@ -135,6 +135,7 @@ pub(crate) struct Vault {
     /// How long an entry is waited for when the page asks all of them.
     patience: Duration,
     late: asking::Late,
+    search: nearby::Search,
     /// The entries whose vault was opened, so that one taken out of the settings is closed.
     opened: Mutex<BTreeSet<String>>,
 }
@@ -184,6 +185,7 @@ impl Vault {
             home: Mutex::new(None),
             for_agent: false,
             patience: asking::PATIENCE,
+            search: nearby::Search::default(),
             late: asking::Late::default(),
             opened: Mutex::new(BTreeSet::new()),
         })
@@ -1102,6 +1104,7 @@ impl core::fmt::Debug for Vault {
 }
 
 mod asking;
+mod nearby;
 mod unlock;
 mod ways;
 

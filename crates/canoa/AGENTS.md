@@ -1479,7 +1479,8 @@ pub struct Sealing { pub prover: Prover, pub verifier: Verifier, pub owner: Iden
 pub trait LayerHost: Send + Sync { fn sealing(&self, connection: &str) -> Option<Sealing>; fn mcp_entry(&self, name: &str, url: &str, token: &str, http: bool, acp_version: u64) -> Value;
     fn vault(&self) -> Option<Arc<dyn Vault>>; fn person(&self, token: &str) -> Option<Arc<dyn Person>>; fn starts_processes(&self) -> bool; fn start_process(&self, launch: &Launch) -> io::Result<Started>;
     fn knowledge(&self) -> Option<Arc<dyn KnowledgeHost>>; /* none by default */ }
-pub trait Vault { /* keeps, recall, remember, end_session, list, providers, configure, reveal, forget, set_form, set, unlock, unlock_typed */ }
+pub struct NearbyVault { pub provider: String, pub name: String, pub settings: BTreeMap<String, String> }   // a machine that says it shares vaults
+pub trait Vault { /* keeps, recall, remember, end_session, list, providers, configure, nearby, look_nearby, reveal, forget, set_form, set, unlock, unlock_typed */ }
 pub trait Person { fn ask(&self, title: &str, schema: &str, wait: Duration) -> Result<Answer, String>; fn wait(&self) -> Duration; }
 pub fn register(host: Arc<dyn LayerHost>) -> Registration;   pub fn host(context: &Context) -> Option<Arc<dyn LayerHost>>;
 pub fn when_gone(context: &Context, then: impl FnOnce() + Send + 'static) -> bool;   // runs when the host's Registration drops, to let go of what a layer keeps for it (the host, a server); false, unrun, when gone already

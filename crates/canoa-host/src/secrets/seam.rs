@@ -11,8 +11,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use canoa::connection_layer::{
-    Keep, PASSWORD_AGAIN_FIELD, PASSWORD_FIELD, Unlocking, VALUE_FIELD, Vault as VaultSeam,
-    VaultError,
+    Keep, NearbyVault, PASSWORD_AGAIN_FIELD, PASSWORD_FIELD, Unlocking, VALUE_FIELD,
+    Vault as VaultSeam, VaultError,
 };
 use canoa::settings_section::SECRET_PLACEHOLDER;
 use serde::Serialize;
@@ -217,6 +217,9 @@ impl VaultSeam for Seam {
         json!({
             "providers": listed.map(|each| {
                 let mut shown = each.json();
+                if vault.finds_nearby(&each.id) {
+                    shown["nearby"] = if vault.looks_nearby() { "always" } else { "asked" }.into();
+                }
                 if each.id == FILE && let Err(why) = &system {
                     let note = format!(
                         "On this host `auto` keeps accounts and remembered secrets here, because {why}."
@@ -269,6 +272,28 @@ impl VaultSeam for Seam {
                     Value::Null
                 } else {
                     next
+                })
+            })
+            .map_err(|(_, why)| why)
+    }
+
+    fn nearby(&self, wait: Option<Duration>) -> Result<Vec<NearbyVault>, String> {
+        self.vault.nearby(wait)
+    }
+
+    fn look_nearby(&self, always: bool) -> Result<(), String> {
+        self.files
+            .hidden_update(SECTION, |current| {
+                let mut section = current.as_object().cloned().unwrap_or_default();
+                if always {
+                    section.insert("look_nearby".to_owned(), Value::Bool(true));
+                } else {
+                    section.remove("look_nearby");
+                }
+                Ok(if section.is_empty() {
+                    Value::Null
+                } else {
+                    Value::Object(section)
                 })
             })
             .map_err(|(_, why)| why)

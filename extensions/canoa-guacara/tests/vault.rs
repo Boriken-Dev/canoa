@@ -428,6 +428,8 @@ fn a_machine_is_named_by_any_address_it_can_be_reached_at() {
     for address in ["ftp://vault.example.org", "tcp://vault.example.org"] {
         assert!(check(address).is_err(), "{address}");
     }
+    assert_eq!(far.address_setting(), Some("address"));
+    assert_eq!(provider("guacara-file").address_setting(), None);
 }
 
 /// A proxy that says what it was asked, and answers that the sign-in is refused.

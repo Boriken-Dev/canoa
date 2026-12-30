@@ -33,6 +33,10 @@ pub const SPANISH: &[(&str, &str)] = &[
         "no respondió en {seconds} segundos: quizá espera tu respuesta allí",
     ),
     (
+        "announcements on the local network cannot be used (UDP port 5353; a firewall may be in the way): {why}",
+        "no se pueden usar los anuncios de la red local (puerto UDP 5353; quizá los corta un cortafuegos): {why}",
+    ),
+    (
         "the setting {setting} is not one that is taken from another secret",
         "el ajuste {setting} no es de los que se toman de otro secreto",
     ),

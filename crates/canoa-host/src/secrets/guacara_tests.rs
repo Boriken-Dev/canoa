@@ -7,9 +7,13 @@
 )]
 
 use std::path::PathBuf;
+use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
+use canoa::connection_layer::NearbyVault;
 use canoa::secret_provider::LockState;
+use canoa_guacara::Nearby;
 use serde_json::{Value, json};
 
 use super::catalog::{BUILT_IN, Catalog};
@@ -121,6 +125,7 @@ fn why_a_vault_is_not_read_is_said_in_spanish_too() {
     for why in [
         "it did not answer within 10 seconds",
         "it did not answer within 10 seconds: it may be waiting for your answer there",
+        "announcements on the local network cannot be used (UDP port 5353; a firewall may be in the way): no route",
         "the setting email is not one that is taken from another secret",
         "the setting password names a secret through too many vaults",
         "the setting password is the secret master of keys, which is not held",
@@ -128,6 +133,85 @@ fn why_a_vault_is_not_read_is_said_in_spanish_too() {
         let said = canoa::texts::said(table, why);
         assert!(said.is_some_and(|said| !said.contains('{')), "{why}");
     }
+}
+
+fn near(name: &str, at: &str) -> Nearby {
+    Nearby::new(name, vec![at.parse().expect("an address")])
+}
+
+#[test]
+fn a_machine_that_shares_vaults_is_suggested_until_an_entry_names_it() {
+    let dir = Dir::new("nearby");
+    let peer = format!("sha256:{}", "0".repeat(64));
+    let far = |at: &str| json!({"provider": "guacara-remote", "address": at, "peer": peer});
+    let section = json!({"providers": {"far": far("tcp://192.0.2.7:7722")}});
+    let vault = vault(&dir, &section, false);
+    assert!(vault.finds_nearby("guacara-remote"));
+    assert!(!vault.finds_nearby("guacara-file") && !vault.finds_nearby("system"));
+    let waited = Arc::new(Mutex::new(Vec::new()));
+    let waits = Arc::clone(&waited);
+    vault.hears(move |wait| {
+        waits.lock().expect("lock").push(wait.as_secs());
+        Ok(vec![
+            near("desk", "192.0.2.7:7722"),
+            near("a\nlaptop", "192.0.2.8:7722"),
+        ])
+    });
+    let found = vault.nearby(None).expect("heard");
+    let laptop = NearbyVault {
+        provider: "guacara-remote".to_owned(),
+        name: "a laptop".to_owned(),
+        settings: [("address".to_owned(), "tcp://192.0.2.8:7722".to_owned())].into(),
+    };
+    assert_eq!(found, [laptop]);
+    vault
+        .nearby(Some(Duration::from_secs(3600)))
+        .expect("heard");
+    assert_eq!(*waited.lock().expect("lock"), [3, 10], "it ends");
+    let made = std::fs::read_dir(&dir.0).unwrap().next();
+    assert!(made.is_none(), "nobody is asked, so no key is made");
+}
+
+#[test]
+fn whoever_asks_while_the_network_is_looked_at_is_answered_what_that_look_hears() {
+    let dir = Dir::new("nearby-once");
+    let vault = vault(&dir, &json!({}), false);
+    let looks = Arc::new(Mutex::new(0));
+    let (began, begun) = channel();
+    let (end, ends) = channel::<()>();
+    let (counted, ends) = (Arc::clone(&looks), Mutex::new(ends));
+    vault.hears(move |_| {
+        *counted.lock().expect("lock") += 1;
+        began.send(()).expect("the test waits");
+        ends.lock().expect("lock").recv().expect("told to end");
+        Ok(vec![near("desk", "192.0.2.7:7722")])
+    });
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| vault.nearby(None));
+        begun.recv().expect("it looks");
+        let second = scope.spawn(|| vault.nearby(None));
+        // The second has asked by the time the look ends.
+        std::thread::sleep(Duration::from_millis(300));
+        end.send(()).expect("it looks");
+        let first = first.join().expect("ends").expect("heard");
+        assert_eq!(first.len(), 1);
+        assert_eq!(second.join().expect("ends").expect("heard"), first);
+    });
+    assert_eq!(*looks.lock().expect("lock"), 1);
+}
+
+#[test]
+fn a_network_that_cannot_be_looked_at_says_why_and_no_look_is_made_unasked() {
+    let dir = Dir::new("nearby-none");
+    let off = vault(&dir, &json!({}), false);
+    assert!(!off.looks_nearby(), "it is the person's to turn on");
+    off.hears(|_| Err("no route".to_owned()));
+    assert_eq!(off.nearby(None), Err("no route".to_owned()));
+    assert!(vault(&dir, &json!({"look_nearby": true}), false).looks_nearby());
+    off.hears(|_| panic!("the network is looked at"));
+    off.listing();
+    off.locks();
+    off.providers();
 }
 
 #[test]

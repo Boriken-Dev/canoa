@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use canoa::connection_layer::{
-    Keep, Launch, LayerHost, Person, Sealing, Started, Unlocking, Vault, VaultError,
+    Keep, Launch, LayerHost, NearbyVault, Person, Sealing, Started, Unlocking, Vault, VaultError,
 };
 use serde_json::{Map, Value, json};
 use zeroize::Zeroizing;
@@ -44,6 +44,12 @@ impl Vault for Empty {
         json!({"providers": [], "entries": []})
     }
     fn configure(&self, _: &str, _: Option<Map<String, Value>>) -> Result<(), String> {
+        Ok(())
+    }
+    fn nearby(&self, _: Option<Duration>) -> Result<Vec<NearbyVault>, String> {
+        Ok(Vec::new())
+    }
+    fn look_nearby(&self, _: bool) -> Result<(), String> {
         Ok(())
     }
     fn reveal(&self, _: &str, _: &str) -> Result<Option<Zeroizing<String>>, String> {

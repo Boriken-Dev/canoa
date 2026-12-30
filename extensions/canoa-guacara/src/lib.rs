@@ -13,10 +13,12 @@
 extern crate alloc;
 
 mod lent;
+mod near;
 mod offered;
 mod texts;
 mod vault;
 
+pub use near::{Nearby, nearby};
 pub use offered::{Offered, PREFIX, SWITCHES, Switch, built_in, offered};
 pub use texts::SPANISH;
 pub use vault::{GuacaraSecrets, close};
