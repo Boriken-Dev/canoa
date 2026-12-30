@@ -131,6 +131,10 @@ cargo test -p canoa-launch --lib -- --ignored a_base_folder_cannot_vouch       #
 
 The root `AGENTS.md` lists the others and what each needs.
 
+### Nothing dials out
+
+A test reaches loopback only. Built for tests (`test-guard`), every network goes through a proxy on loopback that refuses, and the first request ends the process, naming it and the thread that made it. A suite that would rather have the one test fail holds `let _watch = canoa::network::guard::watch();` in each of its tests, and starts a program with `watch.variables()` set: the request is answered `403` and the test fails when its watch is dropped. The app's tests against a real host start it through `app/test/fixtures/host_sandbox.dart`, which gives it its own `PATH`, homes and Store folder and a refusing proxy, so no agent installed on the machine is started and a dial fails the file.
+
 ### Listeners
 
 A test listens on loopback only (`127.0.0.1`, `[::1]`). Windows Firewall asks the person at the screen about each new program file that listens on any other address (`0.0.0.0`, `[::]`, the machine's own address, a TCP listener or a UDP socket that receives), and every build makes a new file. A program's own default counts: an mDNS search (`{{ program }} discover`, `discover/nearby`) binds UDP 5353 on every address, and Node's `listen(port)` with no host is on every address. Judge such a decision without the bind (the function that decides takes the address), and where the bind is what the test is about, mark it `#[cfg_attr(windows, ignore = "listens beyond loopback, which makes Windows Firewall ask on the screen")]`, so it runs on Linux. `crates/canoa-host/tests/loopback_only.rs` reads the sources and names a test that does neither.

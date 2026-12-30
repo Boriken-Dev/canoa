@@ -14,6 +14,10 @@
 //! dials. [`variables`] are what a process sets so that a client which does not use a [`Network`](super::Network) (a bare `ureq`
 //! agent, a program a test starts) reaches the same proxy.
 //!
+//! A suite that would rather have the one test fail holds a [`watch`] in each of its tests: while any is held, a request is answered
+//! `403`, written down, and the watch of the test that made it fails that test when it is dropped. A suite that holds none keeps
+//! the default.
+//!
 //! The guard is on in every process that has the feature, until [`program`] says the process is a program a person runs; the
 //! decision is made at each connection ([`active`]), so a feature that unifies into a built program changes nothing it does.
 //!
@@ -27,6 +31,7 @@ use core::net::{IpAddr, SocketAddr};
 use core::sync::atomic::{AtomicBool, Ordering};
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::net::TcpListener;
+use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use coqui_syshttp::proxy::{Error, ProxySource};
@@ -69,6 +74,17 @@ struct State {
     askers: BTreeMap<String, String>,
     /// The addresses of `askers`, the oldest first.
     order: VecDeque<String>,
+    /// One for each [`Watch`] held now.
+    watches: Vec<Watched>,
+    next_watch: u64,
+}
+
+/// What one [`Watch`] has been charged with.
+struct Watched {
+    id: u64,
+    /// The name of the thread that holds it: a test's own thread is named for the test.
+    thread: String,
+    caught: Vec<Dial>,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -85,11 +101,41 @@ fn with_state<R>(run: impl FnOnce(&mut State) -> R) -> R {
         caught: Vec::new(),
         askers: BTreeMap::new(),
         order: VecDeque::new(),
+        watches: Vec::new(),
+        next_watch: 0,
     });
     run(state)
 }
 
+fn thread_name() -> String {
+    std::thread::current().name().map_or_else(
+        || alloc::format!("{:?}", std::thread::current().id()),
+        str::to_string,
+    )
+}
+
 impl State {
+    /// Writes a refused request down, and says whether the process ends for it: it does not while a watch is held.
+    fn charge(&mut self, own: Option<u64>, request: &str, test: Option<&str>) -> bool {
+        let dial = Dial {
+            request: request.to_string(),
+            test: test.map(str::to_string),
+        };
+        let theirs = |watched: &Watched| match own {
+            Some(id) => watched.id == id,
+            None => test == Some(watched.thread.as_str()),
+        };
+        // A request no watch can claim fails every test that is watching, so it is never dropped.
+        let claimed = self.watches.iter().any(theirs);
+        for watched in &mut self.watches {
+            if !claimed || theirs(watched) {
+                watched.caught.push(dial.clone());
+            }
+        }
+        self.caught.push(dial);
+        self.watches.is_empty() && self.mode == Mode::End
+    }
+
     fn remember(&mut self, target: String, thread: String) {
         if self.askers.insert(target.clone(), thread).is_none() {
             self.order.push_back(target);
@@ -136,28 +182,35 @@ pub fn caught() -> Vec<Dial> {
 
 /// The address of the refusing proxy, started on the first call.
 pub fn address() -> SocketAddr {
-    *PROXY.get_or_init(|| {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port for the guard");
-        let address = listener.local_addr().expect("its address");
-        std::thread::Builder::new()
-            .name("refusing-proxy".into())
-            .spawn(move || {
-                for stream in listener.incoming().flatten() {
-                    drop(
-                        std::thread::Builder::new()
-                            .name("refusing-proxy-request".into())
-                            .spawn(move || refuse(stream)),
-                    );
-                }
-            })
-            .expect("the guard's thread");
-        address
-    })
+    *PROXY.get_or_init(|| listen(None))
+}
+
+/// A refusing proxy of its own on a loopback port; `watch` is the one whose programs it is for.
+fn listen(watch: Option<u64>) -> SocketAddr {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback port for the guard");
+    let address = listener.local_addr().expect("its address");
+    std::thread::Builder::new()
+        .name("refusing-proxy".into())
+        .spawn(move || {
+            for stream in listener.incoming().flatten() {
+                drop(
+                    std::thread::Builder::new()
+                        .name("refusing-proxy-request".into())
+                        .spawn(move || refuse(stream, watch)),
+                );
+            }
+        })
+        .expect("the guard's thread");
+    address
 }
 
 /// The variables that send a client of the proxy variables to the guard.
 pub fn variables() -> Vec<(&'static str, String)> {
-    let proxy = alloc::format!("http://{}", address());
+    variables_to(address())
+}
+
+fn variables_to(address: SocketAddr) -> Vec<(&'static str, String)> {
+    let proxy = alloc::format!("http://{address}");
     let mut pairs: Vec<(&'static str, String)> = ["ALL_PROXY", "HTTPS_PROXY", "HTTP_PROXY"]
         .into_iter()
         .map(|name| (name, proxy.clone()))
@@ -165,6 +218,114 @@ pub fn variables() -> Vec<(&'static str, String)> {
     pairs.push(("NO_PROXY", EXEMPT.join(",")));
     pairs.push((TEST_VARIABLE, "1".to_string()));
     pairs
+}
+
+/// One test's hold on the guard, from [`watch`]. Dropped with a request charged to it, it panics and so fails its test.
+#[must_use = "the test fails when the watch is dropped, so it is held to the test's end"]
+#[derive(Debug)]
+pub struct Watch {
+    id: u64,
+    proxy: SocketAddr,
+    /// Where the guard of a program started with [`variables`](Watch::variables) writes what it refuses.
+    log: PathBuf,
+}
+
+/// Makes this test one that fails, in place of the process ending, when it dials: hold it to the end of the test, in every test
+/// of the suite (`let _watch = guard::watch();`). A request is charged to the watch of the thread that asked for the route, or,
+/// from a thread that holds none, to every watch held.
+pub fn watch() -> Watch {
+    let thread = thread_name();
+    let id = with_state(|state| {
+        state.next_watch += 1;
+        state.watches.push(Watched {
+            id: state.next_watch,
+            thread,
+            caught: Vec::new(),
+        });
+        state.next_watch
+    });
+    let log = std::env::temp_dir().join(alloc::format!(
+        "canoa-dials-{}-{id}.log",
+        std::process::id()
+    ));
+    drop(std::fs::remove_file(&log));
+    Watch {
+        id,
+        proxy: listen(Some(id)),
+        log,
+    }
+}
+
+impl Watch {
+    /// The variables for a program this test starts: what it dials, by the proxy variables or by a network of its own, is
+    /// charged to this watch, and it goes on.
+    #[must_use]
+    pub fn variables(&self) -> Vec<(&'static str, String)> {
+        let mut pairs = variables_to(self.proxy);
+        pairs.push((LOG_VARIABLE, self.log.to_string_lossy().into_owned()));
+        pairs
+    }
+
+    /// What has been charged to this watch, which is then no longer held against the test: for a test that means to dial.
+    #[must_use]
+    pub fn take(&self) -> Vec<Dial> {
+        let mut dials = with_state(|state| {
+            state
+                .watches
+                .iter_mut()
+                .find(|watched| watched.id == self.id)
+                .map(|watched| core::mem::take(&mut watched.caught))
+                .unwrap_or_default()
+        });
+        if let Ok(text) = std::fs::read_to_string(&self.log) {
+            drop(std::fs::remove_file(&self.log));
+            dials.extend(text.lines().filter_map(written));
+        }
+        dials
+    }
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        let dials = self.take();
+        with_state(|state| state.watches.retain(|watched| watched.id != self.id));
+        if dials.is_empty() || std::thread::panicking() {
+            return;
+        }
+        let each: Vec<String> = dials
+            .iter()
+            .map(|dial| alloc::format!("{} {}", dial.request, asker(dial.test.as_deref())))
+            .collect();
+        panic!(
+            "this test dialled out (a test reaches loopback only; give it a stand-in): {}",
+            each.join("; ")
+        );
+    }
+}
+
+const DIALLED: &str = "a test dialled out: ";
+const FROM_THREAD: &str = "from the thread ";
+
+/// Who made a request, in words.
+fn asker(test: Option<&str>) -> String {
+    test.map_or_else(
+        || "from no network that asked (a client of the proxy variables)".to_string(),
+        |name| alloc::format!("{FROM_THREAD}{name}"),
+    )
+}
+
+/// A line of the log back as the request it says was refused.
+fn written(line: &str) -> Option<Dial> {
+    let rest = line.strip_prefix(DIALLED)?;
+    let (request, who) = rest.split_once(" from ")?;
+    let test = who
+        .strip_prefix("the thread ")
+        .and_then(|name| name.split_once(" (a test reaches"))
+        .map(|(name, _)| name.to_string());
+    Some(Dial {
+        request: request.to_string(),
+        test,
+    })
 }
 
 /// The key a request's target is remembered under: lower case host and port.
@@ -187,25 +348,17 @@ fn target_of(request: &str) -> Option<String> {
     Some(key(url.host_str()?, url.port_or_known_default()?))
 }
 
-fn refuse(stream: std::net::TcpStream) {
+/// Refuses one request; `own` is the watch whose proxy was asked, when it was one's.
+fn refuse(stream: std::net::TcpStream, own: Option<u64>) {
     let mut first = String::new();
     drop(BufReader::new(&stream).read_line(&mut first));
     let request = first.trim().to_string();
     let test = target_of(&request)
         .and_then(|target| with_state(|state| state.askers.get(&target).cloned()));
-    let ends = with_state(|state| {
-        state.caught.push(Dial {
-            request: request.clone(),
-            test: test.clone(),
-        });
-        state.mode == Mode::End
-    });
-    let who = test.as_deref().map_or_else(
-        || "from no network that asked (a client of the proxy variables)".to_string(),
-        |name| alloc::format!("from the thread {name}"),
-    );
+    let ends = with_state(|state| state.charge(own, &request, test.as_deref()));
+    let who = asker(test.as_deref());
     let line = alloc::format!(
-        "a test dialled out: {request} {who} (a test reaches loopback only; give it a stand-in)\n"
+        "{DIALLED}{request} {who} (a test reaches loopback only; give it a stand-in)\n"
     );
     // Written to the process's own standard error, which a test's output capture does not hold back.
     drop(std::io::stderr().write_all(line.as_bytes()));
@@ -235,11 +388,7 @@ impl ProxySource for Source {
         if let Ok(parsed) = url::Url::parse(url)
             && let (Some(host), Some(port)) = (parsed.host_str(), parsed.port_or_known_default())
         {
-            let name = std::thread::current().name().map_or_else(
-                || alloc::format!("{:?}", std::thread::current().id()),
-                str::to_string,
-            );
-            with_state(|state| state.remember(key(host, port), name));
+            with_state(|state| state.remember(key(host, port), thread_name()));
         }
         let proxy = Proxy::parse(&alloc::format!("http://{}", address()))?;
         Ok(Some(alloc::vec![coqui_syshttp::Route::Proxy(proxy)]))
