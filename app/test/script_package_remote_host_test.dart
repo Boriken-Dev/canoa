@@ -368,8 +368,17 @@ team = ${jsonEncode(GitUri.fromAos(catalog, 'main', 'extensions.toml'))}
         );
         await tester.runAsync(remote.supervise);
         // The link ends with the host, which the page takes as a closed link; its next request dials the host again and finds it up.
-        await settle(tester);
-        await tester.runAsync(() => HostFiles(remoteControl).awaitHost());
+        // Waited for on the widgets' clock too: the page may have begun to dial there, and that dial goes on only while it runs.
+        Object? gone;
+        var up = false;
+        unawaited(
+          HostFiles(remoteControl).awaitHost().then(
+            (_) => up = true,
+            onError: (Object error) => gone = error,
+          ),
+        );
+        await until(tester, () => up || gone != null, 'the host to come back');
+        expect(gone, isNull, reason: 'the host is up again');
         final again = control(remote);
         final after = StoreExtensions(
           control: () => again.ready(wait: false),
@@ -392,16 +401,18 @@ team = ${jsonEncode(GitUri.fromAos(catalog, 'main', 'extensions.toml'))}
         await tester.runAsync(() => beside.ensure());
         expect(beside.addedBy.keys, isNot(contains('team_notes')));
       } finally {
-        // A link is closed with real input and output, which a test's own clock never lets finish.
-        await tester.runAsync(() async {
-          for (final each in opened) {
-            await each.close().timeout(
-              const Duration(seconds: 5),
-              onTimeout: () {},
-            );
-          }
-          opened.clear();
-        });
+        // A link is closed on the clock it was made on, with real input and output beside it; five seconds is long for that.
+        var closed = false;
+        unawaited(
+          Future.wait([
+            for (final each in opened) each.close(),
+          ]).whenComplete(() => closed = true),
+        );
+        final end = DateTime.now().add(const Duration(seconds: 5));
+        while (!closed && DateTime.now().isBefore(end)) {
+          await settle(tester, 30);
+        }
+        opened.clear();
         // What the app left timed, such as a link's settling, runs out before the test ends.
         await finish(tester);
       }
