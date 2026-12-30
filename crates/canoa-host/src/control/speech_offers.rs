@@ -526,6 +526,19 @@ impl<'a> Lend<'a> {
         super::speech_accounts::read_credential(config, home, name, &service.credential)
     }
 
+    /// The id of the account whose key the provider of `table` is given, which is whose route its calls leave by; none for a
+    /// table that names no account.
+    pub(super) fn keyed_account(&self, table: &Value) -> Result<Option<String>, String> {
+        let Some(name) = table.get(ACCOUNT_KEY).and_then(Value::as_str) else {
+            return Ok(None);
+        };
+        self.config()?
+            .accounts
+            .get(name)
+            .map(|account| Some(account.id.clone()))
+            .ok_or_else(|| format!("the account {name} is gone: add it again"))
+    }
+
     /// Where the service of the Store type `service` is now, as its library says, with the models that can transcribe when asked
     /// for: the reason when it cannot be asked.
     fn report(&self, service: &str, models: bool) -> Result<ServiceReport, String> {

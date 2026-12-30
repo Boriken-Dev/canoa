@@ -32,7 +32,7 @@ use super::params::{read, reply};
 use super::speech_accounts::SpeechModel;
 use super::speech_offers::{self, HOST_KEYS, Lend};
 use super::typed_wire::{Settings, Typed};
-use super::{Caller, Grant, NOT_FOUND, REFUSED, allow, bad};
+use super::{Caller, Grant, NOT_FOUND, REFUSED, allow, bad, speech_route};
 use crate::speech_scripts;
 
 type Outcome = Result<Value, (i32, String)>;
@@ -482,7 +482,10 @@ fn make(
     with_key: bool,
 ) -> Result<Built, String> {
     let settings = lend.settings(table, with_key)?;
-    let (provider, code) = resolved.build(&settings)?;
+    let (mut provider, code) = resolved.build(&settings)?;
+    if with_key {
+        provider = speech_route::recognizer(provider, lend.keyed_account(table)?);
+    }
     Ok(Built {
         provider,
         code: code.or(origin),

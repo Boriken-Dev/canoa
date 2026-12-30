@@ -42,7 +42,7 @@ use super::speech::{Doc, Form, form_of, schema_of, shown, table_settings, valid_
 use super::speech_offers::Lend;
 use super::speech_rows::ProviderTable;
 use super::typed_wire::{Settings, Typed};
-use super::{Caller, Grant, NOT_FOUND, REFUSED, Stores, allow, bad};
+use super::{Caller, Grant, NOT_FOUND, REFUSED, Stores, allow, bad, speech_route};
 use crate::speech_scripts::{self, ORIGIN_KEYS};
 
 /// Host-managed keys on synthesized account voice entries that are stripped from provider settings.
@@ -307,6 +307,7 @@ pub(super) fn lent(
     let resolved = resolve(id, origin.as_ref())?;
     let settings = settings_of(table, lend, true)?;
     let (provider, code) = resolved.build(&settings)?;
+    let provider = speech_route::voice(provider, lend.keyed_account(table)?);
     Ok((provider, code.or(origin)))
 }
 
@@ -575,7 +576,10 @@ impl Say {
         {
             map.insert("models".to_owned(), Value::from(models));
         }
-        let (provider, code) = resolved.build(&settings)?;
+        let (mut provider, code) = resolved.build(&settings)?;
+        if with_key {
+            provider = speech_route::voice(provider, lend.keyed_account(table)?);
+        }
         let built = Built {
             provider,
             code: code.or(origin),

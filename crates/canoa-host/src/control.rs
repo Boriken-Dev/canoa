@@ -1581,6 +1581,7 @@ mod speech_lend_tests;
 mod speech_offers;
 #[cfg(test)]
 mod speech_origin_tests;
+mod speech_route;
 mod speech_rows;
 #[cfg(test)]
 mod speech_script_tests;
