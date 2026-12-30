@@ -228,14 +228,19 @@ fn an_agent_that_says_it_waits_is_waited_for_and_asked_no_more() {
 
 #[test]
 fn a_limit_in_the_turn_the_work_brought_sends_the_task_to_the_next_member() {
+    goes_on_after_a_limit("background limit");
+}
+
+#[test]
+fn a_limit_after_a_tool_call_in_that_turn_sends_the_task_to_the_next_member() {
+    goes_on_after_a_limit("background limit after a tool");
+}
+
+/// The task `text` meets its limit in a turn the program began by itself, and the next member of the role does it.
+fn goes_on_after_a_limit(text: &str) {
     let place = both("claude", "codex");
     release(&place);
-    let begun = kept_run_with(
-        &place,
-        "background limit",
-        &[],
-        &[("STANDIN_LIMIT_IN", "claude-home")],
-    );
+    let begun = kept_run_with(&place, text, &[], &[("STANDIN_LIMIT_IN", "claude-home")]);
     // The next member asks a permission, which the wait allows.
     let id = place.tasks().into_keys().next().expect("the run");
     let output = finished(&place, &id);
@@ -248,7 +253,7 @@ fn a_limit_in_the_turn_the_work_brought_sends_the_task_to_the_next_member() {
     );
     let reply = String::from_utf8_lossy(&output.stdout);
     assert!(
-        reply.contains("Done: background limit") && !reply.contains("usage limit reached"),
+        reply.contains(&format!("Done: {text}")) && !reply.contains("usage limit reached"),
         "{reply}"
     );
 }

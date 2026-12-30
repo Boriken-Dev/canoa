@@ -384,6 +384,10 @@ struct Background {
 
 /// What a turn of the program's own says once the build ends.
 const BUILT: &str = "The build passed.";
+/// What ends a turn at a plan's limit.
+const LIMITED: &str = "Claude AI usage limit reached|4102444800";
+/// Asks for a turn that calls a tool before it ends as [`LIMITED`].
+const LIMITED_AFTER_A_TOOL: &str = "a tool, then the limit";
 
 impl Background {
     fn begin(session: &str, cwd: &Path, text: &str) -> Self {
@@ -400,22 +404,17 @@ impl Background {
         };
         listed(session, &[(id, description)]);
         if text.starts_with("background server limit") && limited_here() {
-            turn_of(
-                session,
-                "Claude AI usage limit reached|4102444800",
-                None,
-                true,
-            );
+            turn_of(session, LIMITED, None, true);
             return this;
         }
         turn_of(session, "Started it.", None, false);
         if text.starts_with("background build") {
             this.on_release(BUILT);
         } else if text.starts_with("background limit") {
-            this.on_release(if limited_here() {
-                "Claude AI usage limit reached|4102444800"
-            } else {
-                BUILT
+            this.on_release(match (limited_here(), text.contains("after a tool")) {
+                (true, false) => LIMITED,
+                (true, true) => LIMITED_AFTER_A_TOOL,
+                (false, _) => BUILT,
             });
         } else if text.starts_with("background quiet") {
             let (session, release) = (this.session.clone(), this.cwd.join("release"));
@@ -485,7 +484,29 @@ fn own_turn(session: &str, said: &str) {
             "claude_code_version": version(), "tools": [], "mcp_servers": [], "model": "standin-small",
             "permissionMode": "default"}),
     );
-    let failed = said.starts_with("Claude AI usage limit");
+    if said == LIMITED_AFTER_A_TOOL {
+        for (kind, id, content) in [
+            (
+                "assistant",
+                "msg_background_tool",
+                json!([{"type": "text", "text": "Reading what it built."},
+                    {"type": "tool_use", "id": "toolu_background", "name": "Read", "input": {"file_path": "built.txt"}}]),
+            ),
+            (
+                "user",
+                "msg_background_answer",
+                json!([{"type": "tool_result", "tool_use_id": "toolu_background", "content": "built"}]),
+            ),
+        ] {
+            send(
+                &json!({"type": kind, "session_id": session, "parent_tool_use_id": null,
+                    "message": {"id": id, "type": "message", "role": kind, "model": "standin-small", "content": content,
+                        "stop_reason": null, "usage": {"input_tokens": 1, "output_tokens": 1}}}),
+            );
+        }
+    }
+    let failed = said == LIMITED || said == LIMITED_AFTER_A_TOOL;
+    let said = if failed { LIMITED } else { said };
     turn_of(
         session,
         said,
@@ -498,12 +519,15 @@ fn own_turn(session: &str, said: &str) {
 fn turn_of(session: &str, said: &str, origin: Option<Value>, failed: bool) {
     static SAID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let number = SAID.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    send(
-        &json!({"type": "assistant", "session_id": session, "parent_tool_use_id": null,
-            "message": {"id": format!("msg_background_{}_{number}", std::process::id()), "type": "message",
-                "role": "assistant", "model": "standin-small", "content": [{"type": "text", "text": said}],
-                "stop_reason": "end_turn", "usage": {"input_tokens": 1, "output_tokens": 1}}}),
-    );
+    let mut message = json!({"type": "assistant", "session_id": session, "parent_tool_use_id": null,
+        "message": {"id": format!("msg_background_{}_{number}", std::process::id()), "type": "message",
+            "role": "assistant", "model": "standin-small", "content": [{"type": "text", "text": said}],
+            "stop_reason": "end_turn", "usage": {"input_tokens": 1, "output_tokens": 1}}});
+    // Claude Code marks the message of a refused request so, and its words are then no message of the agent's.
+    if failed {
+        message["error"] = json!("rate_limit");
+    }
+    send(&message);
     let mut result = json!({"type": "result", "subtype": "success", "is_error": failed, "result": said,
         "stop_reason": "end_turn", "session_id": session, "total_cost_usd": 0.0,
         "usage": {"input_tokens": 1, "output_tokens": 1, "cache_creation_input_tokens": 0,
