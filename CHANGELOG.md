@@ -770,6 +770,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **A run is not done while its agent has yet to say what its last command came to.** When background work ended and Claude Code began no turn about it, `canoa run` read completed with what was said while the work still ran. The agent is now asked once what it came to. An answer that begins with `WAITING` also keeps the run waiting when the agent calls a tool and says more after it.
 - **File links still work when Read aloud is available.** Relative Markdown links can open filenames with spaces and accents. Paths in agent replies and tool output that lead to a share outside the workspace show the path first.
 - **Markdown section cards recognize links and footnotes defined elsewhere in the file.** Code is coloured in child threads, side chats and separate chat windows. A broken inline picture shows a short message.
 - **Removal buttons follow the app's language.** Terminal previews spell out more invisible characters.

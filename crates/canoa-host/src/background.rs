@@ -73,6 +73,8 @@ pub(crate) struct Seen {
     pub(crate) delivery: bool,
     /// The work that has ended, by description, oldest first.
     pub(crate) finished: Vec<Open>,
+    /// Work ended while no turn ran, and no turn has begun or ended since: nothing said what came of it.
+    pub(crate) unheard: bool,
     /// When the program last said anything of its work or its turns.
     pub(crate) news: Instant,
 }
@@ -113,6 +115,7 @@ pub(crate) fn watch(session: &str) -> Arc<Watch> {
             running: false,
             delivery: false,
             finished: Vec::new(),
+            unheard: false,
             news: Instant::now(),
         }),
     });
@@ -191,15 +194,18 @@ fn hear(line: &[u8]) {
             .filter(|was| open.iter().all(|now| now.id != was.id))
             .cloned()
             .collect();
+        seen.unheard |= !ended.is_empty() && !seen.running;
         seen.finished.extend(ended);
         seen.open = open;
     } else if began {
         seen.running = true;
+        seen.unheard = false;
         seen.delivery = line
             .capabilities
             .is_some_and(|named| named.iter().any(|name| name == DELIVERY));
     } else {
         seen.running = false;
+        seen.unheard = false;
         // A turn the program began by itself that took a message in is that message's answer too.
         let took = line.user_message_uuids.is_some_and(|ids| !ids.is_empty());
         seen.ended.push(Ended {

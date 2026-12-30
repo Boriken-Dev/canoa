@@ -23,8 +23,10 @@
 //! own; `background quiet` ends it with no turn; `background limit` ends that turn at a usage limit (see `STANDIN_LIMIT_IN`);
 //! `background race` ends it as the next prompt arrives, so the program's turn answers ahead of the prompt's. `background
 //! server` leaves a command that never ends, and says `Done: the check passed.` when asked whether it still waits; `background
-//! server kept` says `WAITING` to that, and ends its server once `release` is there; `background server limit` ends
-//! its first turn at a usage limit with the server left running. Any later prompt is answered `Heard: <prompt>`.
+//! server kept` says `WAITING` to that, and ends its server once `release` is there; `background server busy` says
+//! `WAITING`, reads a file and says more, then does the same; `background server limit` ends
+//! its first turn at a usage limit with the server left running. Asked what `background quiet` came to once it ended,
+//! it says `The build is done: all passed.`. Any later prompt is answered `Heard: <prompt>`.
 //!
 //! With `STANDIN_LIMIT_IN` set, only a Claude Code whose `CLAUDE_CONFIG_DIR` holds that text ends a `limit` prompt in the limit.
 //! With `STANDIN_DEFAULT_MODEL` set, Claude Code also lists the model `default`, which a session that chose none runs as.
@@ -436,8 +438,43 @@ impl Background {
     }
 
     fn prompted(&mut self, text: &str) {
+        if text.contains("background work you left open has ended")
+            && self.left.starts_with("background quiet")
+        {
+            turn_of(&self.session, "The build is done: all passed.", None, false);
+            return;
+        }
         if text.contains("waits for the background work you left open") {
-            if self.left.starts_with("background server kept") {
+            if self.left.starts_with("background server busy") {
+                // An answer in two parts, a tool call between them.
+                for (kind, id, content) in [
+                    (
+                        "assistant",
+                        "msg_busy",
+                        json!([{"type": "text", "text": "WAITING for the server."},
+                            {"type": "tool_use", "id": "toolu_busy", "name": "Read", "input": {"file_path": "server.log"}}]),
+                    ),
+                    (
+                        "user",
+                        "msg_busy_answer",
+                        json!([{"type": "tool_result", "tool_use_id": "toolu_busy", "content": "still up"}]),
+                    ),
+                ] {
+                    send(
+                        &json!({"type": kind, "session_id": self.session, "parent_tool_use_id": null,
+                            "message": {"id": id, "type": "message", "role": kind, "model": "standin-small",
+                                "content": content, "stop_reason": null,
+                                "usage": {"input_tokens": 1, "output_tokens": 1}}}),
+                    );
+                }
+                turn_of(
+                    &self.session,
+                    "I will write the report when it ends.",
+                    None,
+                    false,
+                );
+                self.on_release("The server stopped.");
+            } else if self.left.starts_with("background server kept") {
                 turn_of(&self.session, "WAITING for the server.", None, false);
                 self.on_release("The server stopped.");
             } else {

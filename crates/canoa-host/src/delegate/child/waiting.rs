@@ -66,6 +66,26 @@ fn still_waiting(open: &[Open], quiet: Duration) -> String {
     )
 }
 
+/// What the host asks an agent whose work `ended` with no turn of its own following.
+fn has_ended(ended: &[Open]) -> String {
+    let each: Vec<String> = ended
+        .iter()
+        .map(|work| format!("- {}", named(work)))
+        .collect();
+    format!(
+        "The background work you left open has ended:\n{}\nIt started no turn for you, and this run ends with your answer: say what it came to, and finish your task.",
+        each.join("\n")
+    )
+}
+
+/// Whether the turn that said `said` says its agent still waits: it may begin its answer so, call a tool and say more.
+fn still_waits(said: &Said) -> bool {
+    [said.parts.first(), said.parts.last()]
+        .into_iter()
+        .flatten()
+        .any(|part| says_waiting(&part.text))
+}
+
 /// Whether `reply` says its agent still waits.
 fn says_waiting(reply: &str) -> bool {
     reply
@@ -283,22 +303,32 @@ impl Work<'_> {
                         keep_progress(&self.session.store, &self.child.task, wrote);
                         return Err(Outcome::Silent);
                     }
-                    break;
+                    if !seen.unheard {
+                        break;
+                    }
+                    let ended = seen.finished.get(headed..).unwrap_or_default();
+                    let question = has_ended(ended);
+                    headed = seen.finished.len();
+                    let (next, unanswered) =
+                        self.put_to_agent(&watch, session, &question, &mut taken)?;
+                    owed = unanswered;
+                    let refused = next.over.stop == "refusal";
+                    // An answer of nothing takes nothing from what was said before it.
+                    if refused || !next.said.silent() {
+                        self.follow(&mut held, next);
+                    }
+                    if refused {
+                        break;
+                    }
+                    self.heard = Instant::now();
                 }
             } else if quiet >= ask_after && seen.open.iter().any(|work| !asked.contains(&work.id)) {
                 asked = seen.open.iter().map(|work| work.id.clone()).collect();
                 let question = still_waiting(&seen.open, quiet);
-                let heading = Heading {
-                    asked: true,
-                    ..Heading::default()
-                };
-                // A start on another member asks the task's words again, never the host's question.
-                let last = lock(&self.child.last_prompt).clone();
                 let (next, unanswered) =
-                    self.turn_on(&watch, session, &question, heading, &mut taken)?;
-                *lock(&self.child.last_prompt) = last;
+                    self.put_to_agent(&watch, session, &question, &mut taken)?;
                 owed = unanswered;
-                let waits = says_waiting(next.said.last());
+                let waits = still_waits(&next.said);
                 let refused = next.over.stop == "refusal";
                 self.follow(&mut held, next);
                 if refused || (!waits && owed.is_none()) {
@@ -345,6 +375,25 @@ impl Work<'_> {
         // A task that will not take it now says so when it ends.
         let _ = self.child.write_replies(&self.session.store, limit);
         lock(&self.child.turns).pop();
+    }
+
+    /// [`Self::turn_on`] for a question of the host's own, which a start on another member never asks in place of the task's
+    /// words.
+    fn put_to_agent(
+        &mut self,
+        watch: &Watch,
+        session: &str,
+        question: &str,
+        taken: &mut usize,
+    ) -> Result<(Held, Option<Heading>), Outcome> {
+        let heading = Heading {
+            asked: true,
+            ..Heading::default()
+        };
+        let last = lock(&self.child.last_prompt).clone();
+        let answered = self.turn_on(watch, session, question, heading, taken)?;
+        *lock(&self.child.last_prompt) = last;
+        Ok(answered)
     }
 
     /// The turn that answers `text`, sent while no other runs; and `heading` again when the program answered with a turn it
@@ -435,6 +484,7 @@ mod tests {
             running: false,
             delivery,
             finished: Vec::new(),
+            unheard: false,
             news: Instant::now(),
         };
         Mark {

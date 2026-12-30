@@ -156,15 +156,44 @@ fn a_turn_the_program_began_as_words_arrived_is_not_taken_for_their_answer() {
 }
 
 #[test]
-fn work_that_ends_with_no_turn_of_its_own_ends_the_run() {
+fn work_that_ends_with_no_turn_of_its_own_has_the_agent_asked_once_for_its_report() {
     let place = both("claude", "codex");
     let id = started(&place, "background quiet");
     once(&place, &id, |row| waits_on(row, "a slow build"));
     release(&place);
     let output = finished(&place, &id);
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    in_order(
+        &String::from_utf8_lossy(&output.stdout),
+        &[
+            "Started it.",
+            "--- reply to the host asking about its background work",
+            "The build is done: all passed.",
+        ],
+    );
     let row = row(&place, &id);
-    assert_eq!(row["reply"], "Started it.", "{row}");
+    assert_eq!(row["replies"].as_array().map(Vec::len), Some(2), "{row}");
+}
+
+#[test]
+fn an_answer_that_waits_before_a_tool_call_and_says_more_after_it_still_waits() {
+    let place = asking_after(2);
+    let id = started(&place, "background server busy");
+    once(&place, &id, |row| {
+        row["reply"]
+            .as_str()
+            .is_some_and(|reply| reply.contains("I will write the report"))
+    });
+    std::thread::sleep(Duration::from_secs(3));
+    let still = row(&place, &id);
+    assert_eq!(still["state"], "working", "{still}");
+    release(&place);
+    let output = finished(&place, &id);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    in_order(
+        &String::from_utf8_lossy(&output.stdout),
+        &["I will write the report", "The server stopped."],
+    );
 }
 
 #[test]
