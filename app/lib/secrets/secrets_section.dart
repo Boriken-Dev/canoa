@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show SecretRequestCard;
+import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show CopyButton, SecretRequestCard;
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
@@ -125,6 +125,11 @@ class _SecretsPageState extends State<SecretsPage> {
         if (entry.lock case final lock?) _lock(entry, lock, theme, scheme),
         const SizedBox(height: 8),
         for (final line in settings) Text(line, key: Key('secrets-vault-setting ${entry.name} $line'), style: theme.textTheme.bodySmall),
+        if (entry.knownAs case final id?)
+          Row(children: [
+            Flexible(child: SelectableText(context.t('secrets.known_as', {'id': id}), key: Key('secrets-known-as ${entry.name}'), style: theme.textTheme.bodySmall)),
+            CopyButton(text: id, tooltip: context.t('secrets.known_as.copy')),
+          ]),
         if (entry.setUp)
           Wrap(spacing: 8, children: [
             if (info?.hasSettings ?? true)

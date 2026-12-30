@@ -150,6 +150,7 @@ final class SecretEntry {
     this.settings = const {},
     this.from = const {},
     this.lock,
+    this.knownAs,
   });
 
   final String name, provider, title;
@@ -158,6 +159,9 @@ final class SecretEntry {
 
   /// Whether it can be read now; null for an entry whose provider cannot be locked.
   final SecretLock? lock;
+
+  /// What the machine it asks knows this host by, which is what lets it in there; null for an entry that names no machine.
+  final String? knownAs;
 
   /// The provider's own settings as the entry holds them: plain data, never a secret.
   final Map<String, Object?> settings;
@@ -339,6 +343,7 @@ final class ControlSecretsHost implements SecretsHost {
               needsPerson: titles[each['provider']]?['needs_person'] == true,
               keep: each['keep'] as String?,
               lock: SecretLock.parse(each['lock']),
+              knownAs: each['known_as'] is String ? each['known_as']! as String : null,
               settings: each['settings'] is Map ? (each['settings']! as Map).cast<String, Object?>() : const {},
               from: {
                 if (each['from'] case final Map<Object?, Object?> taken)

@@ -47,6 +47,7 @@ class _FakeSecrets implements SecretsHost {
       needsPerson: false,
       settings: {'command': 'bw'},
       from: {'session': SecretSource('form', 'bw_session')},
+      knownAs: 'sha256:1f2e',
     ),
   ];
 
@@ -659,6 +660,17 @@ void main() {
       expect(find.text('Esperando al anfitrión'), findsOneWidget);
       await tester.tap(find.byKey(const Key('secret-unlock-cancel')));
       await tester.pumpAndSettle();
+    });
+
+    testWidgets('a vault of another machine shows the id this host is let in by there', (tester) async {
+      await _page(tester, const []);
+      await tester.tap(find.byKey(const Key('secrets-index vault work')));
+      await tester.pump();
+      expect(find.text('That machine knows this host as sha256:1f2e. It answers once it lets that id in.'), findsOneWidget);
+      expect(find.byTooltip('Copy the id'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('secrets-index vault system')));
+      await tester.pump();
+      expect(find.byTooltip('Copy the id'), findsNothing);
     });
 
     test('what the host says of a lock is read, and what is not a lock is left out', () {
