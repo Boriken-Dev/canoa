@@ -447,6 +447,27 @@ fn mcp_tasks_shows_what_a_run_s_agent_said_as_its_own_with_no_control_character(
 }
 
 #[test]
+fn mcp_tasks_run_starts_and_says_what_git_work_is_in_progress() {
+    let place = Place::new(&scripted());
+    let work = place.work();
+    let git = work.join(".git");
+    std::fs::create_dir(&git).expect("git directory");
+    std::fs::write(git.join("CHERRY_PICK_HEAD"), "0\n").expect("state");
+    let mut mcp = Mcp::start(&place, &[]);
+    let (failed, texts) = mcp.tool("run", &json!({"brief": "Say hi", "cwd": work, "role": "r"}));
+    assert!(!failed, "{texts:?}");
+    assert_eq!(
+        texts
+            .iter()
+            .filter(|text| text.contains("in the middle of a cherry-pick"))
+            .count(),
+        1,
+        "{texts:?}"
+    );
+    assert!(Mcp::row_of(&texts)["id"].is_string());
+}
+
+#[test]
 fn mcp_tasks_run_from_a_run_at_max_depth_is_refused_naming_it() {
     let place = Place::new(&scripted());
     let mut mcp = Mcp::start(&place, &[(canoa::brand::RUN_DEPTH, "2")]);

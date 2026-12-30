@@ -80,10 +80,6 @@ pub(super) struct RunArgs {
     /// and so do its follow-ups.
     #[arg(long)]
     pub(super) out: Option<PathBuf>,
-    /// Start a detached run also in a folder whose git checkout is in the middle of a rebase, a merge, a cherry-pick, a
-    /// revert or a bisect, which is refused otherwise.
-    #[arg(long, requires = "detach")]
-    pub(super) start_anyway: bool,
     /// Print the run as JSON.
     #[arg(long)]
     pub(super) json: bool,
@@ -157,6 +153,15 @@ fn unsettled(folder: &Path) -> Option<&'static str> {
     .map(|(_, what)| what)
 }
 
+/// The git state a detached run is starting in, when there is work in progress.
+pub(super) fn unsettled_notice(row: &Run) -> Option<String> {
+    let what = unsettled(Path::new(&row.folder))?;
+    Some(format!(
+        "warning: {} is in the middle of {what}",
+        row.folder
+    ))
+}
+
 /// The first profile of an agent entry, which a session of it runs with when it names none.
 fn first_profile(config: &Config, agent: &str) -> Option<String> {
     config
@@ -198,8 +203,6 @@ pub(super) struct Start<'a> {
     pub(super) left_out: &'a [String],
     /// The word the last message ends with, in place of the role's `ends_with`.
     pub(super) ends_with: Option<&'a str>,
-    /// Whether a folder whose git work is half done is refused: a run nobody watches, not told to start anyway.
-    pub(super) refuse_unsettled: bool,
     /// canoa.cfg, as `--config` or `CANOA_CONFIG` names it.
     pub(super) config: Option<&'a str>,
 }
@@ -229,7 +232,6 @@ pub(super) fn run(args: &RunArgs, front: &dyn Front) -> Result<(), Failed> {
         strategy: args.strategy.as_deref(),
         left_out: &args.left_out,
         ends_with: args.ends_with.as_deref(),
-        refuse_unsettled: args.detach && !args.start_anyway,
         config: args.config.as_deref(),
     };
     let (home, rows, row, brief) = prepare(
@@ -237,6 +239,11 @@ pub(super) fn run(args: &RunArgs, front: &dyn Front) -> Result<(), Failed> {
         || read_brief(args.brief.as_deref().unwrap_or("-")),
         front,
     )?;
+    if args.detach
+        && let Some(notice) = unsettled_notice(&row)
+    {
+        front.say(&notice);
+    }
     let shown = Shown {
         detach: args.detach,
         json: args.json,
@@ -278,14 +285,6 @@ pub(super) fn prepare(
         .filter(|folder| folder.is_dir())
         .map(|folder| crate::share::plain(&folder).into_owned())
         .ok_or_else(|| Failed::usage(format!("--cwd {} is not a folder", folder.display())))?;
-    if start.refuse_unsettled
-        && let Some(what) = unsettled(&folder)
-    {
-        let folder = folder.display();
-        return Err(Failed::usage(format!(
-            "{folder} is in the middle of {what}: finish or abort it first (`git -C {folder} status` says how), or start the run there anyway with --start-anyway"
-        )));
-    }
     let brief = brief()?;
     let config = config_of(start.config, front)?;
     let role = match (start.role, start.agent) {

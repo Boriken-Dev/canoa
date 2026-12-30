@@ -1392,7 +1392,7 @@ A run does not end while its agent still waits for work of its own. Claude Code 
 
 A run is completed only by a turn that acted on the message: one in which the agent wrote nothing and called no tool failed with status 1, and `why` says so. A resumed program can end a turn of its own before it takes the message (Claude Code does, over a background command its earlier run left open, also after `--stop`); such a follow-up is started and sent once more before it fails. When the program has answered with a turn of its own and begins none for the message within 30 s (`background_ask_seconds` if shorter, never under 5 s), the run fails the same way, and what that turn wrote is the artifact `progress`, not the reply. A turn that used tools and said nothing after the last one has no reply: the run is `failed` with status 13, `why` `stopped half way`, and what it wrote earlier is the artifact `progress`. `task ID --send` goes on from where it stopped. A run held to a word whose reply still lacks it ends the same way, and keeps that reply.
 
-`--detach` is refused with status 2 in a folder whose git checkout is in the middle of a rebase, a merge, a cherry-pick, a revert or a bisect, since nobody watches what the agent does to it; `--start-anyway` starts it there.
+`--detach` starts the run and prints a notice to standard error if the folder's Git checkout is in the middle of a rebase, merge, cherry-pick, revert or bisect.
 
 On Windows a run leaves the job object of the command that started it, so a terminal or tool that ends its whole job does not end the run. A job that lets no process leave refuses `--detach` in words (status 2), since the run would end with it; without `--detach` the run starts inside it and ends no sooner than the command waiting for it. Elsewhere the runner starts a session of its own, so it has no controlling terminal and goes on when the terminal that started it closes. A runner ends by itself when its task is over, and the agent's process with it.
 
@@ -1492,7 +1492,7 @@ args = ["mcp-tasks"]
 
 Its tools take what the commands take, the brief as text:
 
-- `run {brief, cwd, role? | agent?, model?, effort?, title?, project?, strategy?, not?, ends_with?, start_anyway?}`: `run --detach`; it answers the run's row (its `id`, state and who took it) once its task began.
+- `run {brief, cwd, role? | agent?, model?, effort?, title?, project?, strategy?, not?, ends_with?}`: `run --detach`. It answers the run's row (its `id`, state and who took it) once its task begins and includes a notice if Git work is in progress.
 - `status {id}`: `task ID --json`.
 - `wait {ids, timeout?, idle?}`: `task wait`, for `timeout` seconds (50 when left out, under the minute a client may give a call); it ends at the first run that asks, with the question and its options under `from_agent.question`, or ends. A client that cancels the call ends the wait, never the run.
 - `send {id, text | option, not?}`: `task ID --send TEXT` or `--answer OPTION`; to a run that ended, the follow-up's row. `not` (with `text`) is `--send`'s `--not`: the names the follow-up leaves out, or `["none"]`.

@@ -1,12 +1,12 @@
-//! A detached run is not started in a folder whose git work is half done, unless told to.
+//! A detached run reports the Git work in progress where it starts.
 
 use super::{Place, said, scripted};
 
 /// `canoa run --detach` in `folder`, with `more` arguments.
-fn detached_in(place: &Place, folder: &std::path::Path, more: &[&str]) -> std::process::Output {
+fn detached_in(place: &Place, folder: &std::path::Path) -> std::process::Output {
     let brief = place.scratch.0.join("brief.txt");
     std::fs::write(&brief, "Say hi").expect("written");
-    let mut args = vec![
+    place.run(&[
         "run",
         "--role",
         "r",
@@ -15,13 +15,11 @@ fn detached_in(place: &Place, folder: &std::path::Path, more: &[&str]) -> std::p
         "--brief",
         brief.to_str().expect("text"),
         "--detach",
-    ];
-    args.extend_from_slice(more);
-    place.run(&args)
+    ])
 }
 
 #[test]
-fn a_detached_run_is_refused_in_a_folder_in_the_middle_of_a_rebase_unless_told_to_start() {
+fn a_detached_run_starts_and_says_what_git_work_is_in_progress() {
     let place = Place::new(&scripted());
     // A checkout, and a linked worktree whose `.git` is a file that names its own folder of state.
     let checkout = place.work().join("checkout");
@@ -39,15 +37,13 @@ fn a_detached_run_is_refused_in_a_folder_in_the_middle_of_a_rebase_unless_told_t
     )
     .expect("written");
     for (folder, what) in [(&inside, "a rebase"), (&linked, "a merge")] {
-        let refused = detached_in(&place, folder, &[]);
-        assert_eq!(refused.status.code(), Some(2), "{}", said(&refused));
-        let why = String::from_utf8_lossy(&refused.stderr);
-        assert!(
-            why.contains(&format!("in the middle of {what}")) && why.contains("--start-anyway"),
-            "{why}"
+        let started = detached_in(&place, folder);
+        assert_eq!(started.status.code(), Some(0), "{}", said(&started));
+        let stderr = String::from_utf8_lossy(&started.stderr);
+        assert_eq!(
+            stderr.matches(&format!("in the middle of {what}")).count(),
+            1,
+            "{stderr}"
         );
     }
-    assert!(place.tasks().is_empty());
-    let started = detached_in(&place, &inside, &["--start-anyway"]);
-    assert_eq!(started.status.code(), Some(0), "{}", said(&started));
 }
