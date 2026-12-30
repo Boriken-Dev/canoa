@@ -2,7 +2,7 @@
 
 Header-file-style reference for `canoa-guacara`: every provider of Guácara's kind `guacara_secrets` as a `secret_provider`, so it can be used without reading its source. It ships inside the package and is self-contained. Development documentation lives with the source at <https://github.com/Boriken-Dev/canoa>.
 
-MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published (`publish = false`). No Cargo features. `#![forbid(unsafe_code)]`. Depends on `canoa` (feature `secret`), `coqui-acp-api`, `guatiao`, `guacara` (feature `http`) and `guacara-providers` (`file`, `system`, `bitwarden`, `remote`).
+MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published (`publish = false`). No Cargo features. `#![forbid(unsafe_code)]`. Depends on `canoa` (features `network`, `secret`), `coqui-acp-api`, `guatiao`, `ureq`, `guacara` (features `http`, `installation`), `guacara-link` (`web`, `serial`) and `guacara-providers` (`file`, `system`, `bitwarden`, `remote`).
 
 ## Exports
 
@@ -24,8 +24,9 @@ impl Offered {
     pub fn reaches_out(&self) -> bool;       // it reads what another program or machine shares, which may ask a person
     pub fn asks_for_agents(&self, settings: &Value) -> bool;          // the entry lets a program an agent started ask: the host's to look at
     pub fn settled(&self, home: &Path) -> Option<(&str, String)>;     // the setting an entry leaves to the host: the file of the key it is known by
+    pub fn known_as(&self, home: &Path, settings: &Value) -> Option<Result<String, String>>;  // `sha256:...`, by which the machine the settings name lets this program in; makes the key
     pub fn check(&self, settings: &Value) -> Result<(), String>;      // refused settings say why, never their value; opens and keeps nothing
-    pub fn open(&self, place: &str, settings: &Value) -> Result<GuacaraSecrets, String>;   // `place`: whose entry it is, one vault for each
+    pub fn open(&self, place: &str, home: Option<&Path>, settings: &Value) -> Result<GuacaraSecrets, String>;   // `place`: whose entry it is, one vault for each
 }
 pub fn close(place: &str);                   // lets go of the vault opened there, which locks it: an entry that was removed
 pub struct GuacaraSecrets;                   // the `secret_provider`; Clone, Debug
@@ -39,6 +40,8 @@ pub struct GuacaraSecrets;                   // the `secret_provider`; Clone, De
 - **`get`**: an item that is not there is `Held::none`; a field that is not there, one that holds bytes, a name several items have, an item of kind `session` (good on the computer that made it alone) and one with no kind, without `use_sessions`, are `BAD_VALUE`; a vault that is locked or unreachable is `GONE`. No message holds a value.
 - **`names`**: the items the host made are `names`; every other is in `others`, with its title and public user name. Sessions and items with no kind are left out without `use_sessions`. Never a value.
 - **`put`** makes an item of kind `token` with the secret in the field `token` and a public field called after the program (`canoa`), which says the item is the host's; it replaces the value of such an item. An item without that mark is refused by `put` and `forget`, as is a `put` to one field; with `change_others` they are changed, in the item's main field when none is named, and removed. A field alone is never forgotten. A vault that only reads is `UNSUPPORTED`. A change by somebody else between the look and the write is `BUSY`.
+- **The network is `Network::current()`** at each exchange: the host's proxy, its sign-in there and the certificates it trusts. A link to another machine (`guacara-remote`: `tcp`, `ws`, `wss`, `webtransport`, `serial`) is dialled directly and goes through no proxy.
+- **One device**: a server that knows its clients by an id is given the one in `guacara-installation` of `home`, made the first time; a setting that names one wins.
 - **Nobody is asked.** A call never opens a prompt or a window; the program or machine at the other end of `guacara-remote` may ask its own person. `unlock` with a secret gives it to the vault (`BAD_VALUE` when it is not the one); without one, for a vault the system unlocks in a window of its own, it shows that window and waits at most 120 s.
 - **A vault that is not made yet** (a sealed file with `create`) is `Lock::not_made`: `unlock` with a secret runs its action `set_up`. One whose action asks for more than one password is locked and takes none.
 - **A second step to sign in** is not carried: it is `GONE`, naming an API key.
