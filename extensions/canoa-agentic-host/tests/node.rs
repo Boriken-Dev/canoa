@@ -50,7 +50,7 @@ fn an_endpoint_that_opens_a_device_or_starts_a_program_is_refused_when_the_envir
             "bohio",
             &json!({"endpoint": endpoint, "identity": "client-identity", "unpinned": true}),
         );
-        let why = refused.err().expect(endpoint).to_string();
+        let why = refused.expect_err(endpoint).to_string();
         assert!(why.contains("is not dialed"), "{why}");
     }
 }

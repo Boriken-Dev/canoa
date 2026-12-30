@@ -31,7 +31,7 @@ enum Maker {
     /// The registry that has it as a `secret_provider`, and its key there.
     Own(Arc<Registry>, String),
     /// Guácara's kind, behind the same trait.
-    Guacara(canoa_guacara::Offered),
+    Guacara(Box<canoa_guacara::Offered>),
 }
 
 impl Maker {
@@ -257,7 +257,7 @@ impl Catalog {
                     schema: vaults.schema().map(|schema| Doc::new(schema.clone())),
                     form: None,
                     id,
-                    maker: Maker::Guacara(vaults),
+                    maker: Maker::Guacara(Box::new(vaults)),
                 });
             }
         }
