@@ -39,9 +39,10 @@ array of selected strings. The default `mutuallyExclusive` variant replaces that
 `multipleSelection` lets you toggle each option independently. Use `"displayStyle": "chips"` for a row of chips or
 `"filterable": true` for a search field above the options. [A2UI basic catalog guide](https://a2ui.org/specification/v1.0-basic-catalog-implementation-guide/#choicepicker)
 
-`Markdown` takes a `text` string or binding and draws it with the chat's Markdown widget. Its links copy the address when clicked,
-as chat links do. Both `Markdown` and `Image` draw images carried as `data:image/` addresses. For any other image address,
-`Markdown` displays the image's alt text or the address when the alt text is empty.
+`Markdown` takes a `text` string or binding and draws it with the chat's Markdown widget. Press a link to see its address and choose
+whether to open it. Both `Markdown` and `Image` can draw pictures carried as `data:image/` addresses. A web picture shows its
+description and full address. Press it to see the opening options. If the picture is part of a link, the press follows the enclosing
+link's address. A Markdown picture with another kind of address shows its description or the picture label.
 
 ### What a button does
 

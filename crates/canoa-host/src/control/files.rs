@@ -440,9 +440,8 @@ impl Files {
     /// [`DEFAULT_READ_BYTES`] and [`READ_PAGE_BYTES`] for the size of a page; `next` is where the following one starts. `raw: true`
     /// answers the bytes of a binary file too, which a preview leaves out, for a viewer that draws a binary type.
     ///
-    /// A key holding `files` reads what this computer's account can read, anywhere: the grant is the only gate. What is refused is
-    /// what would hurt the person who asked, and the answer says why: a path or a link into a network share (Windows would send
-    /// this computer's login to its server), and anything that is not a regular file (opening a pipe waits for ever).
+    /// The `files` grant lets a key read regular files accessible to the host's account, including on network shares.
+    /// Opening a pipe could wait indefinitely, so this method requires a regular file.
     pub(crate) fn read(&self, params: &Value) -> Outcome {
         let asked =
             text_param(params, "path")?.ok_or_else(|| bad("a path is needed: the file to read"))?;
