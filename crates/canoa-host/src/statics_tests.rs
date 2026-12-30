@@ -177,6 +177,14 @@ const ALLOWED: &[(&str, &str)] = &[
     ("web/assets.rs", "static TAGS:"),
 ];
 
+/// The same of `canoa-guacara`, whose vaults the host opens.
+const ALLOWED_OF_VAULTS: &[(&str, &str)] = &[
+    // The vaults opened for the entries, so that one unlocked for a call is open for the next
+    ("vault.rs", "static KEPT:"),
+    // One registry of the providers linked there, by which an opened vault is found again
+    ("offered.rs", "static BUILT_IN:"),
+];
+
 fn collect_rs(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in fs::read_dir(dir).expect("read source dir") {
         let path = entry.expect("dir entry").path();
@@ -213,9 +221,15 @@ fn is_static_decl(trimmed: &str) -> bool {
 
 #[test]
 fn non_test_statics_are_all_documented_and_allowlisted() {
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let own = Path::new(env!("CARGO_MANIFEST_DIR"));
+    check(&own.join("src"), ALLOWED);
+    let vaults = own.join("../../extensions/canoa-guacara/src");
+    check(&vaults, ALLOWED_OF_VAULTS);
+}
+
+fn check(src: &Path, allowed: &[(&'static str, &'static str)]) {
     let mut files = Vec::new();
-    collect_rs(&src, &mut files);
+    collect_rs(src, &mut files);
     files.sort();
 
     let mut seen_patterns = BTreeSet::new();
@@ -223,7 +237,7 @@ fn non_test_statics_are_all_documented_and_allowlisted() {
 
     for path in &files {
         let rel = path
-            .strip_prefix(&src)
+            .strip_prefix(src)
             .expect("under src")
             .to_string_lossy()
             .replace('\\', "/");
@@ -280,7 +294,7 @@ fn non_test_statics_are_all_documented_and_allowlisted() {
             if trimmed.starts_with("//") || !is_static_decl(trimmed) {
                 continue;
             }
-            let matched = ALLOWED
+            let matched = allowed
                 .iter()
                 .filter(|(allowed_file, pat)| *allowed_file == rel && trimmed.contains(*pat))
                 .copied()
@@ -307,11 +321,12 @@ fn non_test_statics_are_all_documented_and_allowlisted() {
 
     assert!(
         unexpected.is_empty(),
-        "undocumented process-wide static / OnceLock / LazyLock / thread_local! found in canoa-host:\n{}",
+        "undocumented process-wide static / OnceLock / LazyLock / thread_local! found in {}:\n{}",
+        src.display(),
         unexpected.join("\n")
     );
 
-    let stale: Vec<String> = ALLOWED
+    let stale: Vec<String> = allowed
         .iter()
         .filter(|entry| !seen_patterns.contains(*entry))
         .map(|(f, p)| format!("{f} ({p})"))

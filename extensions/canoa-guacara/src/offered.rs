@@ -101,7 +101,7 @@ impl core::fmt::Debug for Offered {
 ///
 /// Why one of them could not be registered.
 pub fn built_in() -> Result<Arc<Registry>, String> {
-    // One for the whole program: a vault unlocked through it is found again by it.
+    /// One for the whole program: a vault unlocked through it is found again by it.
     static BUILT_IN: LazyLock<Result<Arc<Registry>, String>> = LazyLock::new(linked);
     BUILT_IN.clone()
 }

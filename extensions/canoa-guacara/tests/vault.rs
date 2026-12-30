@@ -381,6 +381,55 @@ fn an_entry_whose_settings_change_lets_go_of_the_vault_it_had_open() {
     assert_eq!(state(&open("mine", "one.sealed")), LockState::Locked);
 }
 
+#[test]
+fn the_vault_used_longest_ago_is_the_one_let_go_when_there_are_too_many() {
+    // The vaults in use are the whole program's: another test's could take the place of one of these.
+    let own = "CANOA_TEST_MANY_VAULTS";
+    if std::env::var_os(own).is_none() {
+        let test = std::thread::current().name().expect("named").to_owned();
+        let run = std::process::Command::new(std::env::current_exe().expect("this program"))
+            .args(["--exact", &test, "--nocapture"])
+            .env(own, "1")
+            .output()
+            .expect("runs");
+        let said = String::from_utf8_lossy(&run.stdout);
+        assert!(run.status.success() && said.contains("1 passed"), "{said}");
+        return;
+    }
+    let vault = |at: usize| open(&format!("many-{at}"), Some("open-sesame"));
+    for at in 0..32 {
+        let opened = vault(at).unlock(Unlocking::with("open-sesame"), spawner(), &NoReach);
+        opened.expect("unlocked");
+    }
+    // The first is used again, so the second is now the one used longest ago.
+    assert_eq!(state(&vault(0)), LockState::Unlocked);
+    assert_eq!(state(&vault(32)), LockState::Locked, "one more, and new");
+    for at in [0, 2, 31] {
+        assert_eq!(state(&vault(at)), LockState::Unlocked, "{at}");
+    }
+    assert_eq!(state(&vault(1)), LockState::Locked, "it was let go");
+}
+
+#[test]
+fn a_machine_is_named_by_any_address_it_can_be_reached_at() {
+    let far = provider("guacara-remote");
+    let peer = format!("sha256:{}", "0".repeat(64));
+    let check = |address: &str| far.check(&settings(&json!({"address": address, "peer": peer})));
+    for address in [
+        "tcp://vault.example.org:7722",
+        "vault.example.org:7722",
+        "ws://vault.example.org:7722",
+        "wss://vault.example.org/vaults",
+        "webtransport://vault.example.org:7722",
+        "serial://COM3",
+    ] {
+        assert_eq!(check(address), Ok(()), "{address}");
+    }
+    for address in ["ftp://vault.example.org", "tcp://vault.example.org"] {
+        assert!(check(address).is_err(), "{address}");
+    }
+}
+
 /// A proxy that says what it was asked, and answers that the sign-in is refused.
 fn proxy() -> (String, Receiver<String>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
