@@ -15,7 +15,7 @@
 # SIGNING IN. The portal asks the system's accounts (PAM) who signed in. Put the accounts a person may sign in as in
 # portal/directory/passwd and portal/directory/group (lines as /etc/passwd and /etc/group hold them, in the group `canoa-users`,
 # ids of 1000 or more), and a PAM service file for them in portal/pam.d/canoa (for SSSD: `auth required pam_sss.so` and
-# `account required pam_sss.so`). Without a service file PAM refuses everyone.
+# `account required pam_sss.so`). The one there refuses everyone; without an `account` line the portal does not start.
 
 name: canoa
 

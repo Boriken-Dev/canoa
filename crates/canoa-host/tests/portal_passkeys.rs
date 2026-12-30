@@ -96,7 +96,7 @@ fn portal_toml(with_passkeys: bool) -> (Folder, PathBuf) {
     std::fs::write(
         &file,
         format!(
-            "[portal]\nlisten = \"127.0.0.1:0\"\nsite = \"{}\"\nlibraries_any_owner = true\nmin_uid = {}\nauthenticators = [{{ provider = \"coqui_access_system\" }}{passkeys}]\n",
+            "[portal]\nlisten = \"127.0.0.1:0\"\nsite = \"{}\"\nlibraries_any_owner = true\naccount_check = \"off\"\nmin_uid = {}\nauthenticators = [{{ provider = \"coqui_access_system\" }}{passkeys}]\n",
             dir.display(),
             my_uid().max(1)
         ),

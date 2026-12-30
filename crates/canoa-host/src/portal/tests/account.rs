@@ -66,6 +66,7 @@ fn portal_with(
     }
     let own = Settings {
         min_uid: mine().max(1),
+        account_check: crate::portal::settings::AccountCheckMode::Off,
         authenticators,
         libraries_any_owner: true,
         ..Settings::default()

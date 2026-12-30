@@ -7,8 +7,10 @@
 use std::path::PathBuf;
 
 use coqui_access::{AccountPut, Accounts as AccountKind};
+use coqui_access_system::AccountCheck;
 use sha2::{Digest as _, Sha256};
 
+use super::super::settings::AccountCheckMode;
 use super::super::signin::PinState;
 use super::*;
 
@@ -20,7 +22,11 @@ fn mine() -> u32 {
 }
 
 fn my_name() -> String {
-    let system = SystemAccounts::builder().min_uid(0).build().unwrap();
+    let system = SystemAccounts::builder()
+        .account_check(AccountCheck::Off)
+        .min_uid(0)
+        .build()
+        .unwrap();
     system
         .lookup(Lookup {
             by: "id".to_owned(),
@@ -89,6 +95,8 @@ fn entry(provider: &str, library: Option<PathBuf>, config: &serde_json::Value) -
 fn settings(entries: Vec<Entry>) -> Settings {
     Settings {
         min_uid: mine().max(1),
+        // Whether this machine has a service file is no part of what these look at.
+        account_check: AccountCheckMode::Off,
         authenticators: entries,
         // The libraries are built under the tester's own target directory.
         libraries_any_owner: true,
@@ -983,6 +991,28 @@ fn a_directory_that_means_another_user_id_than_the_system_does_is_not_the_accoun
         access.match_claims("cert", &claims(&[("san.email", "mismatch@example.org")])),
         SignIn::Refused
     );
+}
+
+#[test]
+fn a_service_pam_has_no_file_for_stops_the_start_and_is_named_with_the_setting_that_asks_nothing() {
+    let dir = scratch("no-service");
+    let file = dir.join("accounts.toml");
+    seed_password(&file, &my_name(), "x");
+    let mut asks = settings(vec![Entry::new(SYSTEM), password_entry(&file)]);
+    asks.pam_service = "canoa-no-such-service".to_owned();
+    asks.account_check = AccountCheckMode::Pam;
+    let error = Access::new(&asks).unwrap_err();
+    for word in [
+        "/etc/pam.d/canoa-no-such-service",
+        "account",
+        "account_check",
+    ] {
+        assert!(error.contains(word), "{word}: {error}");
+    }
+    // The setting reaches the listed provider too, which is built from the same keys.
+    asks.account_check = AccountCheckMode::Off;
+    let access = Access::new(&asks).unwrap();
+    assert_eq!(access.admitted(&my_name()).unwrap().1, mine());
 }
 
 #[test]

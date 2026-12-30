@@ -132,8 +132,8 @@ fn declares(registry: &Registry, id: &str, key: &str) -> bool {
         .is_some_and(|schema| schema.property(key).is_some())
 }
 
-/// The configuration an entry builds from. The operating system's provider takes the portal's own `pam_service`, `min_uid`
-/// and `groups` for each key the entry leaves out, so the default list signs in as the portal always has; a provider that keeps
+/// The configuration an entry builds from. The operating system's provider takes the portal's own `pam_service`,
+/// `account_check`, `min_uid` and `groups` for each key the entry leaves out, so the default list signs in as the portal always has; a provider that keeps
 /// an owner for each record takes `owned_only = true` unless the entry says otherwise.
 fn config_of(entry: &Entry, settings: &Settings, registry: &Registry) -> Result<Map, String> {
     let mut config = entry.config.clone();
@@ -145,6 +145,11 @@ fn config_of(entry: &Entry, settings: &Settings, registry: &Registry) -> Result<
             &mut config,
             "pam_service",
             settings.pam_service.to_value_in(Alloc::rust()),
+        )?;
+        leave_out(
+            &mut config,
+            "account_check",
+            settings.account_check.to_value_in(Alloc::rust()),
         )?;
         leave_out(
             &mut config,
@@ -223,6 +228,7 @@ impl Access {
     pub fn new(settings: &Settings) -> Result<Self, String> {
         let system = SystemAccounts::builder()
             .pam_service(&settings.pam_service)
+            .account_check(settings.account_check.into())
             .min_uid(settings.min_uid)
             .groups(settings.groups.iter().cloned())
             .build()

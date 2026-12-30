@@ -429,6 +429,7 @@ pub(super) fn my_name() -> String {
     use coqui_access::Directory as _;
     use coqui_access::Lookup;
     let system = coqui_access_system::SystemAccounts::builder()
+        .account_check(coqui_access_system::AccountCheck::Off)
         .min_uid(0)
         .build()
         .unwrap();
@@ -542,6 +543,7 @@ fn real_hosted(
     totp["issuer"] = "Canoa Test".into();
     let own = Settings {
         min_uid: mine().max(1),
+        account_check: crate::portal::settings::AccountCheckMode::Off,
         authenticators: vec![
             real_entry("coqui_access_password", &file_source(&passwords)),
             real_entry("coqui_access_totp", &totp),

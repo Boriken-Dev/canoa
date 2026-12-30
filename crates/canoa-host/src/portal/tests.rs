@@ -714,6 +714,7 @@ fn rig_hosted<A: Accounts + 'static>(
         slow: Duration::ZERO,
         // The stand-in accounts have this process's user id, which is below the default 1000 where the first user is 501 (macOS).
         min_uid: mine().max(1),
+        account_check: crate::portal::settings::AccountCheckMode::Off,
         ..Settings::default()
     };
     change(&mut settings);

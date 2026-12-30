@@ -4,6 +4,7 @@ use core::net::SocketAddr;
 use core::time::Duration;
 use std::path::PathBuf;
 
+use coqui_access_system::AccountCheck;
 use coqui_acp_api::guatiao::{FromValue, Map, MapError, Schema, ToValue, TryAsRef, Value};
 
 /// One authenticator of the sign-in list: a coqui-access provider and the configuration it is built from.
@@ -95,6 +96,26 @@ pub enum IdSource {
     SignIn,
     /// The portal's own: the key is the name (`name:NAME`), whatever id the sign-in gave.
     Generated,
+}
+
+/// Who says whether an account may sign in now (`account_check`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, rename_all = "kebab-case")]
+pub enum AccountCheckMode {
+    /// The `account` lines of the portal's PAM service.
+    #[default]
+    Pam,
+    /// Nobody: every account the machine knows is found.
+    Off,
+}
+
+impl From<AccountCheckMode> for AccountCheck {
+    fn from(mode: AccountCheckMode) -> Self {
+        match mode {
+            AccountCheckMode::Pam => Self::Pam,
+            AccountCheckMode::Off => Self::Off,
+        }
+    }
 }
 
 /// What the portal does when a controller cannot give each person ids of their own (`[instances] map`).
@@ -252,8 +273,13 @@ pub struct Settings {
     pub adjust_contrast: bool,
     /// `[instances]`: what starts and stops each person's host.
     pub instances: InstanceSettings,
-    /// `pam_service`: the PAM service that checks a password.
+    /// `pam_service`: the PAM service that checks a password and, with `account_check`, whether an account may sign in. Its file
+    /// needs `auth` and `account` lines.
     pub pam_service: String,
+    /// `account_check`: `pam` (the default) asks PAM's `account` lines at every lookup of an account, whatever it signs in with, and
+    /// the portal does not start where the service has none; `off` asks nothing, so an expired account still signs in with anything
+    /// but its password.
+    pub account_check: AccountCheckMode,
     /// `min_uid`: the lowest user id that may sign in. Root never may.
     pub min_uid: u32,
     /// `groups`: the groups an account must be in. Name them: with none, every account on the machine that has a password may
@@ -392,6 +418,7 @@ impl Default for Settings {
             adjust_contrast: true,
             instances: InstanceSettings::default(),
             pam_service: "canoa".to_owned(),
+            account_check: AccountCheckMode::Pam,
             min_uid: 1000,
             groups: Vec::new(),
             authenticators: vec![Entry::new("coqui_access_system")],

@@ -86,7 +86,7 @@ fn portal_toml(with_codes: bool) -> (Folder, PathBuf) {
     std::fs::write(
         &file,
         format!(
-            "[portal]\nlisten = \"127.0.0.1:0\"\nsite = \"{}\"\nlibraries_any_owner = true\nmin_uid = {}\nauthenticators = [{{ provider = \"coqui_access_system\" }}{codes}]\n",
+            "[portal]\nlisten = \"127.0.0.1:0\"\nsite = \"{}\"\nlibraries_any_owner = true\naccount_check = \"off\"\nmin_uid = {}\nauthenticators = [{{ provider = \"coqui_access_system\" }}{codes}]\n",
             dir.display(),
             my_uid().max(1)
         ),
@@ -284,7 +284,7 @@ fn the_command_refuses_to_run_as_an_account_that_does_not_own_the_code_files() {
     std::fs::write(
         &config,
         format!(
-            "[portal]\nlisten = \"127.0.0.1:0\"\nsite = \"{}\"\nlibraries_any_owner = true\nmin_uid = {}\nauthenticators = [{{ provider = \"coqui_access_system\" }}, {{ provider = \"coqui_access_totp\", library = \"{}\", config = {{ source = {{ file = {{ path = \"/tmp/{name}\", format = \"toml\" }} }} }} }}]\n",
+            "[portal]\nlisten = \"127.0.0.1:0\"\nsite = \"{}\"\nlibraries_any_owner = true\naccount_check = \"off\"\nmin_uid = {}\nauthenticators = [{{ provider = \"coqui_access_system\" }}, {{ provider = \"coqui_access_totp\", library = \"{}\", config = {{ source = {{ file = {{ path = \"/tmp/{name}\", format = \"toml\" }} }} }} }}]\n",
             dir.display(),
             my_uid().max(1),
             plugin().display()

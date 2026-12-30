@@ -147,6 +147,7 @@ pub(crate) const TABLES: &[Table] = &[
             ("adjust_contrast", Bool),
             ("instances", Json),
             ("pam_service", Text),
+            ("account_check", Text),
             ("min_uid", Int),
             ("groups", Lines),
             ("authenticators", Json),

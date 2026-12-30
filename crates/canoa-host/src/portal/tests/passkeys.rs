@@ -67,6 +67,7 @@ fn keys_with(
     }
     let own = Settings {
         min_uid: mine().max(1),
+        account_check: crate::portal::settings::AccountCheckMode::Off,
         authenticators: vec![
             real_entry("coqui_access_password", &file_source(&passwords)),
             real_entry("coqui_access_mtls", &file_source(&dir.join("certs.toml"))),

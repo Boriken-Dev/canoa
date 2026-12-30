@@ -198,6 +198,7 @@ fn a_listen_beyond_loopback_an_unknown_key_and_a_zero_limit_are_refused() {
         "systemctl = \"systemctl\"",
         "elevate = []",
         "pam_service = \"../x\"",
+        "account_check = \"on\"",
         "idle_seconds = 0",
         "matcher_directory = \"x\"",
         "pending_seconds = 0",
@@ -226,6 +227,7 @@ brand = "/srv/brand.json"
 base_path = "/canoa/"
 adjust_contrast = false
 pam_service = "canoa"
+account_check = "off"
 min_uid = 2000
 groups = ["people"]
 certificate_header = "X-Client-Cert"

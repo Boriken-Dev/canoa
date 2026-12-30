@@ -85,8 +85,8 @@ authenticators = [
 ]
 ```
 
-- `coqui_access_system` is built in. For the keys it leaves out (`pam_service`, `min_uid`, `groups`) it takes the portal's own
-  settings, so the default list, `[{ provider = "coqui_access_system" }]`, signs in as the portal always has.
+- `coqui_access_system` is built in. For the keys it leaves out (`pam_service`, `account_check`, `min_uid`,
+  `groups`) it takes the portal's own settings, so the default list, `[{ provider = "coqui_access_system" }]`, signs in as the portal always has.
 - Any other provider is a Guatiao library, named by `library` (an absolute path; the portal's account must be able to read
   it). The portal runs its code, so it refuses a library unless the file and every directory above it belong to root and no
   group or other can write them; `libraries_any_owner = true` lifts that, with a warning in the log at every start. The
@@ -100,8 +100,9 @@ authenticators = [
   after it are asked about the other names. A client certificate goes to those that take a request. A provider that takes
   bearer keys (`coqui_access_key`) is left out with a note in the log: a key is not a sign-in for the page.
 - A provider answers with who the credential belongs to. The portal then asks the operating system's directory for that
-  account under `min_uid` and `groups`; a name no operating-system account has, or an account outside the groups, is refused
-  like a wrong password. A password file or a certificate table can therefore name an operating-system account and nothing else.
+  account under `min_uid` and `groups`, and PAM whether it may sign in now (`account_check`, see
+  [the PAM service](#the-pam-service)); a name no operating-system account has, an account outside the groups, or one PAM refuses
+  (expired, a password to change, outside its hours) is refused like a wrong password. A password file or a certificate table can therefore name an operating-system account and nothing else.
 - The throttle and the failure floor above apply to every method, and a wrong password, an unknown account and an account the
   portal does not admit all read the same.
 - **Trusting a CA.** `trust = "ca"` believes every certificate the CA signed that passes the provider's `subject` and `san`
@@ -755,7 +756,8 @@ site = "/opt/{{ program }}/site"               # the web app's build (flutter bu
 # brand = "/etc/{{ program }}/brand.json"      # the name and mark of the portal's pages, see "The portal's pages carry a brand"; the build's own when unset
 # base_path = "/"                      # the path the proxy serves the portal under, such as "/{{ program }}/", see "Under a path prefix"
 # adjust_contrast = true               # move the pages' accent and notice text until each holds a contrast of 4.5; false uses the default look's colours as given
-pam_service = "{{ program }}"
+pam_service = "{{ program }}"                 # its file needs `auth` and `account` lines, see "The PAM service"
+# account_check = "pam"                # ask PAM at each lookup whether the account may sign in; "off" asks nothing
 min_uid = 1000                         # the lowest user id that may sign in; root never may
 groups = ["{{ program }}-users"]               # the groups an account must be in: name them
 hosts = ["{{ program }}.example"]              # Host names a request may carry, besides localhost and addresses
@@ -966,6 +968,7 @@ account outside the `--portal-group` groups) is what stops a unit for `postgres`
 the helper checks the same. Keep the rule's regex and the helper's pattern identical to the validator's; a test
 reads this page for it.
 
+<a id="the-pam-service"></a>
 **The PAM service**, `/etc/pam.d/{{ program }}`, for SSSD:
 
 ```text
@@ -973,7 +976,37 @@ auth    required pam_sss.so
 account required pam_sss.so
 ```
 
-Without a file, PAM falls back to `other`, which refuses everyone.
+The file needs both kinds of line, and the portal's account must be able to read it:
+
+- `auth` checks a password. Without one, PAM asks its service `other` instead, which refuses everyone on many systems.
+- `account` says whether the account may sign in now. It is asked with no password each time the portal looks an account up:
+  after a password, a certificate, a passkey or a password file of the portal's own, and again while a session lasts. So its rules
+  hold for every way in, and an account it stops admitting loses its session. With no file, or no `account` line in it, the portal
+  does not start, and says which file and what it lacks. When PAM cannot say (a module that is not there, a server that does not
+  answer), the sign-in page says that signing in is not available, and the log says why, naming the file.
+
+`account_check = "off"` asks PAM about passwords only: an account that expired then still signs in with a certificate or a passkey.
+
+What the `account` line's module needs:
+
+- **`pam_sss`** answers by the domain's `access_provider`. `simple` and `permit` do not look at whether the directory disabled the
+  account; `ad` does, and refuses a PAM service it does not know until `sssd.conf` has `ad_gpo_map_permit = +{{ program }}`.
+- **`pam_unix`** tells a process that is not root, as the portal is, about that process's own account only. For everybody else it
+  cannot say, so nobody signs in. Use SSSD, give the line the option `broken_shadow` (every account it cannot read is then
+  admitted, an expired one too), or set `account_check = "off"`.
+- **`pam_faillock`** on an `account` line clears the account's failure count at every lookup before Linux-PAM 1.7.2, so a lockout
+  never comes. There, clear the count in the `auth` part instead, and leave the module out of the `account` part:
+
+  ```text
+  auth     required                    pam_faillock.so preauth
+  auth     [success=1 default=bad]     pam_unix.so
+  auth     [default=die]               pam_faillock.so authfail
+  auth     sufficient                  pam_faillock.so authsucc
+  auth     required                    pam_deny.so
+  account  required                    pam_unix.so
+  ```
+
+  An `include` of the system's own stack may bring that line in: look in the file it names.
 
 **The slice** that bounds all the people's hosts together, `/etc/systemd/system/{{ program }}.slice`:
 
@@ -1137,7 +1170,8 @@ mounts, because a person's container has a read-only root and no account of the 
 `{{ program }}-proxy`, id 10002) followed by the lines of `/etc/{{ program }}/directory/passwd` and `group` that the operator mounts: the accounts a
 person may sign in as, in the group `{{ program }}-users` and with ids of `min_uid` or more. The portal reads them as it reads the system's.
 Signing in is PAM's: mount the service file the portal's `pam_service` names (`/etc/pam.d/{{ program }}`, for SSSD `pam_sss.so`); the one the
-files carry refuses everyone, as PAM does when it has none. The image's name for the portal's account is the only user it has: a person's host
+files carry refuses everyone, whatever they sign in with, and with none the portal does not start. Where nobody signs in with a password of
+the system's (certificates, passkeys, a password file of the portal's), set `account_check = "off"` in the portal's settings instead. The image's name for the portal's account is the only user it has: a person's host
 runs as user id 0 inside the container, which the user namespace maps to an id of the person's own outside, or as 1000 with `sudo` (`rights`).
 
 **Docker and Podman.** `compose.yaml` is run from the folder that holds it (`docker compose up -d`, or `podman compose`) after
