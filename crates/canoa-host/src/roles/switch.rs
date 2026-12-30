@@ -27,8 +27,8 @@ use crate::config::{RoleConfig, RoleMember};
 use crate::control::Moves;
 use crate::delegate::{self, ChildContext};
 
-/// The `_meta` key the host marks a line it wrote into a conversation itself with (the notice of a move): it is shown to the person and
-/// never reaches an agent, since the cleaner drops every line that holds it.
+/// The `_meta` key the host marks an update (`session/update`) it wrote into a conversation itself with (the notice of a move): it is
+/// shown to the person and never reaches an agent, since the cleaner drops every update that holds it.
 pub(crate) const NOTICE_META: &str = "dev.boriken.canoa/notice";
 
 /// What a session that went along is told to go on with.

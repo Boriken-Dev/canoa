@@ -40,3 +40,17 @@ fn settings_without_an_endpoint_are_refused() {
     let refused = common::try_made(LIBRARY, library, "bohio", &json!({}));
     assert!(refused.is_err(), "a node needs an endpoint");
 }
+
+#[test]
+fn an_endpoint_that_opens_a_device_or_starts_a_program_is_refused_when_the_environment_is_made() {
+    for endpoint in ["serial://COM1", "stdio://bohio serve --stdio"] {
+        let refused = common::try_made(
+            LIBRARY,
+            library,
+            "bohio",
+            &json!({"endpoint": endpoint, "identity": "client-identity", "unpinned": true}),
+        );
+        let why = refused.err().expect(endpoint).to_string();
+        assert!(why.contains("is not dialed"), "{why}");
+    }
+}

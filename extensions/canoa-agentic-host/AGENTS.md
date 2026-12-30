@@ -24,4 +24,5 @@ Each `library` is handed to `Registry::register_local`; `canoa-host` names both 
 
 ## Gotchas
 
+- `bohio` dials `tcp://`, `pipe://`, `unix://`, `ws://`, `wss://` and `webtransport://`. A `serial://` or `stdio://` endpoint is refused when the environment is made: one opens a device of this machine, the other starts a program on it. An address whose name does not resolve makes the environment, which then reads as down.
 - `ssh` refuses a `host` or `user` that starts with `-`, holds whitespace or a control character, when the environment is made (`SshSettings` as `agentic-host-bohio` pins Bohío): with `client = "openssh"` such a host would reach `ssh` as an option. The host's tests in `crates/canoa-host/src/environments.rs` pin it.
