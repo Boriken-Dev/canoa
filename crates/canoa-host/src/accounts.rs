@@ -917,6 +917,7 @@ fn applied_as(
 }
 
 /// `value` written out whole, for a digest: `Debug` of a value names only its type. It may hold a secret, so hash it and nothing else.
+// typed-boundary: free-form a provider's settings are whatever its own schema says, and are only hashed
 pub(crate) fn written(value: &Value) -> String {
     serde_json::to_string(&guatiao_serde::Serializable::from(value)).unwrap_or_default()
 }

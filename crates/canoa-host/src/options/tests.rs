@@ -518,17 +518,20 @@ impl coqui_acp_api::AccountProvider for ScriptedModels {
     }
 }
 
-fn scripted_setup(
-    kind: &'static str,
-    account_id: &str,
-    first: Result<ModelListing, String>,
-) -> (
+/// A scripted maker's host: its folder, canoa.cfg, the accounts, what `models` answers next, and the maker's registration.
+type Scripted = (
     Dir,
     Config,
     Arc<Accounts>,
     Arc<std::sync::Mutex<Result<ModelListing, String>>>,
     crate::makers::stand_ins::Guard,
-) {
+);
+
+fn scripted_setup(
+    kind: &'static str,
+    account_id: &str,
+    first: Result<ModelListing, String>,
+) -> Scripted {
     let dir = Dir::new();
     let root = dir.0.join("accounts");
     let store = Accounts::with_store(root.clone(), Box::new(FileStore::new(root))).expect("opens");
