@@ -87,6 +87,9 @@ struct RunTool {
     not: Option<Vec<String>>,
     /// The run is finished only when its last message ends with this word; the role's `ends_with` when left out.
     ends_with: Option<String>,
+    /// Start also in a folder whose git checkout is in the middle of a rebase, a merge, a cherry-pick, a revert or a bisect,
+    /// which is refused otherwise.
+    start_anyway: Option<bool>,
 }
 
 /// What `status` and `stop` take.
@@ -769,6 +772,7 @@ impl Server {
             strategy: args.strategy.as_deref(),
             left_out: args.not.as_deref().unwrap_or_default(),
             ends_with: args.ends_with.as_deref(),
+            refuse_unsettled: !args.start_anyway.unwrap_or(false),
             config: self.config.as_deref(),
         };
         let (home, rows, row, brief) = starting::prepare(

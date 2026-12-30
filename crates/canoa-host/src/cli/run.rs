@@ -80,6 +80,10 @@ pub(super) struct RunArgs {
     /// and so do its follow-ups.
     #[arg(long)]
     pub(super) out: Option<PathBuf>,
+    /// Start a detached run also in a folder whose git checkout is in the middle of a rebase, a merge, a cherry-pick, a
+    /// revert or a bisect, which is refused otherwise.
+    #[arg(long, requires = "detach")]
+    pub(super) start_anyway: bool,
     /// Print the run as JSON.
     #[arg(long)]
     pub(super) json: bool,
@@ -128,6 +132,31 @@ fn project_of(folder: &Path) -> Option<String> {
         .map(|name| name.to_string_lossy().into_owned())
 }
 
+/// The git work of the checkout holding `folder` that is half done, when its state says one is; nothing when it cannot be
+/// told.
+fn unsettled(folder: &Path) -> Option<&'static str> {
+    let top = folder.ancestors().find(|dir| dir.join(".git").exists())?;
+    let git = top.join(".git");
+    // A linked worktree and a submodule keep their state in the folder their `.git` file names.
+    let state = if git.is_dir() {
+        git
+    } else {
+        let named = std::fs::read_to_string(git).ok()?;
+        top.join(named.strip_prefix("gitdir:")?.trim())
+    };
+    [
+        ("rebase-merge", "a rebase"),
+        ("rebase-apply", "a rebase or `git am`"),
+        ("MERGE_HEAD", "a merge"),
+        ("CHERRY_PICK_HEAD", "a cherry-pick"),
+        ("REVERT_HEAD", "a revert"),
+        ("BISECT_LOG", "a bisect"),
+    ]
+    .into_iter()
+    .find(|(name, _)| state.join(name).exists())
+    .map(|(_, what)| what)
+}
+
 /// The first profile of an agent entry, which a session of it runs with when it names none.
 fn first_profile(config: &Config, agent: &str) -> Option<String> {
     config
@@ -169,6 +198,8 @@ pub(super) struct Start<'a> {
     pub(super) left_out: &'a [String],
     /// The word the last message ends with, in place of the role's `ends_with`.
     pub(super) ends_with: Option<&'a str>,
+    /// Whether a folder whose git work is half done is refused: a run nobody watches, not told to start anyway.
+    pub(super) refuse_unsettled: bool,
     /// canoa.cfg, as `--config` or `CANOA_CONFIG` names it.
     pub(super) config: Option<&'a str>,
 }
@@ -198,6 +229,7 @@ pub(super) fn run(args: &RunArgs, front: &dyn Front) -> Result<(), Failed> {
         strategy: args.strategy.as_deref(),
         left_out: &args.left_out,
         ends_with: args.ends_with.as_deref(),
+        refuse_unsettled: args.detach && !args.start_anyway,
         config: args.config.as_deref(),
     };
     let (home, rows, row, brief) = prepare(
@@ -246,6 +278,14 @@ pub(super) fn prepare(
         .filter(|folder| folder.is_dir())
         .map(|folder| crate::share::plain(&folder).into_owned())
         .ok_or_else(|| Failed::usage(format!("--cwd {} is not a folder", folder.display())))?;
+    if start.refuse_unsettled
+        && let Some(what) = unsettled(&folder)
+    {
+        let folder = folder.display();
+        return Err(Failed::usage(format!(
+            "{folder} is in the middle of {what}: finish or abort it first (`git -C {folder} status` says how), or start the run there anyway with --start-anyway"
+        )));
+    }
     let brief = brief()?;
     let config = config_of(start.config, front)?;
     let role = match (start.role, start.agent) {

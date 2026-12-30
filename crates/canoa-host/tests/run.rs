@@ -23,6 +23,8 @@ mod silent;
 mod support;
 #[path = "run/turns.rs"]
 mod turns;
+#[path = "run/unsettled.rs"]
+mod unsettled;
 #[path = "run/used_up.rs"]
 mod used_up;
 
