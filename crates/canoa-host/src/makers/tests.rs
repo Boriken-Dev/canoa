@@ -489,3 +489,189 @@ fn a_library_canoa_cfg_names_cannot_take_a_kind_or_a_sign_in_method_an_earlier_l
             .is_none()
     );
 }
+
+/// A gateway no agent owns that is built only from settings: its one kind is named for the address it was given.
+mod declared {
+    use super::*;
+    use coqui_acp_api::guatiao::library::Registry;
+    use coqui_acp_api::guatiao::{FromValue, Provider, Schema};
+
+    #[derive(FromValue, Schema)]
+    #[map(crate = ::coqui_acp_api::guatiao)]
+    pub(super) struct GatewaySettings {
+        address: String,
+    }
+
+    #[derive(Provider)]
+    #[provider(AccountProvider, id = "standin_gateway", config = GatewaySettings, crate = ::coqui_acp_api::guatiao)]
+    pub(super) struct Gateway {
+        address: String,
+    }
+
+    impl TryFrom<GatewaySettings> for Gateway {
+        type Error = ProviderError;
+
+        fn try_from(settings: GatewaySettings) -> Result<Self, ProviderError> {
+            if settings.address.is_empty() {
+                return Err(ProviderError::new(
+                    Status::GUATIAO_ERR_BAD_VALUE,
+                    "the address is empty",
+                ));
+            }
+            Ok(Self {
+                address: settings.address,
+            })
+        }
+    }
+
+    impl coqui_acp_api::AccountProviderOffers for Gateway {}
+
+    impl AccountProvider for Gateway {
+        fn describe(&self) -> Result<AccountProviderInfo, ProviderError> {
+            Ok(AccountProviderInfo::new("Gateway"))
+        }
+
+        fn offers(&self) -> Result<AccountOffer, ProviderError> {
+            let mut offer = AccountOffer::new();
+            offer.kinds = vec![
+                AccountKindInfo::new("standin-gateway", self.address.clone())
+                    .provides([standard::OPENAI_API]),
+            ];
+            Ok(offer)
+        }
+
+        fn provides(&self, _: coqui_acp_api::AccountRef) -> Result<Vec<String>, ProviderError> {
+            Err(refuse())
+        }
+
+        fn login(
+            &self,
+            _: LoginRequest,
+            _: Object<dyn ProcessSpawner>,
+            _: Object<dyn LoginPrompter>,
+        ) -> Result<LoginOutcome, ProviderError> {
+            Err(refuse())
+        }
+
+        fn renew(
+            &self,
+            _: RenewRequest,
+            _: Object<dyn ProcessSpawner>,
+        ) -> Result<RenewReport, ProviderError> {
+            Err(refuse())
+        }
+
+        fn watch(
+            &self,
+            _: WatchRequest,
+            _: Object<dyn ProcessSpawner>,
+            _: Object<dyn AccountKeeper>,
+        ) -> Result<Object<dyn AccountWatch>, ProviderError> {
+            Err(refuse())
+        }
+
+        fn usage(
+            &self,
+            _: AccountUsageQuery,
+            _: Object<dyn ProcessSpawner>,
+            _: Object<dyn AccountKeeper>,
+        ) -> Result<AccountUsage, ProviderError> {
+            Err(refuse())
+        }
+
+        fn signed_in(
+            &self,
+            _: coqui_acp_api::SignedInQuery,
+        ) -> Result<coqui_acp_api::SignedInCheck, ProviderError> {
+            Err(refuse())
+        }
+
+        fn models(
+            &self,
+            _: AccountModelsQuery,
+            _: Object<dyn ProcessSpawner>,
+            _: Object<dyn AccountKeeper>,
+        ) -> Result<ModelListing, ProviderError> {
+            Err(refuse())
+        }
+    }
+
+    coqui_acp_api::guatiao::local_providers!(
+        id = "standin_gateway_library",
+        version = "0.0.0",
+        providers = [Gateway]
+    );
+
+    fn registry() -> Arc<Registry> {
+        let mut registry = Registry::new(canoa::brand::PROGRAM, "0.0.0");
+        registry
+            .register_local("standin_gateway_library", library)
+            .expect("registered");
+        Arc::new(registry)
+    }
+
+    /// The kinds the makers `canoa.cfg`'s `text` gives, of a host whose bundled libraries are the stand-in's, each with the
+    /// address it was built with.
+    fn offered_kinds(text: &str) -> Vec<(String, String)> {
+        let config = Config::from_str_in(text, std::path::Path::new("")).expect("parses");
+        let registry = registry();
+        let makers = Makers::assembled(
+            &makers_in(&registry, &Declared::default()),
+            Some(&registry),
+            std::iter::empty(),
+            &config.account_providers,
+        );
+        // `visit` also walks the host's own bundled makers, which are not the question here.
+        makers
+            .added
+            .iter()
+            .flat_map(|maker| maker.accounts.kinds.clone())
+            .map(|kind| (kind.id, kind.title))
+            .collect()
+    }
+
+    #[test]
+    fn a_provider_built_only_from_settings_is_offered_when_canoa_cfg_declares_them_and_built_with_them()
+     {
+        assert!(
+            makers_in(&registry(), &Declared::default()).is_empty(),
+            "with nothing declared it cannot be built"
+        );
+        assert!(offered_kinds("[host]\n").is_empty());
+        assert_eq!(
+            offered_kinds(
+                "[host.account_providers.standin_gateway.settings]\naddress = \"https://gw.example\"\n"
+            ),
+            [(
+                "standin-gateway".to_owned(),
+                "https://gw.example".to_owned()
+            )]
+        );
+    }
+
+    #[test]
+    fn a_provider_whose_declared_settings_do_not_build_it_is_not_offered() {
+        for text in [
+            "[host.account_providers.standin_gateway.settings]\naddress = \"\"\n",
+            "[host.account_providers.standin_gateway.settings]\nadress = \"https://gw.example\"\n",
+            "[host.account_providers.standin_gateway]\n",
+        ] {
+            assert!(offered_kinds(text).is_empty(), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_table_of_an_account_provider_takes_only_its_settings() {
+        let refused = Config::from_str_in(
+            "[host.account_providers.standin_gateway]\naddress = \"https://gw.example\"\n",
+            std::path::Path::new(""),
+        )
+        .expect_err("refused");
+        let said = refused.to_string();
+        assert!(
+            said.contains("host.account_providers.standin_gateway")
+                && said.contains("a setting this host does not know"),
+            "{said}"
+        );
+    }
+}

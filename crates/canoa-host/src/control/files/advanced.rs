@@ -687,6 +687,16 @@ pub(crate) const OWNED: &[(&str, &str, &str)] = &[
     ),
     (
         "host",
+        "account_providers",
+        "written in the configuration file: the settings a deployment declares for an account provider, whose keys the provider names, which no page offers yet",
+    ),
+    (
+        "host.account_providers.NAME",
+        "settings",
+        "written in the configuration file: its keys are the provider's own, which no page offers yet",
+    ),
+    (
+        "host",
         "env",
         "written in the configuration file: a variable's one of six forms (value, from_env, from_file, remove, prepend, append), which no page offers yet",
     ),

@@ -733,6 +733,20 @@ pub(crate) fn held_models(config: &Config, built: &kind::Harness, held: &Held) -
     .listing
 }
 
+/// A number that tells what `[host.account_providers]` declares from another declaring.
+fn declared_digest(config: &Config) -> u64 {
+    let mut text = String::new();
+    for (id, settings) in &config.account_providers {
+        text.push_str(id);
+        text.push('\0');
+        text.push_str(&crate::accounts::written(
+            &coqui_acp_api::guatiao::Value::from(settings.as_map().clone()),
+        ));
+        text.push('\0');
+    }
+    digest(&text)
+}
+
 /// A number that tells `text` from other text.
 fn digest(text: &str) -> u64 {
     use core::hash::{Hash, Hasher};
@@ -744,7 +758,10 @@ fn digest(text: &str) -> u64 {
 /// The key of what the account `held` lists for `built`'s harness, asked the way `way` leaves.
 fn listing_key(built: &kind::Harness, held: &Held, way: &Way) -> ListingKey {
     let config = built.config().map_or(0, |config| {
-        digest(&format!("{:?}", (&config.entries, &config.accounts)))
+        digest(&format!(
+            "{:?}",
+            (&config.entries, &config.accounts, declared_digest(config))
+        ))
     });
     let route = digest(way.mark());
     ListingKey {

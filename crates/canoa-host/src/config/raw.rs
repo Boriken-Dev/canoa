@@ -298,6 +298,9 @@ pub(super) struct RawHost {
     pub(super) profiles: Named<Map>,
     #[map(default)]
     pub(super) accounts: Named<RawAccount>,
+    /// `[host.account_providers.ID]`: the settings an account provider no agent owns is built with.
+    #[map(default)]
+    pub(super) account_providers: Named<RawAccountProvider>,
     #[map(default)]
     pub(super) pools: Named<RawPool>,
     #[map(default)]
@@ -1122,6 +1125,13 @@ pub(super) struct RawAccount {
     pub(super) route: Option<String>,
     #[map(rest)]
     pub(super) rest: Map,
+}
+
+/// `[host.account_providers.ID]`.
+#[derive(ToValue, FromValue, Schema)]
+#[map(crate = ::coqui_acp_api::guatiao, deny_unknown_fields)]
+pub(super) struct RawAccountProvider {
+    pub(super) settings: Option<Map>,
 }
 
 /// `[host.pools.NAME]`.

@@ -39,6 +39,7 @@ fn tables() -> Vec<(&'static str, Vec<String>)> {
         ("host.agents.NAME", keys_of("RawAgent")),
         ("host.providers.NAME", keys_of("RawProvider")),
         ("host.accounts.NAME", keys_of("RawAccount")),
+        ("host.account_providers.NAME", keys_of("RawAccountProvider")),
         ("host.pools.NAME", keys_of("RawPool")),
         ("host.roles.NAME", keys_of("RawRole")),
         ("host.extensions.NAME", keys_of("RawExtension")),

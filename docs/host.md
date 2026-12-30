@@ -514,6 +514,17 @@ An unshared connection gives its account back after the harness closes and the c
 {{ program }} accounts remove work                                       # forgets the stored credential and the account's directory
 ```
 
+An account provider that no agent owns (a gateway, a proxy, a model service that an extension offers) can be built from settings of
+the installation, such as the address of the service it signs in to. Declare them in {{ config_file }}, or in a layer an installation
+or an extension contributes, and every call of that provider is made with them. A provider built only from settings is offered only
+once they are declared, and one whose declared settings do not build it is not offered at all, with the reason in the host's log,
+rather than offered with its own defaults. Do not write a credential there.
+
+```toml
+[host.account_providers.team_gateway.settings]   # the id `{{ program }} accounts providers` prints
+base_url = "https://llm.example"                 # the keys are the provider's own
+```
+
 - **A credential is never in {{ config_file }}.** A file that holds one under `[host.accounts]` is refused, naming the key and not
   quoting the value. It rests in the operating system's credential store (Windows Credential Manager, macOS Keychain,
   Secret Service), and a typed key is read from the terminal without echo, never from the command line. A host with no

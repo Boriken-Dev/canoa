@@ -627,7 +627,7 @@ mod declared_link {
     #[test]
     fn an_account_provider_a_harness_declares_is_not_a_maker() {
         assert!(
-            crate::makers::makers_in(&registry_of_ember()).is_empty(),
+            crate::makers::makers_in(&registry_of_ember(), &Default::default()).is_empty(),
             "the harness owns the provider it names"
         );
     }

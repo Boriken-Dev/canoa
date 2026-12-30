@@ -15,10 +15,16 @@
 use std::sync::{Arc, OnceLock};
 
 use canoa::vendor::AgentVendor;
+use coqui_acp_api::guatiao::Value;
 use coqui_acp_api::guatiao::library::Registry;
 use coqui_acp_api::{AccountKindInfo, AccountOffer, AccountProvider, AcpHarness};
+use indexmap::IndexMap;
 
-use crate::config::Config;
+use crate::accounts::offered::Offered;
+use crate::config::{Config, Settings};
+
+/// What canoa.cfg's `[host.account_providers]` declares: the settings an account provider no agent owns is built with, by its id.
+pub(crate) type Declared = IndexMap<String, Settings>;
 
 /// The suffix of an account provider's id: `<harness>_accounts` serves the accounts of harness `<harness>`.
 pub(crate) const ACCOUNTS_SUFFIX: &str = "_accounts";
@@ -61,10 +67,10 @@ impl Maker {
     }
 }
 
-/// The makers `registry` offers: its account providers that no agent it also offers owns. A harness (an `acp_harness`) owns the
-/// one it declares (`<id>_accounts` when it cannot be built with no settings to ask); an `agent_vendor` describing a program that
-/// has none owns `<agent>_accounts`.
-pub(crate) fn makers_in(registry: &Registry) -> Vec<Maker> {
+/// The account providers `registry` offers that no agent it also offers owns. A harness (an `acp_harness`) owns the one it
+/// declares (`<id>_accounts` when it cannot be built with no settings to ask); an `agent_vendor` describing a program that has
+/// none owns `<agent>_accounts`.
+fn unowned_in(registry: &Registry) -> Vec<Offered> {
     let mut owned: Vec<String> = registry
         .offers::<dyn AcpHarness>()
         .filter_map(|offer| {
@@ -85,13 +91,46 @@ pub(crate) fn makers_in(registry: &Registry) -> Vec<Maker> {
     crate::accounts::offered::offers(registry)
         .into_iter()
         .filter(|offer| !owned.iter().any(|each| each == offer.id()))
-        .filter_map(|offer| {
-            let id = offer.id().to_owned();
-            let provider = offer.shared()?;
-            let accounts = provider.offers().ok()?;
-            Some(Maker::new(id, accounts, provider))
-        })
         .collect()
+}
+
+/// The makers `registry` offers. A provider `declared` holds settings for is built with them; any other is the one it has with
+/// none, and one that is built only from settings is not offered.
+pub(crate) fn makers_in(registry: &Registry, declared: &Declared) -> Vec<Maker> {
+    unowned_in(registry)
+        .into_iter()
+        .filter_map(|offer| maker_of(offer, declared))
+        .collect()
+}
+
+fn maker_of(offer: Offered, declared: &Declared) -> Option<Maker> {
+    let id = offer.id().to_owned();
+    // A provider whose declared settings do not build it is not offered: with its defaults it would reach another service than
+    // the one declared.
+    let provider = match declared.get(&id) {
+        Some(settings) => match offer.instantiate(&Value::from(settings.as_map().clone())) {
+            Ok(built) => built,
+            Err(why) => {
+                tracing::warn!(
+                    provider = id.as_str(),
+                    "its account kinds are not offered: [host.account_providers] settings do not build it: {why}"
+                );
+                return None;
+            }
+        },
+        None => {
+            let Some(shared) = offer.shared() else {
+                tracing::info!(
+                    provider = id.as_str(),
+                    "its account kinds are not offered: it is built from settings, which [host.account_providers] can declare"
+                );
+                return None;
+            };
+            shared
+        }
+    };
+    let accounts = provider.offers().ok()?;
+    Some(Maker::new(id, accounts, provider))
 }
 
 /// Whether `[host.disabled]` leaves `maker`'s provider off: its kinds are then offered to no one.
@@ -104,7 +143,7 @@ pub(crate) fn offered() -> &'static [Maker] {
     static OFFERED: OnceLock<Vec<Maker>> = OnceLock::new();
     OFFERED.get_or_init(|| {
         crate::vendors::bundled_providers()
-            .map(makers_in)
+            .map(|registry| makers_in(registry, &Declared::default()))
             .unwrap_or_default()
     })
 }
@@ -194,14 +233,18 @@ impl Taken {
 /// Every account maker in force: the bundled libraries', and those of the libraries canoa.cfg's extensions and entries load.
 #[derive(Clone, Default)]
 pub(crate) struct Makers {
-    /// The makers of canoa.cfg's own libraries, which the bundled ones outrank.
+    /// The bundled providers canoa.cfg declares settings for, whose shared instances are not offered.
+    replaced: Arc<[String]>,
+    /// The bundled providers built with what canoa.cfg declares, then the makers of its own libraries, which the bundled ones
+    /// outrank.
     added: Arc<[Maker]>,
 }
 
 impl Makers {
     /// The makers `config` names: the bundled libraries' and, from every library its extensions and agent entries load (an extension
-    /// verified as the Store verifies it), the account providers that no harness of that library owns. A kind or a sign-in method
-    /// an earlier library already offers is not offered again, and the log says so: a library does not take another's place.
+    /// verified as the Store verifies it), the account providers that no harness of that library owns, each built with what
+    /// `[host.account_providers]` declares for it. A kind or a sign-in method an earlier library already offers is not offered
+    /// again, and the log says so: a library does not take another's place.
     pub(crate) fn of(config: &Config) -> Arc<Self> {
         Arc::clone(
             config
@@ -212,20 +255,67 @@ impl Makers {
     }
 
     fn loaded(config: &Config) -> Self {
+        let libraries = crate::control::providers::libraries(config);
+        Self::assembled(
+            offered(),
+            crate::vendors::bundled_providers(),
+            libraries
+                .iter()
+                .map(|(library, registry)| (library.as_str(), registry)),
+            &config.account_providers,
+        )
+    }
+
+    fn assembled<'a>(
+        bundled: &[Maker],
+        bundled_registry: Option<&Registry>,
+        libraries: impl Iterator<Item = (&'a str, &'a Arc<Registry>)>,
+        declared: &Declared,
+    ) -> Self {
         let mut taken = Taken::default();
-        for maker in offered() {
-            taken.note(&maker.accounts);
+        for maker in bundled {
+            if !declared.contains_key(&maker.provider) {
+                taken.note(&maker.accounts);
+            }
         }
+        let mut named: Vec<String> = Vec::new();
         let mut added: Vec<Maker> = Vec::new();
-        for (library, registry) in crate::control::providers::libraries(config).iter() {
-            for maker in makers_in(registry) {
+        if let Some(registry) = bundled_registry
+            && !declared.is_empty()
+        {
+            for offer in unowned_in(registry) {
+                if !declared.contains_key(offer.id()) {
+                    continue;
+                }
+                named.push(offer.id().to_owned());
+                if let Some(maker) = maker_of(offer, declared)
+                    && let Some(maker) = taken.claim(maker, "bundled")
+                {
+                    added.push(maker);
+                }
+            }
+        }
+        for (library, registry) in libraries {
+            if !declared.is_empty() {
+                named.extend(unowned_in(registry).iter().map(|each| each.id().to_owned()));
+            }
+            for maker in makers_in(registry, declared) {
                 if let Some(mut maker) = taken.claim(maker, library) {
                     maker.registry = Some(Arc::clone(registry));
                     added.push(maker);
                 }
             }
         }
+        for id in declared.keys() {
+            if !named.iter().any(|each| each == id) {
+                tracing::warn!(
+                    provider = id.as_str(),
+                    "[host.account_providers] names no account provider that no agent owns"
+                );
+            }
+        }
         Self {
+            replaced: declared.keys().cloned().collect(),
             added: added.into(),
         }
     }
@@ -236,6 +326,9 @@ impl Makers {
             return;
         }
         for maker in offered() {
+            if self.replaced.contains(&maker.provider) {
+                continue;
+            }
             if !off(maker) && !visitor(maker) {
                 return;
             }

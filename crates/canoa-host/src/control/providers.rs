@@ -465,7 +465,7 @@ pub(crate) fn rows_of(
                 }
             }
         }
-        let made: Vec<String> = makers_in(registry)
+        let made: Vec<String> = makers_in(registry, &crate::makers::Declared::default())
             .into_iter()
             .map(|maker| maker.provider)
             .collect();

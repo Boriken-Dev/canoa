@@ -164,6 +164,7 @@ pub const ENTRIES: &[&[&str]] = &[
     &["host", "extensions", "*"],
     &["host", "profiles", "*"],
     &["host", "accounts", "*"],
+    &["host", "account_providers", "*"],
     &["host", "pools", "*"],
     &["host", "environments", "*"],
     &["host", "telemetry", "exporters", "*"],

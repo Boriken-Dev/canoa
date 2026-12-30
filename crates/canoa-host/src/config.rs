@@ -463,6 +463,11 @@ impl Config {
             .unwrap_or(DEFAULT_DAEMON_WAIT_SECONDS);
         let link_idle_seconds = host.link_idle_seconds.unwrap_or(DEFAULT_LINK_IDLE_SECONDS);
         let disabled = core::mem::take(&mut host.disabled);
+        let account_providers = core::mem::take(&mut host.account_providers)
+            .into_inner()
+            .into_iter()
+            .map(|(id, raw)| (id, Settings::new(raw.settings.unwrap_or_default())))
+            .collect();
         let assistant = assistant::assistant_of(
             host.assistant.take(),
             &entries,
@@ -541,6 +546,7 @@ impl Config {
             ext: IndexMap::new(),
             env: IndexMap::new(),
             service_providers: IndexMap::new(),
+            account_providers,
             secrets_shared: IndexMap::new(),
             policy: Arc::new(canoa::policy::Policy::shipped()),
             makers: crate::makers::Cell::default(),

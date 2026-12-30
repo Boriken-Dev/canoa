@@ -542,7 +542,7 @@ fn an_account_provider_no_agent_owns_is_a_maker_in_any_library_and_is_listed_as_
     let mut all: Vec<Bundle> = bundled::ALL.to_vec();
     all.push(zed());
     let registry = bundled_registry(&all).expect("the libraries are accepted");
-    let made: Vec<String> = crate::makers::makers_in(&registry)
+    let made: Vec<String> = crate::makers::makers_in(&registry, &Default::default())
         .into_iter()
         .map(|maker| maker.provider)
         .collect();

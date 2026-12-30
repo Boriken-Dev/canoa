@@ -152,6 +152,9 @@ pub struct Config {
     pub env: IndexMap<String, HostEnv>,
     /// `[host.service_providers]`: for a host service name that two extensions declare, the id of the provider the person chose.
     pub service_providers: IndexMap<String, String>,
+    /// `[host.account_providers.ID]`, in the file's order: the settings the account provider `ID`, one no agent owns, is built
+    /// with.
+    pub account_providers: IndexMap<String, Settings>,
     /// `[host.secrets.ID]`, in the file's order: what the person says of the secrets of the host's store.
     pub secrets_shared: IndexMap<String, SecretConfig>,
     /// The policy in force: `policy` and `[policies.NAME]` of the layers of canoa.cfg, under the limits an install or a system sets.
@@ -233,6 +236,7 @@ impl Default for Config {
             ext: IndexMap::new(),
             env: IndexMap::new(),
             service_providers: IndexMap::new(),
+            account_providers: IndexMap::new(),
             secrets_shared: IndexMap::new(),
             policy: Arc::new(canoa::policy::Policy::shipped()),
             makers: Default::default(),
