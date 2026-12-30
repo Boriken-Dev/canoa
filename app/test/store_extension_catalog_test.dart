@@ -17,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/see_first.dart';
 import 'fixtures/store_link.dart';
+import 'fixtures/removal.dart';
 
 /// What `extension/catalogs` answers for one catalog, `team`, that lists two extensions (and refuses one).
 Map<String, Object?> _index() => {
@@ -162,7 +163,7 @@ void main() {
     expect(find.byKey(const Key('store-entry-remove-team-speech')), findsOneWidget);
     await tester.tap(find.byKey(const Key('store-entry-remove-team-speech')));
     await _settle(tester);
-    await tester.tap(find.byKey(const Key('extension-store-remove-confirm')));
+    await agreeToRemove(tester);
     await _settle(tester);
     expect(host.params['extension/remove'], hasLength(1));
     expect(find.byKey(const Key('extension-store-restart-dialog')), findsNothing);
@@ -289,9 +290,9 @@ void main() {
     await _settle(tester);
     await tester.tap(find.byKey(const Key('store-entry-remove-team-speech')));
     await _settle(tester);
-    expect(find.byKey(const Key('extension-store-remove-dialog')), findsOneWidget);
+    expect(removalDialog, findsOneWidget);
     expect(host.params['extension/remove'], isNull, reason: 'nothing is removed before the person confirms');
-    await tester.tap(find.byKey(const Key('extension-store-remove-confirm')));
+    await agreeToRemove(tester);
     await _settle(tester);
     expect(host.params['extension/remove']!.single, {'name': 'speech'});
     expect(find.byKey(const Key('extension-store-restart-dialog')), findsOneWidget);

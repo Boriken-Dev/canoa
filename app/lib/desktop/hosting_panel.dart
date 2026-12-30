@@ -1,11 +1,11 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show copyAndSay;
 import 'package:material_ui/material_ui.dart';
 
 import '../acp/agent_commands.dart';
 import '../acp/share_path.dart';
 import '../brand.dart';
-import '../copy_notice.dart';
 import '../config/canoa_config.dart';
 import '../forms/shared_form.dart';
 import '../l10n/app_text.dart';
@@ -483,7 +483,7 @@ class _HostingPanelState extends State<HostingPanel> {
             IconButton(
               tooltip: 'Copy its address',
               icon: const Icon(Icons.copy),
-              onPressed: () => unawaited(copyWithNotice(context, url!)),
+              onPressed: () => unawaited(copyAndSay(context, url!)),
             ),
           IconButton(
             tooltip: 'Stop hosting ${entry.name}',
@@ -646,7 +646,7 @@ class _Status extends StatelessWidget {
               IconButton(
                 tooltip: 'Copy the host id',
                 icon: const Icon(Icons.copy),
-                onPressed: () => unawaited(copyWithNotice(context, peer)),
+                onPressed: () => unawaited(copyAndSay(context, peer)),
               ),
             ],
           ),

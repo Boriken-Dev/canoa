@@ -2,10 +2,10 @@
 /// report each part under `_meta["dev.boriken.canoa/profile"]`. `docs/configuration.md`, "Applying a profile", has the table.
 library;
 
+import 'package:caney/text.dart' show showHidden;
 import 'package:material_ui/material_ui.dart';
 
 import '../providers/provider_catalog.dart';
-import 'profiles_panel.dart' show visible;
 
 /// Where the host puts its report in an answer's `_meta`.
 const hostProfileMeta = 'dev.boriken.canoa/profile';
@@ -141,7 +141,7 @@ class ProfileItemsTable extends StatelessWidget {
       children: [
         for (final item in items)
           TableRow(key: ValueKey('profile-item-${item.key}-${item.layer}'), children: [
-            Padding(padding: const EdgeInsets.all(4), child: Text(visible(item.key))),
+            Padding(padding: const EdgeInsets.all(4), child: Text(showHidden(item.key))),
             Padding(padding: const EdgeInsets.all(4), child: Text(item.layer)),
             Padding(
               padding: const EdgeInsets.all(4),
@@ -149,7 +149,7 @@ class ProfileItemsTable extends StatelessWidget {
                   key: Key('profile-state-${item.key}'),
                   style: TextStyle(color: item.state == ItemState.applied ? null : scheme.error)),
             ),
-            Padding(padding: const EdgeInsets.all(4), child: Text(visible(item.how))),
+            Padding(padding: const EdgeInsets.all(4), child: Text(showHidden(item.how))),
           ]),
       ],
     );

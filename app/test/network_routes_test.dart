@@ -21,6 +21,7 @@ import 'fixtures/fake_accounts.dart';
 import 'fixtures/settings_fixture.dart';
 import 'fixtures/store_fixtures.dart' show PlatformTolerant;
 import 'fixtures/guatiao_fixture.dart';
+import 'fixtures/removal.dart';
 
 /// A host with the two routes every host has, one the person made, and the manual provider to make more.
 final class ScriptedRoutes {
@@ -289,14 +290,14 @@ void main() {
 
     await tester.tap(find.byKey(const Key('route-remove corp')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('remove-route')), findsOneWidget);
+    expect(removalDialog, findsOneWidget);
     expect(find.textContaining('Accounts: work'), findsWidgets, reason: 'the dialog names what uses it');
     await tester.tap(find.text('Keep it'));
     await tester.pumpAndSettle();
     expect(host.called('routes/remove'), isEmpty);
     await tester.tap(find.byKey(const Key('route-remove corp')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('remove-route-confirm')));
+    await agreeToRemove(tester);
     await tester.pumpAndSettle();
     expect(host.called('routes/remove').single, {'name': 'corp'});
     expect(find.byKey(const Key('route corp')), findsNothing);

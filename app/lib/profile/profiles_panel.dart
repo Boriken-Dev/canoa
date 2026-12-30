@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:caney/text.dart' show showHidden;
 import 'package:coqui_aos/coqui_aos.dart' as aos;
 import 'package:material_ui/material_ui.dart';
 
@@ -160,7 +161,7 @@ class ProfilesPanelState extends State<ProfilesPanel> {
           key: Key('profile-row-$name'),
           dense: true,
           title: Text(name == presetDefault ? 'Default' : name),
-          subtitle: Text(visible(_presetSummary(preset).isEmpty ? 'Sets nothing' : _presetSummary(preset))),
+          subtitle: Text(showHidden(_presetSummary(preset).isEmpty ? 'Sets nothing' : _presetSummary(preset))),
           trailing: widget.onChange == null
               ? null
               : Row(mainAxisSize: MainAxisSize.min, children: [
@@ -295,7 +296,7 @@ class ProfilesPanelState extends State<ProfilesPanel> {
             Text('${project.directory}\n\nIts $projectProfileFile, which agents started there will use as it is now. '
                 'If it changes, it is ignored until you trust it again.'),
             const SizedBox(height: 12),
-            SelectableText(visible(utf8.decode(bytes, allowMalformed: true)),
+            SelectableText(showHidden(utf8.decode(bytes, allowMalformed: true)),
                 style: const TextStyle(fontFamily: 'monospace')),
           ],
         ))),
@@ -343,7 +344,7 @@ class ProfilesPanelState extends State<ProfilesPanel> {
           Text('Effective profile', style: Theme.of(context).textTheme.titleMedium),
           if (found == null) const LinearProgressIndicator() else EffectiveTable(effective: found.effective),
           for (final note in found?.notes ?? const <LayerNote>[])
-            Text(visible('${note.layer}: ${note.text}'), style: Theme.of(context).textTheme.bodySmall),
+            Text(showHidden('${note.layer}: ${note.text}'), style: Theme.of(context).textTheme.bodySmall),
           const SizedBox(height: 12),
           Row(children: [
             Expanded(child: Text('Overlays', style: Theme.of(context).textTheme.titleMedium)),
@@ -372,7 +373,7 @@ class ProfilesPanelState extends State<ProfilesPanel> {
               ),
           ],
           if (busy != null) Text('$busy…'),
-          if (problem != null) Text(visible(problem!), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          if (problem != null) Text(showHidden(problem!), style: TextStyle(color: Theme.of(context).colorScheme.error)),
         ],
     );
   }
@@ -419,7 +420,7 @@ class ProfilesPanelState extends State<ProfilesPanel> {
     switch (source) {
       case DirOverlay(:final dir, :final pin):
         final any = config.anyHooksOf(name);
-        return ListTile(dense: true, leading: _icon(name), title: Text(name), subtitle: _noted(name, Text(visible([
+        return ListTile(dense: true, leading: _icon(name), title: Text(name), subtitle: _noted(name, Text(showHidden([
           ?_summary(name),
           'The directory $dir, read in place, ${pin == null ? 'not pinned' : 'pinned to $pin'}',
           // A pin holds the folder to one version, so `true` adds nothing to it.
@@ -438,7 +439,7 @@ class ProfilesPanelState extends State<ProfilesPanel> {
           dense: true,
           leading: _icon(name),
           title: Text('$name  ${source.spec}'),
-          subtitle: _noted(name, Text(visible([?_summary(name), state].join('\n')))),
+          subtitle: _noted(name, Text(showHidden([?_summary(name), state].join('\n')))),
           trailing: home == null
               ? null
               : TextButton(
@@ -450,13 +451,6 @@ class ProfilesPanelState extends State<ProfilesPanel> {
     }
   }
 }
-
-/// [text] with every control, format or bidirectional character but a line break or tab shown as `<U+XXXX>`, so what
-/// a person reads is what the file says.
-String visible(String text) => text.replaceAllMapped(
-  RegExp('[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]'),
-  (match) => '<U+${match[0]!.codeUnitAt(0).toRadixString(16).toUpperCase().padLeft(4, '0')}>',
-);
 
 /// What installing or syncing an overlay changes, shown before anything is: the commits and every file.
 class OverlayUpdateDialog extends StatelessWidget {
@@ -498,13 +492,13 @@ class OverlayUpdateDialog extends StatelessWidget {
           ],
           if (update.manifest case final manifest?) ...[
             const Text('Its OVERLAY.md or overlay.cfg, which reaches agents once applied:'),
-            SelectableText(visible(manifest), style: const TextStyle(fontFamily: 'monospace')),
+            SelectableText(showHidden(manifest), style: const TextStyle(fontFamily: 'monospace')),
           ] else
             const Text('It has no OVERLAY.md or overlay.cfg: its conventional files (skills, CONTEXT.md, env, rules) apply.'),
           if (prepares.isNotEmpty) ...[
             const SizedBox(height: 8),
             const Text('Applying also runs, outside any agent, on this computer:', key: Key('overlay-prepares')),
-            for (final line in prepares) Text(visible(line)),
+            for (final line in prepares) Text(showHidden(line)),
           ],
           const Text('Nothing else from it runs now. What it sets reaches agents started after this; Settings, Profiles shows '
               'what ${Brand.name} does not apply.'),
@@ -587,7 +581,7 @@ class EffectiveTable extends StatelessWidget {
         for (final (key, value, layer) in rows)
           TableRow(key: ValueKey('profile-row-$key'), children: [
             Padding(padding: const EdgeInsets.all(4), child: Text(key)),
-            Padding(padding: const EdgeInsets.all(4), child: Text(visible(value))),
+            Padding(padding: const EdgeInsets.all(4), child: Text(showHidden(value))),
             Padding(padding: const EdgeInsets.all(4), child: Text(layer, key: Key('profile-layer-$key'))),
           ]),
       ],
@@ -610,7 +604,7 @@ class OverlayReportView extends StatelessWidget {
     ];
     return Padding(
       padding: const EdgeInsets.only(top: 4),
-      child: Text(visible(lines.join('\n')), key: Key('overlay-report-${report.layer.name}'),
+      child: Text(showHidden(lines.join('\n')), key: Key('overlay-report-${report.layer.name}'),
           style: Theme.of(context).textTheme.bodySmall),
     );
   }

@@ -1,10 +1,10 @@
 import 'dart:async';
 
 
+import 'package:caney/shell.dart' show openAddress;
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_text.dart';
-import '../../open_address.dart';
 import '../../surfaces/a2ui/limits.dart';
 import '../../surfaces/a2ui/model.dart';
 import '../../surfaces/a2ui/view.dart';

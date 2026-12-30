@@ -1,4 +1,5 @@
 import 'package:caney/code.dart' show CodeLanguage, languageForPath, lexLine, sniffLanguage;
+import 'package:caney/text.dart' show showHidden;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show ChatLookOf;
 import 'package:material_ui/material_ui.dart';
 
@@ -6,68 +7,6 @@ import '../../highlight/highlighted.dart';
 import '../../theme/look.dart';
 import 'file_viewer.dart';
 import 'file_sample.dart';
-
-/// [text] with every control, format, bidirectional or invisible character but a line break or tab shown as `<U+XXXX>`, so what a
-/// person reads is what the file says; and a run of combining marks cut after [markRun], the rest shown the same way. The host leaves
-/// such names out of its listings; this is for what it cannot know, the text.
-String visibleText(String text) {
-  final out = StringBuffer();
-  var run = 0;
-  for (final rune in text.runes) {
-    final combining = _combines(rune);
-    run = combining ? run + 1 : 0;
-    if (_hides(rune) || (combining && run > markRun)) {
-      out.write('<U+${rune.toRadixString(16).toUpperCase().padLeft(4, '0')}>');
-    } else {
-      out.writeCharCode(rune);
-    }
-  }
-  return out.toString();
-}
-
-/// How many combining marks may follow one character before the rest are shown as code points: enough for any language, too few to
-/// stack a line of text out of its row.
-const int markRun = 3;
-
-/// Whether [c] is a combining mark.
-bool _combines(int c) =>
-    (c >= 0x0300 && c <= 0x036f) ||
-    (c >= 0x0483 && c <= 0x0489) ||
-    (c >= 0x0591 && c <= 0x05bd) ||
-    (c >= 0x064b && c <= 0x065f) ||
-    (c >= 0x1ab0 && c <= 0x1aff) ||
-    (c >= 0x1dc0 && c <= 0x1dff) ||
-    (c >= 0x20d0 && c <= 0x20ff) ||
-    (c >= 0xfe20 && c <= 0xfe2f);
-
-/// The characters the host's own list of hidden text names (`store::text`), and the control characters but a line break, a carriage
-/// return and a tab.
-bool _hides(int c) =>
-    c <= 0x08 ||
-    c == 0x0b ||
-    c == 0x0c ||
-    (c >= 0x0e && c <= 0x1f) ||
-    (c >= 0x7f && c <= 0x9f) ||
-    c == 0xad ||
-    c == 0x034f ||
-    c == 0x061c ||
-    c == 0x115f ||
-    c == 0x1160 ||
-    (c >= 0x17b4 && c <= 0x17b5) ||
-    c == 0x180e ||
-    (c >= 0x200b && c <= 0x200f) ||
-    c == 0x2028 ||
-    c == 0x2029 ||
-    (c >= 0x202a && c <= 0x202e) ||
-    (c >= 0x2060 && c <= 0x206f) ||
-    c == 0x3164 ||
-    (c >= 0xfe00 && c <= 0xfe0f) ||
-    c == 0xfeff ||
-    c == 0xffa0 ||
-    (c >= 0xfff9 && c <= 0xfffb) ||
-    (c >= 0x1d173 && c <= 0x1d17a) ||
-    (c >= 0xe0000 && c <= 0xe007f) ||
-    (c >= 0xe0100 && c <= 0xe01ef);
 
 /// The lines of [text] as shown: each cut into pieces of at most [lineLength] characters, so no one line is a layout of the whole
 /// file, with a carriage return before a line break dropped.
@@ -135,9 +74,9 @@ class _TextLinesState extends State<TextLines> {
       itemCount: _lines.length,
       itemBuilder: (context, at) {
         final line = _lines[at];
-        if (!lexed.highlighted) return SelectableText(visibleText(line), key: ValueKey('files line $at'), style: base);
+        if (!lexed.highlighted) return SelectableText(showHidden(line), key: ValueKey('files line $at'), style: base);
         // A line is lexed as written; what is shown has the hidden characters spelt out, so its spans are cut from that text.
-        final shown = visibleText(line);
+        final shown = showHidden(line);
         final spans = shown == line ? lexed.spansAt(at) : lexLine(widget.language!, shown, 0).$1;
         return SelectableText.rich(lineSpan(shown, spans, styles), key: ValueKey('files line $at'));
       },

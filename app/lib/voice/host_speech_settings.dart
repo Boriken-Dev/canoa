@@ -1,9 +1,9 @@
+import 'package:caney/shell.dart' show confirmRemoval;
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_text.dart';
 import '../settings/off_switch.dart';
 import '../settings/settings_row.dart';
-import '../store/store_catalogs.dart' show confirmRemoval;
 import 'host_speech.dart';
 import 'provider_form.dart';
 
@@ -41,6 +41,7 @@ class _HostProvidersGroupState extends State<HostProvidersGroup> {
     if (!await confirmRemoval(
       context,
       title: context.t('voice.host.remove_title', {'name': name}),
+      action: 'Remove',
       body: context.t('voice.host.remove_body'),
     )) {
       return;

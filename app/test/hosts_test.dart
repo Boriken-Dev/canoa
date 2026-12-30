@@ -24,6 +24,7 @@ import 'fixtures/sample_render.dart' show sampleBrightness;
 import 'fixtures/app_fixture.dart';
 import 'fixtures/store_fixtures.dart' show PlatformTolerant;
 import 'fixtures/host_list.dart';
+import 'fixtures/removal.dart';
 
 final _deskId = 'sha256:${'a' * 64}';
 final _agentId = 'sha256:${'b' * 64}';
@@ -283,7 +284,7 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('host-remove')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('remove-confirm')));
+      await agreeToRemove(tester);
       await tester.pumpAndSettle();
       read = CanoaConfig.parse(saved.last.encode());
       expect(read.connections, isEmpty);
@@ -384,7 +385,7 @@ void main() {
       expect([for (final connection in CanoaConfig.parse(saved.last.encode()).connections) connection.name], ['Desk upstairs']);
       await tester.tap(find.byKey(const ValueKey('host-remove')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('remove-confirm')));
+      await agreeToRemove(tester);
       await tester.pumpAndSettle();
       expect(CanoaConfig.parse(saved.last.encode()).connections, isEmpty);
       expect(controller.items.map((item) => item.name), ['desk.example:7800'], reason: 'the serving host stays listed');

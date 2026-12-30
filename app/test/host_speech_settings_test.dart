@@ -13,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/settings_fixture.dart';
 import 'fixtures/guatiao_fixture.dart';
+import 'fixtures/removal.dart';
 
 const _endpoint = {
   'id': 'speech_endpoint',
@@ -172,8 +173,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('speech-remove-cloud')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('confirm-remove')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('confirm-remove-no')));
+    expect(removalDialog, findsOneWidget);
+    await keepIt(tester);
     await tester.pumpAndSettle();
     expect(link.configured, isEmpty);
     expect(find.byKey(const Key('speech-provider-cloud')), findsOneWidget);
@@ -187,7 +188,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('speech-remove-cloud')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('confirm-remove-yes')));
+    await agreeToRemove(tester);
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pumpAndSettle();
     expect(link.configured.single, {'name': 'cloud', 'remove': true});
@@ -221,7 +222,7 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pumpAndSettle();
     expect(link.configured.single, {'name': 'office', 'remove': true});
-    expect(find.byKey(const Key('confirm-remove')), findsNothing, reason: 'turning off asks nothing');
+    expect(removalDialog, findsNothing, reason: 'turning off asks nothing');
     // The row stays, its switch shown off, so it can be turned on again; nothing of it is edited while it is off.
     bool on() => tester.widget<Switch>(find.descendant(of: find.byKey(const Key('speech-switch-office')), matching: find.byType(Switch))).value;
     expect(find.byKey(const Key('speech-provider-office')), findsOneWidget);

@@ -132,7 +132,7 @@ import 'popout/item_windows.dart';
 import 'popout/open_in.dart';
 import 'package:caney/caney.dart' show AppWindows, AppWindowsScope, InlineWindows, MainWindow, PickAnswer, PickedFolder, pickFiles, pickFolder;
 import 'package:caney/instance_link.dart' show InstanceInfo, InstanceLink, LinkSide;
-import 'package:caney/shell.dart' show NoticeAction, NoticeKind, ShellNotices, ShellNoticesScope;
+import 'package:caney/shell.dart' show DeferredPart, DeferredView, NoticeAction, NoticeKind, ShellNotices, ShellNoticesScope;
 import 'popout/platform.dart' as popout_platform;
 import 'popout/popout_hub.dart';
 import 'package:canoa_client/permissions/protected_paths.dart' show ProtectedPaths;
@@ -165,7 +165,6 @@ import 'settings/history_settings.dart';
 import 'settings/portal_instances.dart';
 import 'settings/telemetry_settings.dart';
 import 'settings/settings_page.dart' deferred as settings_page;
-import 'shell/deferred_page.dart';
 import 'shell/idle_prefetch.dart';
 import 'shell/page_handles.dart';
 import 'rail/session_groups.dart';
@@ -229,6 +228,11 @@ import 'voice/pcm_player.dart';
 import 'voice/reply_reader.dart';
 import 'voice/system_speech.dart';
 import 'voice/web_whisper_lazy.dart' show prefetchWebWhisper;
+
+/// The pages the web build fetches when one is first opened.
+final _settingsPart = DeferredPart(settings_page.loadLibrary);
+final _storePart = DeferredPart(store_section.loadLibrary);
+final _terminalKitPart = DeferredPart(terminal_kit.loadLibrary);
 
 /// The folder [file] is in, else null.
 String? _parentFolder(String? file) {
@@ -1055,7 +1059,7 @@ class _CanoaAppState extends State<CanoaApp> {
   }
 
   /// Settings as the section shows it.
-  Widget _settingsPage() => DeferredPage(load: settings_page.loadLibrary, build: () => settings_page.SettingsPage(
+  Widget _settingsPage() => DeferredView(part: _settingsPart, builder: (context) => settings_page.SettingsPage(
       key: _settingsKey,
       config: config,
       apply: _applySettings,
@@ -1300,7 +1304,7 @@ class _CanoaAppState extends State<CanoaApp> {
   /// The Store as the section shows it.
   late final StoreSelection _storeSelection = StoreSelection(layout: _layout);
 
-  Widget _loadoutPage() => DeferredPage(load: store_section.loadLibrary, build: () => store_section.StoreSection(
+  Widget _loadoutPage() => DeferredView(part: _storePart, builder: (context) => store_section.StoreSection(
     key: _loadoutKey,
     embedded: true,
     selection: _storeSelection,
@@ -4565,8 +4569,8 @@ class _CanoaAppState extends State<CanoaApp> {
           loadoutsIndex: LoadoutsIndex(selection: _loadoutsSelection, config: config),
           usageIndex: _usageIndex(), usagePage: _usagePage(), secretsIndex: _secretsIndex(), secretsPage: _secretsPage(), sessionSpend: _usage?.sessionSpend,
           sessionWatches: _grants?.may(HostGrants.sessionsWatch) ?? false ? _services.watches : null,
-          terminalIndex: DeferredPage(load: terminal_kit.loadLibrary, build: () => terminal_kit.TerminalIndex(controller: _terminalSection)),
-          terminalMain: DeferredPage(load: terminal_kit.loadLibrary, build: () => terminal_kit.TerminalMain(controller: _terminalSection)),
+          terminalIndex: DeferredView(part: _terminalKitPart, builder: (context) => terminal_kit.TerminalIndex(controller: _terminalSection)),
+          terminalMain: DeferredView(part: _terminalKitPart, builder: (context) => terminal_kit.TerminalMain(controller: _terminalSection)),
           conversation: _conversation,
           localHost: _localHost,
           chatOnly: _mode.chatOnly,

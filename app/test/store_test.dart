@@ -27,6 +27,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'fixtures/catalog_standin.dart';
 import 'fixtures/sample_render.dart';
 import 'fixtures/store_fixtures.dart';
+import 'fixtures/removal.dart';
 
 const reviewManifest = '''
 name = "review"
@@ -469,7 +470,7 @@ path = "s\u202Eh.sh"
 
       await tester.tap(find.byKey(const Key('store-remove')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('store-remove-confirm')));
+      await agreeToRemove(tester);
       await tester.pumpAndSettle();
       expect(overlays.records, isEmpty);
       expect(saved.last.overlays, isEmpty);

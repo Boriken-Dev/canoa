@@ -5,10 +5,10 @@ library;
 import 'dart:async';
 
 
+import 'package:caney/shell.dart' show openAddress;
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_text.dart';
-import '../../open_address.dart';
 import '../../session_store.dart';
 import '../../shell/canoa_layout.dart';
 import '../../shell/surface.dart';

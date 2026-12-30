@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'fixtures/dialog_checks.dart';
 import 'fixtures/fake_roles.dart';
 import 'fixtures/roles_page.dart';
+import 'fixtures/removal.dart';
 
 Future<void> _pickDropdown(WidgetTester tester, Key dropdown, String label) async {
   await tester.ensureVisible(find.byKey(dropdown));
@@ -439,9 +440,9 @@ void main() {
     await tester.tap(find.byKey(const Key('role-remove planner')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.byKey(const Key('remove-role')), findsOneWidget);
+    expect(removalDialog, findsOneWidget);
     expect(host.removed, isEmpty);
-    await tester.tap(find.byKey(const Key('remove-role-confirm')));
+    await agreeToRemove(tester);
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));

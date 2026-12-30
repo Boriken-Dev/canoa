@@ -5,14 +5,13 @@ library;
 
 import 'dart:async';
 
-import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices, confirmRemoval;
 import 'package:material_ui/material_ui.dart';
 
 import '../desktop/control_client.dart' show hostWords;
 import '../forms/shared_form.dart';
 import '../l10n/app_text.dart';
 import '../profile/report.dart' show linkMeta;
-import '../shell/confirm_remove.dart';
 import 'endpoints_row.dart';
 import 'settings_controller.dart';
 import 'settings_row.dart';
@@ -287,11 +286,8 @@ class _NetworkSectionState extends State<NetworkSection> {
       context,
       title: text('network.remove_title', {'name': route.name}),
       body: [text('network.remove_body'), ...uses].join(' '),
-      confirmLabel: text('common.remove'),
-      cancelLabel: text('common.keep'),
-      dialogKey: const Key('remove-route'),
-      cancelKey: null,
-      confirmKey: const Key('remove-route-confirm'),
+      action: text('common.remove'),
+      keep: text('common.keep'),
     );
     if (!confirmed) return;
     try {

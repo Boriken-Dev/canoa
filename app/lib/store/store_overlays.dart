@@ -1,8 +1,9 @@
 import 'dart:async';
 
+import 'package:caney/text.dart' show showHidden;
 import 'package:material_ui/material_ui.dart';
 
-import 'package:caney/shell.dart' show ShellNotices;
+import 'package:caney/shell.dart' show ShellNotices, confirmRemoval;
 
 import '../brand.dart';
 import '../config/canoa_config.dart';
@@ -12,7 +13,7 @@ import '../loadout/overlay_knowledge.dart';
 import '../loadout/overlay_options.dart';
 import '../profile/overlays.dart' show OverlayException;
 import '../profile/profile.dart';
-import '../profile/profiles_panel.dart' show OverlayIcon, OverlayUpdateDialog, visible;
+import '../profile/profiles_panel.dart' show OverlayIcon, OverlayUpdateDialog;
 import '../selectable.dart';
 import 'overlay_needs.dart' show NeedLine;
 import 'overlay_page.dart' show AllowOverlayExtension, OverlayPage, oneLine;
@@ -63,7 +64,7 @@ class _OverlaysBodyState extends State<OverlaysBody> with AutomaticKeepAliveClie
         : [
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: Text(visible(c.problem!), key: const Key('loadout-problem'),
+              child: Text(showHidden(c.problem!), key: const Key('loadout-problem'),
                   style: TextStyle(color: Theme.of(context).colorScheme.error)),
             ),
           ];
@@ -381,12 +382,9 @@ class _OverlaysBodyState extends State<OverlaysBody> with AutomaticKeepAliveClie
     if (!await confirmRemoval(
       context,
       title: 'Remove $name?',
+      action: 'Remove',
       body: 'Its files, its fetched history and its entry in ${Brand.configFile} go; agents started after this start without it.',
-      cancelLabel: 'Cancel',
-      dialogKey: null,
-      cancelKey: null,
-      confirmKey: const Key('overlay-remove-confirm'),
-      selectable: true,
+      keep: 'Cancel',
     )) {
       return;
     }

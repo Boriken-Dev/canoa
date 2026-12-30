@@ -1,14 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:caney/shell.dart' show ItemTree, ShellMenuItem, TreeController, TreeRow;
+import 'package:caney/shell.dart' show ItemTree, SearchField, ShellMenuItem, TreeController, TreeRow, copyAndSay;
+import 'package:caney/text.dart' show showHidden;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
-import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 import 'package:toml/toml.dart';
 import 'package:yaml/yaml.dart';
 
-import '../../copy_notice.dart';
 import '../../l10n/app_text.dart';
 import '../../theme/look.dart';
 import 'file_sample.dart';
@@ -127,7 +126,7 @@ final class DataNode {
     final Map map => '{${map.length}}',
     final List list => '[${list.length}]',
     null => 'null',
-    final String string => jsonEncode(visibleText(string)),
+    final String string => jsonEncode(showHidden(string)),
     final other => '$other',
   };
 
@@ -135,7 +134,7 @@ final class DataNode {
   late final String searched = '${key ?? ''} $text'.toLowerCase();
 
   /// What a screen reader reads, and what is found by typing: the key and the value, each cut where it is long.
-  late final String name = key == null ? cut(text) : '${cut(visibleText(key!))}: ${cut(text)}';
+  late final String name = key == null ? cut(text) : '${cut(showHidden(key!))}: ${cut(text)}';
 
   /// The most characters of a key or a value that [name] holds.
   static const int nameLength = 200;
@@ -278,31 +277,11 @@ class _StructuredTreeState extends State<StructuredTree> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
-          child: Focus(
-            canRequestFocus: false,
-            onKeyEvent: (node, event) {
-              if (event is! KeyDownEvent || event.logicalKey != LogicalKeyboardKey.escape || _field.text.isEmpty) return KeyEventResult.ignored;
-              _clear();
-              return KeyEventResult.handled;
-            },
-            child: TextField(
-              key: const ValueKey('tree filter'),
-              controller: _field,
-              onChanged: _typed,
-              decoration: InputDecoration(
-                isDense: true,
-                hintText: t('files.tree.filter'),
-                prefixIcon: const Icon(Icons.search, size: 18),
-                suffixIcon: _field.text.isEmpty
-                    ? null
-                    : IconButton(
-                        key: const ValueKey('tree filter clear'),
-                        tooltip: t('files.filter_clear'),
-                        icon: const Icon(Icons.close, size: 16),
-                        onPressed: _clear,
-                      ),
-              ),
-            ),
+          child: SearchField(
+            key: const ValueKey('tree filter'),
+            controller: _field,
+            onChanged: (text) => text.isEmpty ? _clear() : _typed(text),
+            hint: t('files.tree.filter'),
           ),
         ),
         if (filtering)
@@ -332,13 +311,13 @@ class _StructuredTreeState extends State<StructuredTree> {
               ShellMenuItem(
                 label: t('files.tree.copy_value'),
                 icon: Icons.copy,
-                onPressed: () => unawaited(copyWithNotice(context, node.copy, done: t('files.tree.value_copied'))),
+                onPressed: () => unawaited(copyAndSay(context, node.copy, done: t('files.tree.value_copied'))),
               ),
               if (node.path.isNotEmpty)
                 ShellMenuItem(
                   label: t('files.copy_path'),
                   icon: Icons.account_tree_outlined,
-                  onPressed: () => unawaited(copyWithNotice(context, node.path, done: t('files.path_copied', {'path': node.path}))),
+                  onPressed: () => unawaited(copyAndSay(context, node.path, done: t('files.path_copied', {'path': node.path}))),
                 ),
             ],
             row: (context, node) => TreeRow(
@@ -346,7 +325,7 @@ class _StructuredTreeState extends State<StructuredTree> {
                 TextSpan(
                   style: mono,
                   children: [
-                    if (node.key != null) TextSpan(text: '${visibleText(node.key!)}: ', style: TextStyle(color: look.accent, fontWeight: FontWeight.w600)),
+                    if (node.key != null) TextSpan(text: '${showHidden(node.key!)}: ', style: TextStyle(color: look.accent, fontWeight: FontWeight.w600)),
                     TextSpan(
                       text: node.text,
                       style: TextStyle(

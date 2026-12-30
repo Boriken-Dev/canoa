@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'fixtures/settings_fixture.dart';
 import 'fixtures/store_fixtures.dart';
 import 'fixtures/guatiao_fixture.dart';
+import 'fixtures/removal.dart';
 
 const _refusal = "this key has no portal grant: add it to this key's grants under [host.control] in canoa.cfg, or mark the key as your own device (Settings, Hosting, Paired keys, or `canoa own`)";
 
@@ -221,12 +222,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining("Stop ana's host?"), findsOneWidget);
       expect(find.textContaining('Their host says it is busy'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('portal-stop-cancel')));
+      await keepIt(tester);
       await tester.pumpAndSettle();
       expect(host.callsTo('portal/stop'), isEmpty);
       await tester.tap(find.byKey(const Key('portal-stop-ana')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('portal-stop-confirm')));
+      await agreeToRemove(tester);
       await tester.pumpAndSettle();
       expect(host.callsTo('portal/stop').single.$2, {'name': 'ana'});
       expect(find.textContaining('Not running · Files kept: 700 MiB · Slot 7'), findsOneWidget, reason: 'the list is read again');
@@ -238,12 +239,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining("Remove bob's host and files?"), findsOneWidget);
       expect(find.textContaining('their files cannot be got back'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('portal-remove-cancel')));
+      await keepIt(tester);
       await tester.pumpAndSettle();
       expect(host.callsTo('portal/remove'), isEmpty);
       await tester.tap(find.byKey(const Key('portal-remove-bob')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('portal-remove-confirm')));
+      await agreeToRemove(tester);
       await tester.pumpAndSettle();
       expect(host.callsTo('portal/remove').single.$2, {'name': 'bob'});
       expect(find.byKey(const Key('portal-instance-bob')), findsNothing);
@@ -259,7 +260,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('portal-stop-ana')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('portal-stop-confirm')));
+      await agreeToRemove(tester);
       await tester.pumpAndSettle();
       expect(find.text('the engine cannot be reached'), findsOneWidget);
     });

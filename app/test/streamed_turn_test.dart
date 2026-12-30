@@ -45,7 +45,7 @@ Future<(WorkCounts, int)> _measure(
       'widgets rebuilt ${each(seen.rebuilt)}, store notices ${each(notices)}, turns folded ${each(seen.folds)}, '
       'turns kept ${each(seen.keptTurns)}, entries folded ${each(seen.foldedEntries)}, markdown parses ${each(seen.markdownParses)}');
   debugPrint('COUNTS [$label] home ${each(seen.of('CanoaHome'))}, app ${each(seen.of('MaterialApp'))}, '
-      'deferred pages ${each(seen.of('DeferredPage'))}, rail ${each(seen.of('SessionRail'))}, '
+      'deferred pages ${each(seen.of('DeferredView'))}, rail ${each(seen.of('SessionRail'))}, '
       'conversation ${each(seen.of('ConversationView'))}');
   debugPrint('COUNTS [$label] regions, per update over the first $_sampled: '
       '${[for (final MapEntry(:key, :value) in seen.byRegion.entries) '$key ${each(value, _sampled)}'].join(', ')}');
@@ -68,7 +68,7 @@ void _hold(WorkCounts seen, int notices, _Reached reached) {
     'markdown parses': seen.markdownParses,
     'home builds': seen.of('CanoaHome'),
     'app builds': seen.of('MaterialApp'),
-    'deferred pages built': seen.of('DeferredPage'),
+    'deferred pages built': seen.of('DeferredView'),
     'rail builds': seen.of('SessionRail'),
     'conversation builds': seen.of('ConversationView'),
   };

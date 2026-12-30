@@ -20,6 +20,7 @@ import 'fixtures/offers_host.dart';
 import 'fixtures/settings_fixture.dart';
 import 'fixtures/store_link.dart';
 import 'fixtures/guatiao_fixture.dart';
+import 'fixtures/removal.dart';
 
 /// [unverified] makes the model's file one the publisher gives nothing to check.
 FakeStoreHost _store(OffersHost speech, {bool unverified = false}) {
@@ -170,15 +171,15 @@ void main() {
 
     await tester.tap(find.byKey(const Key('offer-remove-openai:work')));
     await _settle(tester);
-    expect(find.byKey(const Key('confirm-remove')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('confirm-remove-no')));
+    expect(removalDialog, findsOneWidget);
+    await keepIt(tester);
     await _settle(tester);
     expect(speech.configured, isEmpty, reason: 'Keep it sends nothing');
     expect(find.byKey(const Key('offer-remove-openai:work')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('offer-remove-openai:work')));
     await _settle(tester);
-    await tester.tap(find.byKey(const Key('confirm-remove-yes')));
+    await agreeToRemove(tester);
     await _settle(tester);
     expect(speech.configured.single, {'name': 'openai-work', 'remove': true});
   });
@@ -193,7 +194,7 @@ void main() {
     await tester.tap(find.byKey(const Key('offer-off-openai:work')));
     await _settle(tester);
     expect(speech.configured.single, {'name': 'openai-work', 'remove': true});
-    expect(find.byKey(const Key('confirm-remove')), findsNothing);
+    expect(removalDialog, findsNothing);
     // The row stays with its switch shown off, no way to use it, and the switch turns it on again.
     bool on() => tester.widget<Switch>(find.descendant(of: find.byKey(const Key('offer-off-openai:work')), matching: find.byType(Switch))).value;
     expect(on(), isFalse);

@@ -1,12 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:caney/shell.dart' show confirmRemoval;
 import 'package:material_ui/material_ui.dart';
 
 import '../desktop/control_client.dart' show ControlFailed;
 import '../forms/shared_form.dart';
 import '../l10n/app_text.dart';
-import '../shell/confirm_remove.dart';
 import 'settings_row.dart';
 
 /// What the app asks the host with: `config/advanced` and `config/advanced_set`.
@@ -296,6 +296,7 @@ class _TableEditorState extends State<_TableEditor> {
     if (!await confirmRemoval(
       context,
       title: text('cfg.remove_title', {'name': what}),
+      action: 'Remove',
       body: text('cfg.advanced_remove_body'),
     )) {
       return;

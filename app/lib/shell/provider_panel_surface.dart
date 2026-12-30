@@ -1,11 +1,11 @@
 import 'dart:async';
 
 
+import 'package:caney/shell.dart' show openAddress;
 import 'package:material_ui/material_ui.dart';
 
 import '../desktop/control_client.dart' show hostWords;
 import '../l10n/app_text.dart';
-import '../open_address.dart';
 import '../session_store.dart';
 import '../surfaces/a2ui/model.dart';
 import '../surfaces/a2ui/view.dart';

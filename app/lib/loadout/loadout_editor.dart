@@ -4,6 +4,7 @@
 /// choice, and no control here reaches an item inside an overlay: an overlay's options are set on the overlay.
 library;
 
+import 'package:caney/shell.dart' show SearchField;
 import 'package:material_ui/material_ui.dart';
 
 import '../config/canoa_config.dart';
@@ -361,12 +362,9 @@ class _PickerState extends State<_Picker> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            TextField(
+            SearchField(
               key: const Key('loadout-picker-search'),
-              decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.search),
-                hintText: 'Search what is installed',
-              ),
+              hint: 'Search what is installed',
               onChanged: (value) => setState(() => _query = value),
             ),
             Flexible(

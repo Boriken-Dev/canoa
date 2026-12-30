@@ -1,11 +1,11 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show confirmRemoval;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show CopyButton, SecretRequestCard;
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
 import '../l10n/app_text.dart';
-import '../shell/confirm_remove.dart';
 import 'provider_setup.dart';
 import 'secrets_controller.dart';
 import 'secrets_host.dart';
@@ -76,10 +76,7 @@ class _SecretsPageState extends State<SecretsPage> {
           : row.kept == 'stored'
           ? '${row.name} is taken out of the ${row.provider} vault. An agent that asks for it again will ask you.'
           : '${Brand.name} stops holding ${row.name}. An agent that asks for it again will ask you.',
-      confirmLabel: 'Forget it',
-      dialogKey: const Key('secret-forget-confirm'),
-      cancelKey: null,
-      confirmKey: const Key('secret-forget-yes'),
+      action: 'Forget it',
     )) {
       await _secrets.forget(row);
     }
@@ -99,10 +96,7 @@ class _SecretsPageState extends State<SecretsPage> {
       context,
       title: 'Remove ${entry.name}?',
       body: '${Brand.name} stops using this setup. What it kept for you in its own store stays there.',
-      confirmLabel: 'Remove it',
-      dialogKey: const Key('secret-provider-remove-confirm'),
-      cancelKey: null,
-      confirmKey: const Key('secret-provider-remove-yes'),
+      action: 'Remove it',
     )) {
       await _secrets.removeEntry(entry.name);
     }

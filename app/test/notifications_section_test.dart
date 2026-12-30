@@ -17,6 +17,7 @@ import 'package:material_ui/material_ui.dart';
 import 'fixtures/dialog_checks.dart';
 import 'fixtures/settings_fixture.dart';
 import 'fixtures/guatiao_fixture.dart';
+import 'fixtures/removal.dart';
 
 const _events = ['permission', 'question', 'ask', 'finished', 'failed', 'usage_warn', 'usage_stop', 'update_failed', 'host_restarted', 'host_updated', 'setup_changed'];
 
@@ -261,7 +262,7 @@ void main() {
     await tester.tap(find.byKey(const Key('notifier-remove phone')));
     await tester.pumpAndSettle();
     expect(find.text('Remove "phone"?'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('remove-notifier-confirm')));
+    await agreeToRemove(tester);
     await tester.pumpAndSettle();
     final removed = host.removed.single;
     expect(removed.name, 'phone');

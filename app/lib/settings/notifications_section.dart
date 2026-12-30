@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:caney/shell.dart' show NoticeKind, ShellDialog, ShellNotices;
+import 'package:caney/shell.dart' show NoticeKind, ShellDialog, ShellNotices, confirmRemoval;
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:material_ui/material_ui.dart';
 
@@ -10,7 +10,6 @@ import '../desktop/control_client.dart' show ControlFailed, hostWords;
 import '../forms/form_dialog.dart';
 import '../forms/shared_form.dart';
 import '../l10n/app_text.dart';
-import '../shell/confirm_remove.dart';
 import 'settings_row.dart';
 
 /// Whether the person allowed notices on this device, and why not in a sentence of the platform's when it says one.
@@ -103,11 +102,8 @@ class _NotificationsSectionState extends State<NotificationsSection> {
       context,
       title: context.t('notifications.remove_title', {'name': row.name}),
       body: context.t('notifications.remove_body'),
-      confirmLabel: context.t('notifications.remove'),
-      cancelLabel: context.t('common.cancel'),
-      dialogKey: const Key('remove-notifier'),
-      cancelKey: null,
-      confirmKey: const Key('remove-notifier-confirm'),
+      action: context.t('notifications.remove'),
+      keep: context.t('common.cancel'),
     )) {
       return;
     }

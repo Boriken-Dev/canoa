@@ -1,8 +1,8 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show DeferredView;
 import 'package:canoa/session_store.dart';
 import 'package:canoa/settings/shell_settings.dart' show HostShell;
-import 'package:canoa/shell/deferred_page.dart';
 import 'package:canoa/shell/surface.dart';
 import 'package:canoa/surfaces/terminal_controller.dart';
 import 'package:canoa/surfaces/terminal_panel.dart';
@@ -40,13 +40,13 @@ void main() {
     expect(surface.badge(session, controller), isNull);
 
     await tester.pumpWidget(_view(surface, session, controller));
-    expect(find.byType(DeferredPage), findsOneWidget);
+    expect(find.byType(DeferredView), findsOneWidget);
     expect(find.byType(TerminalPanel), findsNothing);
     // The load finishes on the test's clock, and the terminal replaces the loading state.
     await tester.pump(const Duration(milliseconds: 1));
     await tester.pump(const Duration(milliseconds: 1));
     expect(TerminalSurface.isLoaded, isTrue);
-    expect(find.byType(DeferredPage), findsOneWidget);
+    expect(find.byType(DeferredView), findsOneWidget);
     expect(find.byType(TerminalPanel), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(controller.release);
@@ -64,7 +64,7 @@ void main() {
     addTearDown(() => tester.runAsync(controller.release));
 
     await tester.pumpWidget(_view(surface, session, controller));
-    expect(find.byType(DeferredPage), findsNothing);
+    expect(find.byType(DeferredView), findsNothing);
     expect(find.byType(TerminalPanel), findsOneWidget);
     expect(TerminalSurface.openWorkspace(controller)?.shells, 1);
     expect(surface.tabs(session, controller), hasLength(1));

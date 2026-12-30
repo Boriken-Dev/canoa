@@ -4,11 +4,11 @@ library;
 
 import 'dart:convert';
 
+import 'package:caney/text.dart' show showHidden;
 import 'package:canoa_client/asks/ask.dart';
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show ChatLookOf, CopyButton;
 import 'package:material_ui/material_ui.dart';
 
-import '../files/viewers/text_viewer.dart' show visibleText;
 import '../l10n/app_text.dart';
 import '../open_address.dart';
 import '../served/host_files.dart' show HostFileRead;
@@ -101,7 +101,7 @@ class _AskReferencesState extends State<AskReferences> {
     final address = referenceAddress(reference);
     if (address != null) {
       return _frame(context, [
-        SelectableText(visibleText(reference)),
+        SelectableText(showHidden(reference)),
         Wrap(spacing: 8, children: [
           CopyButton(text: reference, tooltip: context.t('asks.reference.copy')),
           TextButton.icon(
@@ -113,11 +113,11 @@ class _AskReferencesState extends State<AskReferences> {
       ]);
     }
     final path = referencePath(reference, widget.ask.workspace);
-    if (path == null) return _frame(context, [SelectableText(visibleText(reference)), Text(context.t('asks.reference.name'), style: muted)]);
+    if (path == null) return _frame(context, [SelectableText(showHidden(reference)), Text(context.t('asks.reference.name'), style: muted)]);
     final file = _file;
-    if (file == null) return _frame(context, [SelectableText(visibleText(path)), Text(context.t('asks.reference.no_files'), style: muted)]);
+    if (file == null) return _frame(context, [SelectableText(showHidden(path)), Text(context.t('asks.reference.no_files'), style: muted)]);
     return _frame(context, [
-      Text(visibleText(path), style: muted),
+      Text(showHidden(path), style: muted),
       const SizedBox(height: 6),
       FutureBuilder<HostFileRead>(
         future: file,
@@ -132,7 +132,7 @@ class _AskReferencesState extends State<AskReferences> {
               constraints: const BoxConstraints(maxHeight: 260),
               child: SingleChildScrollView(
                 child: SelectableText(
-                  visibleText(utf8.decode(bytes, allowMalformed: true)),
+                  showHidden(utf8.decode(bytes, allowMalformed: true)),
                   style: const TextStyle(fontFamily: monospaceFont, fontSize: 12),
                 ),
               ),

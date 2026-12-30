@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:caney/shell.dart' show ShellNotices;
+import 'package:caney/shell.dart' show ShellNotices, confirmRemoval;
+import 'package:caney/text.dart' show showHidden;
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
@@ -9,12 +10,10 @@ import '../l10n/app_text.dart';
 import '../loadout/loadout_controller.dart';
 import '../loadout/mcp_registry.dart';
 import '../profile/profile.dart';
-import '../profile/profiles_panel.dart' show visible;
 import '../selectable.dart';
 import 'entry_details.dart';
 import 'overlay_page.dart' show oneLine;
 import 'store_cards.dart';
-import 'store_catalogs.dart' show confirmRemoval;
 import 'store_view.dart';
 
 /// The MCPs type: the MCP servers the profile defines, and the servers a registry lists.
@@ -49,6 +48,7 @@ class _McpsBodyState extends State<McpsBody> with AutomaticKeepAliveClientMixin 
     if (!await confirmRemoval(
       context,
       title: 'Remove $name?',
+      action: 'Remove',
       body: 'Its entry is taken out of ${Brand.configFile}, with which agents may start it. The program and files it runs are not touched, and adding it again installs it once more.',
     )) {
       return;
@@ -61,6 +61,7 @@ class _McpsBodyState extends State<McpsBody> with AutomaticKeepAliveClientMixin 
     if (!await confirmRemoval(
       context,
       title: 'Stop reading ${registryShown(address)}?',
+      action: 'Remove',
       body: 'It is taken out of ${Brand.configFile}. The servers installed from it stay installed, and adding it again reads it once more.',
     )) {
       return;
@@ -77,7 +78,7 @@ class _McpsBodyState extends State<McpsBody> with AutomaticKeepAliveClientMixin 
         : [
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: Text(visible(c.problem!), key: const Key('mcps-problem'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+              child: Text(showHidden(c.problem!), key: const Key('mcps-problem'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
             ),
           ];
     return discover ? _discover(context, problem) : _installed(context, problem);
@@ -196,7 +197,7 @@ class _McpsBodyState extends State<McpsBody> with AutomaticKeepAliveClientMixin 
         const SizedBox(height: 8),
         if (c.loadingRegistry) const LinearProgressIndicator(),
         if (c.registryProblem case final problem?)
-          Text(visible(problem), key: const Key('mcps-registry-problem'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          Text(showHidden(problem), key: const Key('mcps-registry-problem'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
         if (c.registryRead && !c.loadingRegistry && c.registryProblem == null && c.registryEntries.isEmpty)
           const Text('The registry lists nothing for that.', key: Key('mcps-nothing')),
       ],

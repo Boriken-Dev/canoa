@@ -1,12 +1,11 @@
 import 'dart:async';
 
-import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices, confirmRemoval;
 import 'package:material_ui/material_ui.dart';
 
 import '../desktop/control_client.dart' show ControlFailed;
 import '../forms/shared_form.dart';
 import '../l10n/app_text.dart';
-import '../shell/confirm_remove.dart';
 import 'host_sections.dart';
 import 'local_file.dart';
 import 'settings_row.dart';
@@ -316,11 +315,8 @@ class _SectionCollectionListState extends State<SectionCollectionList> {
       context,
       title: t('collection.remove_title', {'name': row.name}),
       body: widget.collection.removeNote ?? t('collection.remove_body'),
-      confirmLabel: t('collection.remove'),
-      cancelLabel: t('collection.keep'),
-      dialogKey: Key('section-$_id-remove-dialog'),
-      cancelKey: null,
-      confirmKey: Key('section-$_id-remove-confirm'),
+      action: t('collection.remove'),
+      keep: t('collection.keep'),
     )) {
       return;
     }

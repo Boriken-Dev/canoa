@@ -1,13 +1,12 @@
 import 'dart:async';
 
-import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices, confirmRemoval;
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
 import '../desktop/control_client.dart' show ControlFailed;
 import '../served/host_files.dart';
 import '../l10n/app_text.dart';
-import '../shell/confirm_remove.dart';
 import 'settings_row.dart';
 
 /// One `[host.extensions.NAME]` of the host's canoa.cfg: a store extension the host loads, which adds types to the Store.
@@ -327,12 +326,10 @@ class _ExtensionsSectionState extends State<ExtensionsSection> {
     if (!await confirmRemoval(
       context,
       title: 'Remove ${entry.name}',
+      action: 'Remove',
       body: 'The extension goes out of the host\'s ${Brand.configFile}, and its types leave the Store when the host restarts. Programs it installed '
           'stay where they are.',
-      cancelLabel: 'Cancel',
-      dialogKey: const Key('extension-remove-dialog'),
-      cancelKey: null,
-      confirmKey: const Key('extension-remove-confirm'),
+      keep: 'Cancel',
     ) || !context.mounted) {
       return;
     }

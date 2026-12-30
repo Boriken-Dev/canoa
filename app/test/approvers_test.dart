@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/settings_fixture.dart';
+import 'fixtures/removal.dart';
 
 const _file = '''
 [permissions.approvers.rules]
@@ -156,12 +157,12 @@ void main() {
       final settings = await open(tester, config: CanoaConfig.parse(_file));
       await tester.tap(find.byKey(const Key('approver-remove-phone')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('confirm-remove-no')));
+      await keepIt(tester);
       await tester.pumpAndSettle();
       expect(settings.applied, isEmpty);
       await tester.tap(find.byKey(const Key('approver-remove-phone')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('confirm-remove-yes')));
+      await agreeToRemove(tester);
       await tester.pumpAndSettle();
       expect(settings.last.approvers.entries.map((entry) => entry.name), ['rules']);
     });

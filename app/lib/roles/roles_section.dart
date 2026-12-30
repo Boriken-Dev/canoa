@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:caney/shell.dart' show NoticeKind, ShellDialog, ShellNotices;
+import 'package:caney/shell.dart' show NoticeKind, ShellDialog, ShellNotices, confirmRemoval;
 import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:material_ui/material_ui.dart';
 
@@ -9,7 +9,6 @@ import '../desktop/control_client.dart' show hostWords;
 import '../forms/form_dialog.dart';
 import '../l10n/app_text.dart';
 import '../settings/settings_row.dart';
-import '../shell/confirm_remove.dart';
 import 'role_served_line.dart' show clockTime;
 import 'role_models.dart';
 import 'roles_controller.dart';
@@ -66,11 +65,8 @@ class _RolesGroupState extends State<RolesGroup> {
       context,
       title: text('roles.remove_title', {'role': role.label}),
       body: text('roles.remove_body'),
-      confirmLabel: text('roles.remove'),
-      cancelLabel: text('roles.keep'),
-      dialogKey: const Key('remove-role'),
-      cancelKey: null,
-      confirmKey: const Key('remove-role-confirm'),
+      action: text('roles.remove'),
+      keep: text('roles.keep'),
     )) {
       return;
     }

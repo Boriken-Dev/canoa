@@ -1,9 +1,9 @@
 import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
+import 'package:caney/text.dart' show showHidden;
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
 import '../l10n/app_text.dart';
-import '../profile/profiles_panel.dart' show visible;
 import '../surfaces/a2ui/overlay_views.dart';
 import 'links.dart';
 import 'contents_store.dart';
@@ -340,7 +340,7 @@ class EntryDetails extends StatelessWidget {
           const SizedBox(height: 12),
           Text('Overview', style: text.titleSmall),
           Text('What $from says', style: text.bodySmall),
-          if (summary != null) Padding(padding: const EdgeInsets.only(top: 4), child: SelectableText(visible(summary!))),
+          if (summary != null) Padding(padding: const EdgeInsets.only(top: 4), child: SelectableText(showHidden(summary!))),
           for (final MapEntry(:key, :value) in overview.entries) DetailField(label: key, value: value),
           const SizedBox(height: 12),
           Text('Source and version', style: text.titleSmall),

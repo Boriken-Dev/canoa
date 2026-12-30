@@ -1,4 +1,4 @@
-import 'package:caney/shell.dart' show ListDetail, SplitPart;
+import 'package:caney/shell.dart' show ListDetail, SearchField, SplitPart;
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_text.dart';
@@ -385,10 +385,11 @@ class SettingsPageState extends State<SettingsPage> implements SettingsHandle {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Padding(
         padding: const EdgeInsets.all(12),
-        child: TextField(
+        child: SearchField(
           key: const Key('settings-search'),
           controller: _search,
-          decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: context.t('settings.search'), isDense: true, border: const OutlineInputBorder()),
+          hint: context.t('settings.search'),
+          border: const OutlineInputBorder(),
           onChanged: (_) => setState(() {}),
         ),
       ),

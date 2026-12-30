@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/fake_host.dart';
 import 'fixtures/settings_fixture.dart';
+import 'fixtures/removal.dart';
 
 /// The person's own file in JSON, over a system file that holds [system].
 CanoaConfig _layered({required Map<String, dynamic> own, required Map<String, dynamic> system}) => CanoaConfig.parse(
@@ -80,7 +81,7 @@ void main() {
     await tester.tap(find.byKey(const Key('source-remove mine')));
     await tester.pumpAndSettle();
     expect(find.textContaining('the entry of the same name in the system file shows again'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('confirm-remove-no')));
+    await keepIt(tester);
     await tester.pumpAndSettle();
     await _resetOne(tester);
     expect(h.last.agents.firstWhere((agent) => agent.label == 'mine').args, ['--acp']);

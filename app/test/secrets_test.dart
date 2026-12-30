@@ -12,6 +12,7 @@ import 'package:canoa/l10n/app_text.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'fixtures/guatiao_fixture.dart';
+import 'fixtures/removal.dart';
 
 const _value = 'zq9-not-a-real-secret-7f3a';
 
@@ -215,7 +216,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('secret-vault-remove work')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('secret-provider-remove-yes')));
+    await agreeToRemove(tester);
     await tester.pumpAndSettle();
     expect(host.removed, ['work']);
   });
@@ -306,13 +307,13 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const Key('secret-forget form/api_key')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('secret-forget-confirm')), findsOneWidget);
+    expect(removalDialog, findsOneWidget);
     await tester.tap(find.text('Keep it'));
     await tester.pumpAndSettle();
     expect(host.forgotten, isEmpty, reason: 'a refused confirmation forgets nothing');
     await tester.tap(find.byKey(const Key('secret-forget form/api_key')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('secret-forget-yes')));
+    await agreeToRemove(tester);
     await tester.pumpAndSettle();
     expect(host.forgotten, ['form/api_key']);
     expect(find.byKey(const Key('secret-name form/api_key')), findsNothing);

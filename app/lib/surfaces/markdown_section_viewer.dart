@@ -1,11 +1,11 @@
 import 'package:caney/markdown.dart' show MarkdownView;
+import 'package:caney/text.dart' show showHidden;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../chat/web_picture.dart';
 import '../highlight/highlighted.dart' show markdownCode;
 import '../theme/look.dart';
-import '../files/viewers/text_viewer.dart' show visibleText;
 
 /// One heading-delimited section of a Markdown document.
 final class MarkdownSection {
@@ -242,7 +242,7 @@ class _MarkdownSectionViewerState extends State<MarkdownSectionViewer> {
                         color: _focusedSlug == section.slug ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.14) : null,
                         padding: EdgeInsets.fromLTRB(8.0 + (section.level - 1) * 8.0, 6, 8, 6),
                         child: Text(
-                          visibleText(section.title),
+                          showHidden(section.title),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: 12, fontWeight: _focusedSlug == section.slug || section.level == 1 ? FontWeight.w600 : FontWeight.w400),
@@ -284,8 +284,8 @@ class _MarkdownSectionViewerState extends State<MarkdownSectionViewer> {
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 2),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              SizedBox(width: 88, child: Text(visibleText(entry.key), style: muted.copyWith(fontWeight: FontWeight.w600))),
-              Expanded(child: SelectableText(visibleText(entry.value), key: ValueKey('markdown frontmatter ${entry.key}'), style: const TextStyle(fontFamily: monospaceFont, fontSize: 12))),
+              SizedBox(width: 88, child: Text(showHidden(entry.key), style: muted.copyWith(fontWeight: FontWeight.w600))),
+              Expanded(child: SelectableText(showHidden(entry.value), key: ValueKey('markdown frontmatter ${entry.key}'), style: const TextStyle(fontFamily: monospaceFont, fontSize: 12))),
             ]),
           ),
       ]),
@@ -319,7 +319,7 @@ class _MarkdownSectionViewerState extends State<MarkdownSectionViewer> {
             child: Row(children: [
               Icon(collapsed ? Icons.chevron_right : Icons.expand_more, size: 18),
               const SizedBox(width: 4),
-              Expanded(child: Text(visibleText(section.title), style: TextStyle(fontSize: size, fontWeight: FontWeight.w600))),
+              Expanded(child: Text(showHidden(section.title), style: TextStyle(fontSize: size, fontWeight: FontWeight.w600))),
               if (focused)
                 Container(
                   key: ValueKey('markdown focused ${section.slug}'),

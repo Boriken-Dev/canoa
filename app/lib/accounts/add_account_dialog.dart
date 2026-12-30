@@ -2,12 +2,11 @@ import 'dart:async';
 
 import '../open_address.dart';
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show SecretRequestCard;
-import 'package:caney/shell.dart' show ShellDialog;
+import 'package:caney/shell.dart' show ShellDialog, copyAndSay;
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
 import '../forms/form_dialog.dart';
-import '../copy_notice.dart';
 import '../providers/provider_catalog.dart';
 import '../sources/source_icons.dart';
 import '../store/links.dart';
@@ -317,7 +316,7 @@ class _PageStep extends StatelessWidget {
             key: const Key('sign-in-copy-url'),
             tooltip: 'Copy the link',
             icon: const Icon(Icons.copy, size: 18),
-            onPressed: () => unawaited(copyWithNotice(context, page.url)),
+            onPressed: () => unawaited(copyAndSay(context, page.url)),
           ),
         ]),
         if (webLink(page.url) == null)
@@ -331,7 +330,7 @@ class _PageStep extends StatelessWidget {
               key: const Key('sign-in-copy-code'),
               tooltip: 'Copy the code',
               icon: const Icon(Icons.copy, size: 18),
-              onPressed: () => unawaited(copyWithNotice(context, code)),
+              onPressed: () => unawaited(copyAndSay(context, code)),
             ),
           ]),
         ],

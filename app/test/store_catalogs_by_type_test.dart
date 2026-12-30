@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/store_fixtures.dart' show PlatformTolerant;
 import 'fixtures/guatiao_fixture.dart';
+import 'fixtures/removal.dart';
 
 const _command = {
   'id': 'command',
@@ -279,7 +280,7 @@ named = { source = "git+https://example.invalid/b.git!/c.toml?ref=main" }
       expect(find.byKey(const Key('store-catalog-official')), findsOneWidget);
       await tester.tap(find.byKey(const Key('store-remove-catalog-official')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('confirm-remove-yes')));
+      await agreeToRemove(tester);
       await tester.pumpAndSettle();
       expect(stored.catalogTable('mcps'), {'official': false, 'corp': 'https://registry.corp.test'});
     });
@@ -413,12 +414,12 @@ named = { source = "git+https://example.invalid/b.git!/c.toml?ref=main" }
       await open(tester, 'mcps');
       await tester.tap(find.byKey(const Key('store-remove-catalog-corp')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('confirm-remove-no')));
+      await keepIt(tester);
       await tester.pumpAndSettle();
       expect(stored.catalogSpecs('mcps').keys, ['corp'], reason: 'keeping it removes nothing');
       await tester.tap(find.byKey(const Key('store-remove-catalog-corp')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('confirm-remove-yes')));
+      await agreeToRemove(tester);
       await tester.pumpAndSettle();
       expect(stored.catalogSpecs('mcps'), isEmpty);
       expect(stored.catalogSpecs('skills').keys, ['mine']);
@@ -426,7 +427,7 @@ named = { source = "git+https://example.invalid/b.git!/c.toml?ref=main" }
       expect(shown(tester), {'boriken', 'team'});
       await tester.tap(find.byKey(const Key('store-remove-catalog-boriken')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('confirm-remove-yes')));
+      await agreeToRemove(tester);
       await tester.pumpAndSettle();
       expect(stored.catalogTable('overlays'), {'team': 'git+https://example.invalid/team.git!/catalog.toml?ref=main', 'boriken': false});
     });

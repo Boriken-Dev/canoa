@@ -1,4 +1,4 @@
-import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices, confirmRemoval;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show ChatLookOf;
 import 'dart:async';
 
@@ -7,7 +7,6 @@ import 'package:material_ui/material_ui.dart';
 import '../brand.dart';
 import '../listenable.dart';
 import '../session_store.dart';
-import '../shell/confirm_remove.dart';
 import 'running_sessions.dart';
 import 'session_ledger.dart';
 
@@ -94,12 +93,9 @@ class _LedgerListState extends State<LedgerList> {
     if (await confirmRemoval(
       context,
       title: 'Remove from ${Brand.name}\'s list?',
+      action: 'Remove',
       body: '"$title" leaves this list only. This does not delete the session itself: ${entry.harness} still has it.',
-      cancelLabel: 'Cancel',
-      dialogKey: null,
-      cancelKey: null,
-      confirmKey: null,
-      selectable: true,
+      keep: 'Cancel',
     )) {
       widget.ledger.remove(entry);
     }

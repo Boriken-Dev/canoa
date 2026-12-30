@@ -23,6 +23,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'fixtures/fake_accounts.dart';
 import 'fixtures/store_fixtures.dart' show PlatformTolerant;
+import 'fixtures/removal.dart';
 
 // 2026-11-25 12:00 UTC, a Wednesday.
 const _noon = 1795608000;
@@ -253,12 +254,12 @@ void main() {
 
     await tester.tap(find.byKey(const Key('limit-remove work_week')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('confirm-remove-no')));
+    await keepIt(tester);
     await tester.pumpAndSettle();
     expect(host.sets(), hasLength(1), reason: 'keeping it changes nothing');
     await tester.tap(find.byKey(const Key('limit-remove work_week')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('confirm-remove-yes')));
+    await agreeToRemove(tester);
     await tester.pumpAndSettle();
     expect(host.sets().last, {'path': ['host', 'usage', 'limits', 'work_week'], 'value': null, 'revision': isA<String>()});
     expect(find.byKey(const Key('limit-row work_week')), findsNothing);

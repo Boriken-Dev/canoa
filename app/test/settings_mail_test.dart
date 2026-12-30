@@ -17,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'fixtures/fake_mail.dart';
 import 'fixtures/settings_fixture.dart';
 import 'fixtures/guatiao_fixture.dart';
+import 'fixtures/removal.dart';
 
 Future<void> _show(WidgetTester tester, FakeMailService service) async {
   await openSettings(tester, section: 'mail', hostSections: service.sections());
@@ -244,14 +245,14 @@ void main() {
     await _show(tester, host);
     await tester.tap(find.byKey(const Key('section-mail-remove work')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('section-mail-remove-dialog')), findsOneWidget);
+    expect(removalDialog, findsOneWidget);
     await tester.tap(find.text('Keep it'));
     await tester.pumpAndSettle();
     expect(host.removed, isEmpty);
 
     await tester.tap(find.byKey(const Key('section-mail-remove work')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('section-mail-remove-confirm')));
+    await agreeToRemove(tester);
     await tester.pumpAndSettle();
     expect(host.removed, ['work']);
     expect(find.byKey(const Key('section-mail-row work')), findsNothing);

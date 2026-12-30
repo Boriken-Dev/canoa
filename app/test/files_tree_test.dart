@@ -406,7 +406,7 @@ void main() {
 
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
-    expect(tester.widget<TextField>(_key('files filter')).controller!.text, isEmpty);
+    expect(tester.widget<TextField>(find.descendant(of: _key('files filter'), matching: find.byType(TextField))).controller!.text, isEmpty);
     expect(_row('README.md'), findsOneWidget);
     expect(host.lists, ['/w', '/w/src'], reason: 'a filter asks for nothing');
   });

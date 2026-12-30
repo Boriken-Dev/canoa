@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:caney/shell.dart' show NoticeKind, ShellDialog, ShellNotices;
+import 'package:caney/shell.dart' show NoticeKind, ShellDialog, ShellNotices, confirmRemoval;
 import 'package:material_ui/material_ui.dart';
 
 import '../config/catalog_specs.dart';
@@ -11,7 +11,6 @@ import '../selectable.dart';
 import '../l10n/app_text.dart';
 import '../settings/off_switch.dart';
 import '../settings/settings_row.dart';
-import '../shell/confirm_remove.dart';
 import 'catalog_types.dart';
 import 'overlay_page.dart' show oneLine;
 import 'source_uri.dart';
@@ -231,11 +230,8 @@ class _CatalogSourceTile extends StatelessWidget {
       context,
       title: context.t('catalogs.remove_title', {'label': row.label}),
       body: context.t(row.origin == 'replaced' ? 'catalogs.remove_replaced' : 'catalogs.remove_added'),
-      confirmLabel: context.t(row.origin == 'replaced' ? 'catalogs.restore' : 'catalogs.remove'),
-      cancelLabel: context.t('common.cancel'),
-      dialogKey: Key('catalog-remove-dialog-${row.label}'),
-      cancelKey: null,
-      confirmKey: Key('catalog-remove-confirm-${row.label}'),
+      action: context.t(row.origin == 'replaced' ? 'catalogs.restore' : 'catalogs.remove'),
+      keep: context.t('common.cancel'),
     ) || !context.mounted) {
       return;
     }

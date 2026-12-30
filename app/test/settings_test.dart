@@ -26,6 +26,7 @@ import 'fixtures/providers_fixture.dart';
 import 'fixtures/settings_fixture.dart';
 import 'fixtures/guatiao_fixture.dart';
 import 'fixtures/look_of.dart';
+import 'fixtures/removal.dart';
 
 final digest = 'sha256:${'b' * 64}';
 
@@ -596,13 +597,13 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('source-remove Other')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('confirm-remove')), findsOneWidget, reason: 'removing asks first');
-      await tester.tap(find.byKey(const Key('confirm-remove-no')));
+      expect(removalDialog, findsOneWidget, reason: 'removing asks first');
+      await keepIt(tester);
       await tester.pumpAndSettle();
       expect(h.last.agents.map((agent) => agent.label), ['Mine', 'Other'], reason: 'keeping it changes nothing');
       await tester.tap(find.byKey(const Key('source-remove Other')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('confirm-remove-yes')));
+      await agreeToRemove(tester);
       await tester.pumpAndSettle();
       expect(h.last.agents.map((agent) => agent.label), ['Mine']);
       expect(changedTables(every, h.last), isEmpty);

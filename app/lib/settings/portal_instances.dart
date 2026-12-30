@@ -1,11 +1,11 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show confirmRemoval;
 import 'package:material_ui/material_ui.dart';
 
 import '../desktop/control_client.dart' show ControlFailed, hostWords;
 import '../forms/shared_form.dart';
 import '../l10n/app_text.dart';
-import '../shell/confirm_remove.dart';
 import 'settings_row.dart';
 
 /// What the app asks the host with: `portal/instances`, `portal/stop`, `portal/remove`, `portal/settings` and `portal/settings_set`.
@@ -306,11 +306,8 @@ class _PortalSectionState extends State<PortalSection> {
       context,
       title: text('portal.stop_title', {'name': instance.name}),
       body: text(instance.busy == true ? 'portal.stop_busy_body' : 'portal.stop_body'),
-      confirmLabel: text('portal.stop'),
-      cancelLabel: text('common.cancel'),
-      dialogKey: const Key('portal-stop-dialog'),
-      cancelKey: const Key('portal-stop-cancel'),
-      confirmKey: const Key('portal-stop-confirm'),
+      action: text('portal.stop'),
+      keep: text('common.cancel'),
     );
     if (sure && mounted) _say(await widget.portal.stop(instance.name));
   }
@@ -321,11 +318,8 @@ class _PortalSectionState extends State<PortalSection> {
       context,
       title: text('portal.remove_title', {'name': instance.name}),
       body: text('portal.remove_body'),
-      confirmLabel: text('portal.remove'),
-      cancelLabel: text('common.cancel'),
-      dialogKey: const Key('portal-remove-dialog'),
-      cancelKey: const Key('portal-remove-cancel'),
-      confirmKey: const Key('portal-remove-confirm'),
+      action: text('portal.remove'),
+      keep: text('common.cancel'),
     );
     if (sure && mounted) _say(await widget.portal.remove(instance.name));
   }

@@ -339,30 +339,6 @@ void main() {
     expect(FilesSurface.workspaceOf(session), '/repo-wt/feature');
   });
 
-  test('what hides in text is shown by its code point, and a line break or tab is left', () {
-    expect(visibleText('a\tb\nc'), 'a\tb\nc');
-    expect(visibleText('a\u0007b\u00ADc\u202Ed\u2066e\u200Bf\uFEFFg'), 'a<U+0007>b<U+00AD>c<U+202E>d<U+2066>e<U+200B>f<U+FEFF>g');
-    expect(visibleText('x\u{E0041}y'), 'x<U+E0041>y');
-    expect(visibleText('plain \u00E9\u4E2D\u{1F600}'), 'plain \u00E9\u4E2D\u{1F600}');
-  });
-
-  test('the blank-drawing characters are shown too, and a long stack of combining marks is cut', () {
-    String chars(List<int> codes) => String.fromCharCodes(codes);
-    for (final code in [0x115f, 0x1160, 0x3164, 0xffa0, 0x034f, 0x17b4, 0x17b5, 0x1d173, 0x1d17a, 0xfff9, 0xfffb]) {
-      final hex = code.toRadixString(16).toUpperCase().padLeft(4, '0');
-      expect(visibleText('a${chars([code])}b'), 'a<U+$hex>b', reason: hex);
-    }
-    // A few marks are a letter with accents; more is a stack.
-    final marks = chars([0x301, 0x302, 0x303, 0x304, 0x305, 0x306]);
-    expect(visibleText('e$marks'), 'e${chars([0x301, 0x302, 0x303])}<U+0304><U+0305><U+0306>');
-    expect(
-      visibleText('e${chars([0x301])}x${chars([0x301])}'),
-      'e${chars([0x301])}x${chars([0x301])}',
-      reason: 'a run starts again after a letter',
-    );
-    expect(visibleText('a\r\nb'), 'a\r\nb', reason: 'a carriage return is a line end, not hidden');
-  });
-
   test('a file is shown a line at a time, a long line in pieces, and a carriage return dropped', () {
     expect(previewLines('a\r\nb\n'), ['a', 'b', '']);
     final long = 'x' * (lineLength * 2 + 5);

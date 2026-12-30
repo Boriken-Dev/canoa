@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show confirmRemoval;
 import 'package:material_ui/material_ui.dart';
 
 import '../desktop/host_grants.dart';
@@ -7,7 +8,6 @@ import '../l10n/app_text.dart';
 import '../settings/off_switch.dart';
 import '../settings/settings_row.dart';
 import '../store/programs_view.dart' show runProgramAction;
-import '../store/store_catalogs.dart' show confirmRemoval;
 import 'host_speech.dart';
 import 'provider_form.dart';
 import 'speech_backend.dart';
@@ -102,6 +102,7 @@ class _HostOffersGroupState extends State<HostOffersGroup> {
     if (!await confirmRemoval(
       context,
       title: context.t('voice.host.remove_title', {'name': name}),
+      action: 'Remove',
       body: context.t('voice.host.remove_body'),
     )) {
       return;

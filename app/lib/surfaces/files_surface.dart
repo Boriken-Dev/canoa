@@ -2,16 +2,15 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:caney/shell.dart' show ItemTree, ShellMenuItem, TreeController, TreeRow;
+import 'package:caney/shell.dart' show ItemTree, SearchField, ShellMenuItem, TreeController, TreeRow, copyAndSay;
+import 'package:caney/text.dart' show showHidden;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
-import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
-import '../copy_notice.dart';
 import '../files/viewers/file_sample.dart';
 import '../files/viewers/file_viewer.dart';
 import '../files/viewers/standard_viewers.dart';
-import '../files/viewers/text_viewer.dart' show visibleText;
 import '../files/workspace_file_drag.dart';
 import '../l10n/app_text.dart';
 import '../popout/item_windows.dart';
@@ -25,7 +24,7 @@ import 'files_tree.dart';
 
 export '../files/viewers/file_sample.dart' show sizeText;
 export '../files/viewers/image_viewer.dart' show ImagePreview, declaredImageSize, imagePixels, imageSide;
-export '../files/viewers/text_viewer.dart' show lineLength, markRun, previewLines, visibleText;
+export '../files/viewers/text_viewer.dart' show lineLength, previewLines;
 
 /// The most viewers a file's switch shows side by side; with more, the choice is an Open with menu.
 const int maxViewerSegments = 4;
@@ -348,7 +347,7 @@ class _FilesPanelState extends State<FilesPanel> {
     if (!mounted || widget.reveal != reveal) return;
     final entry = entries.where((each) => !each.isFolder && each.name == name).firstOrNull;
     if (entry == null) {
-      setState(() => _notice = context.t('files.gone', {'path': visibleText(path)}));
+      setState(() => _notice = context.t('files.gone', {'path': showHidden(path)}));
       return;
     }
     if (within != null) {
@@ -599,7 +598,7 @@ class _FilesPanelState extends State<FilesPanel> {
       ShellMenuItem(
         label: t('files.copy_path'),
         icon: Icons.copy,
-        onPressed: () => unawaited(copyWithNotice(context, entry.path, done: t('files.path_copied', {'path': visibleText(entry.path)}))),
+        onPressed: () => unawaited(copyAndSay(context, entry.path, done: t('files.path_copied', {'path': showHidden(entry.path)}))),
       ),
       if (terminal != null) ShellMenuItem(label: t('files.show_terminal'), icon: Icons.terminal, onPressed: () => terminal(entry.path)),
       if (opener != null) ...[
@@ -662,31 +661,11 @@ class _FilesPanelState extends State<FilesPanel> {
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-          child: Focus(
-            canRequestFocus: false,
-            onKeyEvent: (node, event) {
-              if (event is! KeyDownEvent || event.logicalKey != LogicalKeyboardKey.escape || _filterText.text.isEmpty) return KeyEventResult.ignored;
-              _setFilter('');
-              return KeyEventResult.handled;
-            },
-            child: TextField(
-              key: const ValueKey('files filter'),
-              controller: _filterText,
-              onChanged: _setFilter,
-              decoration: InputDecoration(
-                isDense: true,
-                hintText: t('files.filter'),
-                prefixIcon: const Icon(Icons.search, size: 18),
-                suffixIcon: _filterText.text.isEmpty
-                    ? null
-                    : IconButton(
-                        key: const ValueKey('files filter clear'),
-                        tooltip: t('files.filter_clear'),
-                        icon: const Icon(Icons.close, size: 16),
-                        onPressed: () => _setFilter(''),
-                      ),
-              ),
-            ),
+          child: SearchField(
+            key: const ValueKey('files filter'),
+            controller: _filterText,
+            onChanged: _setFilter,
+            hint: t('files.filter'),
           ),
         ),
         const Divider(height: 1),
@@ -746,7 +725,7 @@ class _FilesPanelState extends State<FilesPanel> {
                     key: ValueKey('files instruction ${doc.name}'),
                     dense: true,
                     leading: const Icon(Icons.description_outlined, size: 18),
-                    title: Text(visibleText(doc.name), overflow: TextOverflow.ellipsis),
+                    title: Text(showHidden(doc.name), overflow: TextOverflow.ellipsis),
                     subtitle: Text([doc.scope, ...doc.agents].join(' · '), style: muted),
                     trailing: _opening == doc.path ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)) : null,
                     onTap: () => _opensWindow ? _window(doc.path) : unawaited(_openFilePath(doc.path, doc.name)),
@@ -778,7 +757,7 @@ class _FilesPanelState extends State<FilesPanel> {
         children: (node) => node.isFolder && !_memory.loops.contains(node.path) ? null : const [],
         load: _loader.list,
         itemId: (node) => node.id,
-        name: (node) => node.isMore ? context.t('files.more') : visibleText(node.entry!.name),
+        name: (node) => node.isMore ? context.t('files.more') : showHidden(node.entry!.name),
         selected: _memory.selected,
         onSelect: _choose,
         onOpen: _openNode,
@@ -834,7 +813,7 @@ class _FilesPanelState extends State<FilesPanel> {
                 onPressed: _saving ? null : _back,
               ),
               Expanded(
-                child: Text(visibleText(file.name), key: const ValueKey('files name'), overflow: TextOverflow.ellipsis),
+                child: Text(showHidden(file.name), key: const ValueKey('files name'), overflow: TextOverflow.ellipsis),
               ),
               if (_editing) ...[
                 TextButton(

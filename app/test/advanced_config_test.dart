@@ -14,6 +14,7 @@ import 'package:material_ui/material_ui.dart';
 import 'fixtures/settings_fixture.dart';
 import 'fixtures/store_fixtures.dart';
 import 'fixtures/guatiao_fixture.dart';
+import 'fixtures/removal.dart';
 
 /// A host that keeps the tables the person's own file holds and one entry a lower layer gives, and answers the two methods.
 final class ScriptedAdvanced {
@@ -126,13 +127,13 @@ void main() {
 
     await tester.tap(find.byKey(const Key('advanced-host.web-table-remove')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('confirm-remove')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('confirm-remove-no')));
+    expect(removalDialog, findsOneWidget);
+    await keepIt(tester);
     await tester.pumpAndSettle();
     expect(host.sets(), hasLength(1), reason: 'keeping it changes nothing');
     await tester.tap(find.byKey(const Key('advanced-host.web-table-remove')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('confirm-remove-yes')));
+    await agreeToRemove(tester);
     await tester.pumpAndSettle();
     expect(host.sets().last['value'], isNull);
     expect(host.own.containsKey('host.web'), isFalse);
@@ -161,7 +162,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('advanced-host.tools-pi-remove')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('confirm-remove-yes')));
+    await agreeToRemove(tester);
     await tester.pumpAndSettle();
     expect(host.sets().last, containsPair('value', isNull));
     expect(find.byKey(const Key('advanced-host.tools-pi')), findsNothing);

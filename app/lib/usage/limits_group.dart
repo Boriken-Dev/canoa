@@ -1,10 +1,10 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show confirmRemoval;
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_text.dart';
 import '../settings/settings_row.dart';
-import '../shell/confirm_remove.dart';
 import 'limit_rules.dart';
 
 /// The Usage section's Limits group: each limit of the host with how much of it is used, its state and when its window resets, and
@@ -46,8 +46,8 @@ class _LimitsGroupState extends State<LimitsGroup> {
       context,
       title: context.t('limits.remove_title', {'name': name}),
       body: context.t('limits.remove_body'),
-      confirmLabel: context.t('limits.remove'),
-      cancelLabel: context.t('limits.keep'),
+      action: context.t('limits.remove'),
+      keep: context.t('limits.keep'),
     )) {
       return;
     }

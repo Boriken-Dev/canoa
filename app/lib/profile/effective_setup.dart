@@ -5,6 +5,7 @@ library;
 
 import 'dart:async';
 
+import 'package:caney/text.dart' show showHidden;
 import 'package:material_ui/material_ui.dart';
 
 import '../config/canoa_config.dart';
@@ -12,7 +13,7 @@ import '../store/overlay_needs.dart';
 import 'profile.dart';
 import 'profile_home.dart';
 import 'profile_layers.dart';
-import 'profiles_panel.dart' show EffectiveTable, visible;
+import 'profiles_panel.dart' show EffectiveTable;
 
 /// What a new session starts with for [agent] working in [workingDirectory], with [session] as the session's own layer.
 class EffectiveSetup extends StatefulWidget {
@@ -149,7 +150,7 @@ class _EffectiveSetupState extends State<EffectiveSetup> {
         const SizedBox(height: 8),
         if (_problem case final problem?)
           Text(
-            visible(problem),
+            showHidden(problem),
             key: const Key('effective-problem'),
             style: TextStyle(color: theme.colorScheme.error),
           )
@@ -158,12 +159,12 @@ class _EffectiveSetupState extends State<EffectiveSetup> {
         else
           EffectiveTable(effective: found.effective),
         for (final note in found?.notes ?? const <LayerNote>[])
-          Text(visible('${note.layer}: ${note.text}'), style: theme.textTheme.bodySmall),
+          Text(showHidden('${note.layer}: ${note.text}'), style: theme.textTheme.bodySmall),
         for (final MapEntry(key: overlay, value: lines) in _needs.entries)
           for (final line in lines)
             if (!line.met)
               Text(
-                visible('overlay:$overlay: needs ${line.key.replaceFirst('runtime.', '')}: ${line.how}'),
+                showHidden('overlay:$overlay: needs ${line.key.replaceFirst('runtime.', '')}: ${line.how}'),
                 key: Key('effective-needs-$overlay-${line.key}'),
                 style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),
               ),
@@ -181,7 +182,7 @@ class _EffectiveSetupState extends State<EffectiveSetup> {
           Text('Not taken', style: theme.textTheme.titleSmall),
           for (final line in refused)
             Text(
-              visible(line),
+              showHidden(line),
               key: const Key('effective-refused'),
               style: TextStyle(color: theme.colorScheme.error),
             ),

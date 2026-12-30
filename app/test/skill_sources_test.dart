@@ -18,6 +18,7 @@ import 'fixtures/store_fixtures.dart';
 import 'loadout_test.dart' show withCatalog, world;
 import 'skills_from_source_test.dart' show pdfFiles;
 import 'fixtures/guatiao_fixture.dart';
+import 'fixtures/removal.dart';
 
 const commit = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
 const anthropics = 'https://github.com/anthropics/skills.git';
@@ -261,13 +262,15 @@ void main() {
       expect(find.byKey(const Key('store-source-skill-addyosmani-web-quality-skills-performance')), findsOneWidget);
 
       await tapKey(tester, 'skills-source-remove');
-      expect(find.byKey(const Key('confirm-remove')), findsOneWidget);
+      expect(removalDialog, findsOneWidget);
       final before = saved.length;
-      await tapKey(tester, 'confirm-remove-no');
+      await keepIt(tester);
+      await tester.pumpAndSettle();
       expect(saved.length, before, reason: 'Keep it writes nothing');
       expect(find.byKey(const Key('skills-source-addyosmani-web-quality-skills')), findsOneWidget);
       await tapKey(tester, 'skills-source-remove');
-      await tapKey(tester, 'confirm-remove-yes');
+      await agreeToRemove(tester);
+      await tester.pumpAndSettle();
       expect(saved.last.skillSources.keys, ['anthropics']);
       expect(find.byKey(const Key('skills-source-addyosmani-web-quality-skills')), findsNothing);
       expect(find.byKey(const Key('skills-choose-source')), findsOneWidget, reason: 'removing the source it was reading puts Discover back on the choice of one');
@@ -288,7 +291,8 @@ void main() {
       await tapKey(tester, 'skills-source-anthropics');
       expect(find.byKey(const Key('store-source-skill-anthropics-pdf')), findsOneWidget);
       await tapKey(tester, 'skills-source-remove');
-      await tapKey(tester, 'confirm-remove-yes');
+      await agreeToRemove(tester);
+      await tester.pumpAndSettle();
       expect(saved.last.encode(), contains('anthropics = false'));
       expect(saved.last.skillSources, isEmpty);
       expect(find.byKey(const Key('skills-source-anthropics')), findsNothing);

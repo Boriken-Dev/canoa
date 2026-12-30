@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show confirmRemoval;
 import 'package:material_ui/material_ui.dart';
 
 import '../listenable.dart';
@@ -11,7 +12,6 @@ import '../config/canoa_config.dart';
 import '../chat/modes.dart';
 import '../forms/shared_form.dart';
 import '../l10n/app_text.dart';
-import '../shell/confirm_remove.dart';
 import '../permissions/permission_rules.dart';
 import 'package:canoa_client/permissions/protected_paths.dart';
 import '../profile/profile.dart';
@@ -158,6 +158,7 @@ class _SourcesSectionState extends State<SourcesSection> {
           if (!await confirmRemoval(
             context,
             title: text('cfg.remove_title', {'name': agent.label}),
+            action: 'Remove',
             body: under == null ? text('cfg.remove_source') : text('cfg.remove_source_over', {'layer': under}),
           )) {
             return;

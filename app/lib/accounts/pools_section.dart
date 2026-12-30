@@ -1,13 +1,12 @@
 import 'dart:async';
 
-import 'package:caney/shell.dart' show NoticeKind, ShellDialog, ShellNotices;
+import 'package:caney/shell.dart' show NoticeKind, ShellDialog, ShellNotices, confirmRemoval;
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
 import '../desktop/control_client.dart' show hostWords;
 import '../forms/form_dialog.dart';
 import '../settings/settings_row.dart';
-import '../shell/confirm_remove.dart';
 import 'account_models.dart';
 import 'accounts_controller.dart';
 
@@ -34,10 +33,8 @@ class _PoolsGroupState extends State<PoolsGroup> {
     if (!await confirmRemoval(
       context,
       title: 'Remove ${pool.name}?',
+      action: 'Remove',
       body: 'The accounts in it stay as they are; only the set goes, and the sources that offered it stop offering it.',
-      dialogKey: const Key('remove-pool'),
-      cancelKey: null,
-      confirmKey: const Key('remove-pool-confirm'),
     )) {
       return;
     }

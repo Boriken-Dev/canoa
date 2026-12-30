@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices, confirmRemoval;
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
@@ -10,7 +10,6 @@ import '../forms/form_dialog.dart';
 import '../l10n/app_text.dart';
 import '../settings/network_routes.dart';
 import '../settings/settings_row.dart';
-import '../shell/confirm_remove.dart';
 import '../sources/source_icons.dart';
 import 'account_models.dart';
 import 'accounts_controller.dart';
@@ -135,13 +134,11 @@ class _AccountsSectionState extends State<AccountsSection> {
     if (!await confirmRemoval(
       context,
       title: 'Remove ${account.name}?',
+      action: 'Remove',
       body:
           '${Brand.name} forgets the login it stored for ${account.name} on this computer'
           '${offered.isEmpty ? '' : ' and stops offering it in ${offered.join(', ')}'}. '
           'It does not sign out at ${_accounts.providerNamed(account.provider)?.label ?? account.provider}: a login there stays until you end it.',
-      dialogKey: const Key('remove-account'),
-      cancelKey: null,
-      confirmKey: const Key('remove-account-confirm'),
     )) {
       return;
     }

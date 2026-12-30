@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices, confirmRemoval;
+import 'package:caney/text.dart' show showHidden;
 import 'package:coqui_aos/coqui_aos.dart' as aos;
 import 'package:material_ui/material_ui.dart';
 
@@ -12,7 +13,7 @@ import '../profile/overlays.dart' show OverlayException;
 import '../profile/profile.dart';
 import '../profile/profile_home.dart';
 import '../profile/skill_copies.dart';
-import '../profile/profiles_panel.dart' show EffectiveTable, OverlayReportView, visible;
+import '../profile/profiles_panel.dart' show EffectiveTable, OverlayReportView;
 import 'contents_store.dart';
 import 'entry_details.dart';
 import 'links.dart';
@@ -21,16 +22,15 @@ import 'skills.dart';
 import 'store.dart';
 import 'store_icon.dart';
 import '../selectable.dart';
-import '../shell/confirm_remove.dart';
 
 /// Saves a changed canoa.cfg and gives the configuration saved, or null when it was not.
 typedef SaveConfig = Future<CanoaConfig?> Function(CanoaConfig changed);
 
 typedef AllowOverlayExtension = Future<CanoaConfig?> Function(String overlay, String digest);
 
-/// [text] for a place that holds one line: as [visible] shows it, and a line break or tab named too, so text from a
+/// [text] for a place that holds one line: as [showHidden] shows it, and a line break or tab named too, so text from a
 /// catalog or a manifest cannot add a line that reads as Canoa's own.
-String oneLine(String text) => visible(text).replaceAll('\n', '<U+000A>').replaceAll('\t', '<U+0009>');
+String oneLine(String text) => showHidden(text).replaceAll('\r', '<U+000D>').replaceAll('\n', '<U+000A>').replaceAll('\t', '<U+0009>');
 
 /// How many tags the listing offers as filters: the most used.
 const shownTags = 40;
@@ -195,12 +195,9 @@ class OverlayPageState extends State<OverlayPage> {
     if (!await confirmRemoval(
       context,
       title: 'Remove ${namedAs(config, name) ?? name}?',
+      action: 'Remove',
       body: 'Its files, its fetched history and its entry in ${Brand.configFile} go; agents started after this start without it.',
-      cancelLabel: 'Cancel',
-      dialogKey: null,
-      cancelKey: null,
-      confirmKey: const Key('store-remove-confirm'),
-      selectable: true,
+      keep: 'Cancel',
     )) {
       return;
     }
@@ -223,12 +220,8 @@ class OverlayPageState extends State<OverlayPage> {
     body: '${orphans.map((copy) => oneLine(copy.name)).join(', ')} '
         '${orphans.length == 1 ? 'was' : 'were'} fetched for this overlay, and no other overlay names '
         '${orphans.length == 1 ? 'it' : 'them'}. Skills you chose yourself are never offered.',
-    cancelLabel: 'Keep them',
-    confirmLabel: 'Remove them',
-    dialogKey: null,
-    cancelKey: const Key('store-orphans-keep'),
-    confirmKey: const Key('store-orphans-remove'),
-    selectable: true,
+    keep: 'Keep them',
+    action: 'Remove them',
   );
 
   @override
@@ -276,7 +269,7 @@ class OverlayPageState extends State<OverlayPage> {
             ),
             const Divider(height: 32),
             if (_refusal case final why?)
-              Text(visible(why), key: const Key('store-refusal'), style: TextStyle(color: Theme.of(context).colorScheme.error))
+              Text(showHidden(why), key: const Key('store-refusal'), style: TextStyle(color: Theme.of(context).colorScheme.error))
             else if (state == EntryState.taken)
               Text('${Brand.configFile} names ${namedAs(config, target!.$1)} from another source. The store neither installs over '
                   'it nor removes it.', key: const Key('store-taken'))
@@ -316,7 +309,7 @@ class OverlayPageState extends State<OverlayPage> {
             ],
             if (busy != null) ...[const LinearProgressIndicator(), Text('$busy…')],
             if (problem != null)
-              Text(visible(problem!), key: const Key('store-problem'),
+              Text(showHidden(problem!), key: const Key('store-problem'),
                   style: TextStyle(color: Theme.of(context).colorScheme.error)),
           ],
         ),
@@ -365,7 +358,7 @@ class OverlayPageState extends State<OverlayPage> {
     decoration: BoxDecoration(border: Border(left: BorderSide(color: Theme.of(context).colorScheme.outline, width: 3))),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(label, style: Theme.of(context).textTheme.labelMedium),
-      SelectableText(visible(value), style: const TextStyle(fontStyle: FontStyle.italic)),
+      SelectableText(showHidden(value), style: const TextStyle(fontStyle: FontStyle.italic)),
     ]),
   );
 
@@ -467,7 +460,7 @@ class OverlayPageState extends State<OverlayPage> {
           for (final line in found.prepares) Text(oneLine(line), style: text.bodySmall),
         ],
         if (found.refusal case final why?)
-          Text(visible('${Brand.name} would leave it out: $why'), key: const Key('store-would-refuse'), style: error)
+          Text(showHidden('${Brand.name} would leave it out: $why'), key: const Key('store-would-refuse'), style: error)
         else if (layer != null) ...[
           EffectiveTable(key: const Key('store-behaviour'), effective: mergeProfiles([layer])),
           if (found.report case final report?)

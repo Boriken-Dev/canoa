@@ -25,6 +25,7 @@ import 'package:material_ui/material_ui.dart';
 import 'fixtures/sample_render.dart' show sampleBrightness;
 import 'fixtures/store_fixtures.dart' show PlatformTolerant;
 import 'fixtures/guatiao_fixture.dart';
+import 'fixtures/removal.dart';
 
 final _desk = Connection(name: 'Desk', kind: ConnectionKind.canoa, address: 'https://desk.example:7800/', peer: 'sha256:${'a' * 64}', method: 'noise');
 
@@ -237,7 +238,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('host-remove')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('remove-agents')), findsOneWidget, reason: 'the dialog names the agents that run in it');
-    await tester.tap(find.byKey(const ValueKey('remove-confirm')));
+    await agreeToRemove(tester);
     await tester.pumpAndSettle();
     expect(find.text('the agent worker runs in build-box'), findsOneWidget);
     expect(host.calls.where((call) => call.$1 == 'environments/remove').map((call) => call.$2), [

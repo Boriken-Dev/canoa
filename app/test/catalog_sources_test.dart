@@ -19,6 +19,7 @@ import 'fixtures/scripted_catalogs.dart';
 import 'fixtures/settings_fixture.dart';
 import 'fixtures/store_fixtures.dart';
 import 'fixtures/guatiao_fixture.dart';
+import 'fixtures/removal.dart';
 
 CatalogSources _sources(ScriptedCatalogs host) => CatalogSources(host.call);
 
@@ -239,7 +240,7 @@ void main() {
 
       await tester.tap(find.byKey(const Key('catalog-remove-whisper-acme')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('catalog-remove-confirm-acme')));
+      await agreeToRemove(tester);
       await tester.pumpAndSettle();
       expect(host.calls.where((call) => call.$1 == 'store/catalog_set').last.$2, {'type': 'whisper', 'label': 'acme', 'entry': null});
       expect(find.descendant(of: _tile('whisper', 'acme'), matching: find.text('default')), findsOneWidget);

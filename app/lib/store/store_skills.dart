@@ -1,9 +1,10 @@
 import 'dart:async';
 
+import 'package:caney/text.dart' show showHidden;
 import 'package:coqui_aos/coqui_aos.dart' as aos;
 import 'package:material_ui/material_ui.dart';
 
-import 'package:caney/shell.dart' show ShellNotices;
+import 'package:caney/shell.dart' show ShellNotices, confirmRemoval;
 
 import '../brand.dart';
 import '../l10n/app_text.dart';
@@ -11,7 +12,6 @@ import '../l10n/app_text.dart';
 import '../loadout/loadout_controller.dart';
 import '../profile/overlays.dart' show ScannedSkill, SkillHit, SkillScan;
 import '../profile/profile.dart';
-import '../profile/profiles_panel.dart' show visible;
 import '../profile/skill_copies.dart';
 import '../selectable.dart';
 import 'overlay_page.dart' show SkillRows, oneLine;
@@ -20,7 +20,6 @@ import 'skill_sources.dart';
 import 'skills.dart';
 import 'store_banner.dart';
 import 'store_cards.dart';
-import 'store_catalogs.dart' show confirmRemoval;
 import 'store_view.dart';
 
 /// The Skills type: the skills fetched on this computer, and the skills the catalogs offer.
@@ -66,7 +65,7 @@ class _SkillsBodyState extends State<SkillsBody> with AutomaticKeepAliveClientMi
         : [
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: Text(visible(c.problem!), key: const Key('skills-problem'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+              child: Text(showHidden(c.problem!), key: const Key('skills-problem'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
             ),
           ];
     if (c.home == null) return CardList(header: [...problem, const Text('The desktop app fetches skills.')]);
@@ -284,6 +283,7 @@ class _SkillsBodyState extends State<SkillsBody> with AutomaticKeepAliveClientMi
     if (!await confirmRemoval(
       context,
       title: 'Stop reading $label?',
+      action: 'Remove',
       body: 'It is taken out of ${Brand.configFile}. The skills installed from it stay installed, and adding it again reads it once more.',
     )) {
       return;
@@ -324,7 +324,7 @@ class _SkillsBodyState extends State<SkillsBody> with AutomaticKeepAliveClientMi
         const SizedBox(height: 8),
         if (c.scanningSource == label) const LinearProgressIndicator(),
         if (problem != null)
-          Text(visible(problem), key: const Key('skills-source-problem'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          Text(showHidden(problem), key: const Key('skills-source-problem'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
         if (scan != null) ...[
           Row(children: [
             Text(view.query.text.isEmpty ? 'Skills in this source' : 'Matching skills', style: text.titleMedium),
@@ -387,7 +387,7 @@ class _SkillsBodyState extends State<SkillsBody> with AutomaticKeepAliveClientMi
         const SizedBox(height: 8),
         if (c.scanningSource == label) const LinearProgressIndicator(),
         if (problem != null)
-          Text(visible(problem), key: const Key('skills-source-problem'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          Text(showHidden(problem), key: const Key('skills-source-problem'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
         if (scan != null) ...[
           Row(children: [
             Text(view.query.text.isEmpty ? 'Skills in this list' : 'Matching skills', style: text.titleMedium),
@@ -517,7 +517,7 @@ class _SkillsBodyState extends State<SkillsBody> with AutomaticKeepAliveClientMi
         const SizedBox(height: 8),
         if (c.searchingSkills || c.resolvingHit != null) const LinearProgressIndicator(),
         if (problem != null)
-          Text(visible(problem), key: const Key('skills-search-problem'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          Text(showHidden(problem), key: const Key('skills-search-problem'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
         if (searched != null) ...[
           Row(children: [
             Text('Skills for "${oneLine(searched)}"', style: text.titleMedium),
@@ -586,7 +586,7 @@ class _SkillsBodyState extends State<SkillsBody> with AutomaticKeepAliveClientMi
         if (offeredProblem != null)
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: Text(visible(offeredProblem), key: const Key('skills-offered-problem'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            child: Text(showHidden(offeredProblem), key: const Key('skills-offered-problem'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
           ),
         if (offeredScan != null)
           Padding(

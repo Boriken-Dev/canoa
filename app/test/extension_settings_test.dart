@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/app_fixture.dart';
 import 'fixtures/store_link.dart';
+import 'fixtures/removal.dart';
 
 HostFiles _files(FakeStoreHost host) => HostFiles(HostControl.dialing(() async => host.open()));
 
@@ -223,13 +224,13 @@ void main() {
 
       await tester.tap(find.byKey(const Key('extension-remove-sample')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('extension-remove-dialog')), findsOneWidget);
+      expect(removalDialog, findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(host.hostTable!['extensions'], isNotNull, reason: 'declined: nothing removed');
       await tester.tap(find.byKey(const Key('extension-remove-sample')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('extension-remove-confirm')));
+      await agreeToRemove(tester);
       await tester.pumpAndSettle();
       expect(host.hostTable, isNull);
       expect(find.byKey(const Key('extension-row-sample')), findsNothing);
@@ -268,7 +269,7 @@ void appTests() {
     expect(find.textContaining('Adds Echoes'), findsOneWidget, reason: 'what the host listed for it');
     await tester.tap(find.byKey(const Key('extension-remove-sample')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('extension-remove-confirm')));
+    await agreeToRemove(tester);
     await tester.pumpAndSettle();
     expect(host.hostTable, isNull);
     expect(find.byKey(const Key('extensions-restart-note')), findsOneWidget);

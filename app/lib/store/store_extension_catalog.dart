@@ -6,8 +6,7 @@ import '../brand.dart';
 import '../desktop/control_client.dart';
 import '../l10n/app_text.dart';
 import '../selectable.dart';
-import 'package:caney/shell.dart' show ShellNotices;
-import '../shell/confirm_remove.dart';
+import 'package:caney/shell.dart' show ShellNotices, confirmRemoval;
 import 'programs.dart';
 import 'programs_view.dart' show PlanDialog, planNotes;
 import 'store_extension.dart';
@@ -368,13 +367,10 @@ class ExtensionCatalogs extends ChangeNotifier {
     if (!await confirmRemoval(
       context,
       title: 'Remove $name',
+      action: 'Remove',
       body: 'The extension goes out of the host\'s ${Brand.configFile}, and its files out of the folder the host kept them in. Its types leave the Store at once, or '
           'when the host restarts, for a native library.',
-      cancelLabel: 'Cancel',
-      dialogKey: const Key('extension-store-remove-dialog'),
-      cancelKey: null,
-      confirmKey: const Key('extension-store-remove-confirm'),
-      selectable: true,
+      keep: 'Cancel',
     ) || !context.mounted) {
       return;
     }

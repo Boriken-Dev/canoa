@@ -1,10 +1,10 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show DeferredPart, DeferredView;
 import 'package:material_ui/material_ui.dart';
 
 import '../session_store.dart';
 import '../shell/panel_tabs.dart' show PanelShows, PanelTabKind;
-import '../shell/deferred_page.dart';
 import '../shell/surface.dart';
 import 'files_surface.dart' show FilesSurface;
 import 'terminal_clipboard.dart';
@@ -84,6 +84,7 @@ class TerminalSurface extends WorkSurface {
   final TerminalAccess? Function(ChatSession session) accessFor;
 
   static TerminalImpl? _loaded;
+  static DeferredPart? _part;
   static Future<TerminalImpl>? _loading;
 
   /// Whether the terminal's library is in.
@@ -100,6 +101,7 @@ class TerminalSurface extends WorkSurface {
   @visibleForTesting
   static void forget() {
     _loaded = null;
+    _part = null;
     _loading = null;
   }
 
@@ -228,6 +230,6 @@ class TerminalSurface extends WorkSurface {
     }
     final impl = _loaded;
     if (impl != null) return impl.build(this, context, session, controller);
-    return DeferredPage(load: load, build: () => _loaded!.build(this, context, session, controller));
+    return DeferredView(part: _part ??= DeferredPart(load), builder: (context) => _loaded!.build(this, context, session, controller));
   }
 }

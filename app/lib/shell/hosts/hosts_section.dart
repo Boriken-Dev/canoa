@@ -1,18 +1,16 @@
 import 'dart:async';
 
-import 'package:caney/shell.dart' show NoticeKind, ShellNotices, SidePane, SideRow;
+import 'package:caney/shell.dart' show NoticeKind, ShellNotices, SidePane, SideRow, confirmRemoval, copyAndSay;
 import 'package:coqui_acp/page.dart' show AcpPage;
 import 'package:material_ui/material_ui.dart';
 
 import '../../brand.dart';
-import '../../copy_notice.dart';
 import '../../config/connection.dart';
 import '../../connect_dialog.dart' show showAddConnectionDialog;
 import '../../desktop/control_client.dart' show hostWords;
 import '../../l10n/app_text.dart';
 import '../../selectable.dart';
 import '../../theme/look.dart';
-import '../confirm_remove.dart';
 import 'environment_dialog.dart';
 import 'environments.dart';
 import 'host_status.dart';
@@ -423,7 +421,7 @@ class HostsOverview extends StatelessWidget {
             key: const ValueKey('host-approve-copy'),
             tooltip: text('hosts.env.approve.copy'),
             icon: const Icon(Icons.copy),
-            onPressed: () => unawaited(copyWithNotice(context, approval.command)),
+            onPressed: () => unawaited(copyAndSay(context, approval.command)),
           ),
         ]),
       ]),
@@ -442,12 +440,8 @@ class HostsOverview extends StatelessWidget {
           Text(text('hosts.env.remove_agents', {'agents': row.agents.join(', ')}), key: const ValueKey('remove-agents')),
         ],
       ]),
-      confirmLabel: text('common.remove'),
-      cancelLabel: text('common.cancel'),
-      dialogKey: null,
-      cancelKey: null,
-      confirmKey: const ValueKey('remove-confirm'),
-      selectable: true,
+      action: text('common.remove'),
+      keep: text('common.cancel'),
     )) {
       try {
         await controller.environments!.remove(row.name);
@@ -549,6 +543,7 @@ class HostsOverview extends StatelessWidget {
     if (await confirmRemoval(
       context,
       title: 'Remove ${connection.name}?',
+      action: 'Remove',
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Text('Only this app\'s record of it goes. Nothing is stopped on the other end, and its key stays paired there.'),
         const SizedBox(height: 12),
@@ -560,11 +555,7 @@ class HostsOverview extends StatelessWidget {
             for (final session in affected) Padding(padding: const EdgeInsets.only(top: 4), child: Text(session.title)),
           ]),
       ]),
-      cancelLabel: 'Cancel',
-      dialogKey: null,
-      cancelKey: null,
-      confirmKey: const ValueKey('remove-confirm'),
-      selectable: true,
+      keep: 'Cancel',
     )) {
       await controller.remove(connection);
     }

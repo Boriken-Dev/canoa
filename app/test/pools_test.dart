@@ -20,6 +20,7 @@ import 'fixtures/app_fixture.dart';
 import 'fixtures/dialog_checks.dart';
 import 'fixtures/fake_accounts.dart';
 import 'fixtures/options_agent.dart';
+import 'fixtures/removal.dart';
 
 AccountsController _controller(FakeAccountsHost host, {CanoaConfig config = const CanoaConfig(), Future<void> Function()? restart}) =>
     AccountsController(host: host, config: () => config, change: (edit) async {}, restart: restart);
@@ -244,8 +245,8 @@ void main() {
     host.poolRefusal = 'entry Claude offers keys: take it out of that entry\'s accounts first';
     await tester.tap(find.byKey(const Key('pool-remove keys')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('remove-pool')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('remove-pool-confirm')));
+    expect(removalDialog, findsOneWidget);
+    await agreeToRemove(tester);
     await tester.pumpAndSettle();
     expect(find.text(host.poolRefusal!), findsOneWidget);
     expect(find.byKey(const Key('pool keys')), findsOneWidget);
@@ -253,7 +254,7 @@ void main() {
     await tester.pumpAndSettle(const Duration(seconds: 5));
     await tester.tap(find.byKey(const Key('pool-remove keys')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('remove-pool-confirm')));
+    await agreeToRemove(tester);
     await tester.pumpAndSettle();
     expect(host.poolsRemoved, ['keys']);
     expect(find.byKey(const Key('pool keys')), findsNothing);

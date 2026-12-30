@@ -21,6 +21,7 @@ import 'fixtures/fake_accounts.dart';
 import 'fixtures/providers_fixture.dart' show providersOf;
 import 'fixtures/secret_host.dart' show until;
 import 'fixtures/guatiao_fixture.dart';
+import 'fixtures/removal.dart';
 
 const _canary = 'sk-ant-CANARY-4f9a2c71e8d0';
 
@@ -746,7 +747,7 @@ void main() {
         find.textContaining('It does not sign out at Claude'),
         findsOneWidget,
       );
-      await tester.tap(find.byKey(const Key('remove-account-confirm')));
+      await agreeToRemove(tester);
       await tester.pumpAndSettle();
       expect(host.removed, ['metered']);
     },

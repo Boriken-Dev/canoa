@@ -2,7 +2,7 @@
 /// many. Choosing one shows it in the main view; the choice is kept with the shell's layout.
 library;
 
-import 'package:caney/shell.dart' show SidePane, SideRow;
+import 'package:caney/shell.dart' show SearchField, SidePane, SideRow;
 import 'package:material_ui/material_ui.dart';
 
 import '../config/canoa_config.dart';
@@ -115,9 +115,9 @@ class _LoadoutsIndexState extends State<LoadoutsIndex> {
           if (config.loadouts.length > loadoutSearchFrom)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-              child: TextField(
+              child: SearchField(
                 key: const Key('loadouts-search'),
-                decoration: const InputDecoration(isDense: true, prefixIcon: Icon(Icons.search, size: 18), hintText: 'Search loadouts'),
+                hint: 'Search loadouts',
                 onChanged: (value) => setState(() => _query = value.trim()),
               ),
             ),

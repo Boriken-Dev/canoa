@@ -1,11 +1,11 @@
 import 'dart:async';
 
+import 'package:caney/text.dart' show showHidden;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:canoa_client/acp/usage_wire.dart';
 import '../brand.dart';
 import '../l10n/app_text.dart';
-import 'profiles_panel.dart' show visible;
 
 /// The host's two minutes to answer, less a margin for the answer to arrive.
 const approvalWait = Duration(seconds: 110);
@@ -71,15 +71,15 @@ class _ProfileApprovalDialogState extends State<ProfileApprovalDialog> {
           for (final server in widget.ask.servers)
             SwitchListTile(
               key: Key('approve-${server.name}'),
-              title: Text(visible(server.name)),
-              subtitle: Text(visible([server.layer, ?_required(server.layer), server.digest].join('\n'))),
+              title: Text(showHidden(server.name)),
+              subtitle: Text(showHidden([server.layer, ?_required(server.layer), server.digest].join('\n'))),
               value: _on.contains(server.name),
               onChanged: (value) => setState(() => value ? _on.add(server.name) : _on.remove(server.name)),
             ),
           if (widget.anyHooks.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 12),
-              child: Text(visible(context.t('hooks.any_already', {'names': widget.anyHooks.join(', '), 'file': Brand.configFile})),
+              child: Text(showHidden(context.t('hooks.any_already', {'names': widget.anyHooks.join(', '), 'file': Brand.configFile})),
                   key: const Key('approve-hooks-any')),
             ),
           if (widget.ask.hooks.isNotEmpty) ...[
@@ -93,8 +93,8 @@ class _ProfileApprovalDialogState extends State<ProfileApprovalDialog> {
             for (final hook in widget.ask.hooks)
               SwitchListTile(
                 key: Key('approve-hooks-${hook.overlay}'),
-                title: Text(visible('Hooks of ${hook.overlay}')),
-                subtitle: Text(visible([?_required('overlay:${hook.overlay}'), _describe(hook)].join('\n'))),
+                title: Text(showHidden('Hooks of ${hook.overlay}')),
+                subtitle: Text(showHidden([?_required('overlay:${hook.overlay}'), _describe(hook)].join('\n'))),
                 value: _hooksOn.contains(hook.overlay),
                 onChanged: (value) => setState(() => value ? _hooksOn.add(hook.overlay) : _hooksOn.remove(hook.overlay)),
               ),

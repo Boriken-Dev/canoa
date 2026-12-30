@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/shell.dart' show confirmRemoval;
 import 'package:coqui_aos/coqui_aos.dart' as aos;
 import 'package:material_ui/material_ui.dart';
 
@@ -11,7 +12,6 @@ import '../forms/shared_form.dart';
 import '../loadout/loadout_controller.dart';
 import '../settings/setting_layers.dart' show SettingNote;
 import '../settings/settings_row.dart';
-import '../shell/confirm_remove.dart';
 import '../theme/look.dart';
 import 'catalog_types.dart';
 import 'overlay_page.dart' show oneLine;
@@ -19,12 +19,11 @@ import 'source_uri.dart';
 import 'store.dart';
 import 'store_settings.dart';
 
-export '../shell/confirm_remove.dart' show confirmRemoval;
-
 /// Asks before a catalog is taken out of canoa.cfg.
 Future<bool> confirmCatalogRemoval(BuildContext context, String label) => confirmRemoval(
   context,
   title: 'Stop reading $label?',
+  action: 'Remove',
   body: 'It is taken out of ${Brand.configFile}. What was installed from it stays installed, and adding it again reads it once more.',
 );
 

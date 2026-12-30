@@ -20,6 +20,8 @@ import 'loadout_test.dart' show withCatalog, world;
 import 'mcp_registry_test.dart' show npmServer, page;
 import 'skills_from_source_test.dart' show pdfFiles;
 
+import 'fixtures/removal.dart';
+
 const commit = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
 const tools = 'https://example.test/team/tools.git';
 const anthropics = 'https://github.com/anthropics/skills.git';
@@ -161,10 +163,12 @@ void main() {
     expect(find.byKey(const Key('mcps-registry-remove')), findsOneWidget);
 
     await tapKey(tester, 'mcps-registry-remove');
-    await tapKey(tester, 'confirm-remove-no');
+    await keepIt(tester);
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('mcps-registry-store:made')), findsOneWidget, reason: 'Keep it removes nothing');
     await tapKey(tester, 'mcps-registry-remove');
-    await tapKey(tester, 'confirm-remove-yes');
+    await agreeToRemove(tester);
+    await tester.pumpAndSettle();
     expect(saved.last.catalogSpecs('mcps').keys, ['team'], reason: 'its entry is gone from canoa.cfg, and the registry added by address stays');
     expect(find.byKey(const Key('mcps-registry-store:made')), findsNothing);
   });

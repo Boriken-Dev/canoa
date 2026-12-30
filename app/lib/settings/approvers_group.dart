@@ -1,10 +1,10 @@
 import 'dart:convert';
 
+import 'package:caney/shell.dart' show confirmRemoval;
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_text.dart';
 import '../permissions/approvers.dart';
-import '../shell/confirm_remove.dart';
 import 'settings_controller.dart';
 import 'settings_row.dart';
 
@@ -37,8 +37,8 @@ class ApproversGroup extends StatelessWidget {
       context,
       title: context.t('approvers.removing', {'name': entry.name}),
       body: context.t('approvers.removing_body'),
-      confirmLabel: context.t('approvers.remove'),
-      cancelLabel: context.t('approvers.keep'),
+      action: context.t('approvers.remove'),
+      keep: context.t('approvers.keep'),
     );
     if (!removing) return;
     _set((held) => Approvers(entries: [for (final each in held.entries) if (each.name != entry.name) each], windowTimeoutSeconds: held.windowTimeoutSeconds));

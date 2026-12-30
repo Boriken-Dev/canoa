@@ -1,3 +1,4 @@
+import 'package:caney/shell.dart' show SearchField;
 import 'package:material_ui/material_ui.dart';
 
 import '../config/connection.dart';
@@ -65,11 +66,10 @@ class _HostPickerState extends State<HostPicker> {
         width: 380,
         height: 360,
         child: Column(children: [
-          TextField(
+          SearchField(
             key: const Key('host-search'),
             controller: _search,
             autofocus: true,
-            decoration: const InputDecoration(isDense: true, prefixIcon: Icon(Icons.search, size: 18), hintText: 'Search'),
             onChanged: (_) => setState(() {}),
           ),
           const SizedBox(height: 8),
