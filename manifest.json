@@ -4644,7 +4644,7 @@
     "require": [],
     "systemPackages": []
   },
-  "sourceCommit": "e526b1331c0a189fe7ce85266bda77266ebbc3e0",
+  "sourceCommit": "993833243cc165b241c40db32ff7bfd42c1f1703",
   "trees": {
     "office-js": {
       "commit": "498e88261bc578243d40dd79083953d86f84e7f6",
@@ -8516,10 +8516,10 @@
   },
   "vendors": {
     "crates": {
-      "crates": 837,
-      "gitSources": 28,
+      "crates": 836,
+      "gitSources": 31,
       "lock": "Cargo.lock",
-      "lockSha256": "d29472d9ba7ff7270f696976ab7aae6a6951501740fa9473fc795ff552e1dad8"
+      "lockSha256": "d7a54b2ff8e7ba262bbde622b9040ace3c00da09774b744620f1174107733e1c"
     },
     "crates-wasm-bindgen-cli": {
       "crates": 254,
