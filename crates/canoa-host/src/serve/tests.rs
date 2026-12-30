@@ -592,12 +592,14 @@ fn stop_time(serving: crate::Serving, before: impl FnOnce()) -> core::time::Dura
     });
     before();
     let asked = std::time::Instant::now();
-    stopper.stop();
+    // On its own thread, as this one is timing `run`: the call itself also waits for what other tests of this process keep ready.
+    let stopping = std::thread::spawn(move || stopper.stop());
     returned
         .recv_timeout(core::time::Duration::from_secs(60))
         .expect("`run` returns");
     let took = asked.elapsed();
     running.join().expect("the serving thread");
+    stopping.join().expect("the stopping thread");
     took
 }
 
@@ -676,6 +678,48 @@ fn a_stop_waits_no_longer_than_its_limit_for_an_agent_that_never_ends() {
     let took = stop_time(serving, || {});
     assert!(took < HOST_LEAVING, "the stop took {took:?}");
     std::fs::remove_dir_all(&dir).expect("nothing of the folder is held");
+}
+
+/// A program kept ready for a new chat that is slow to end holds up no stop: the rest of its end goes on by itself.
+#[test]
+fn a_stop_does_not_wait_out_a_slow_program_that_is_kept_ready() {
+    use core::time::Duration;
+    use std::time::Instant;
+
+    use coqui_acp_harness::{Launch, Maker, WarmKey, WarmPolicy, WarmPool, Warmed};
+
+    struct Slow(std::sync::mpsc::Sender<()>);
+
+    impl Warmed for Slow {
+        fn ready(&self) -> bool {
+            true
+        }
+
+        fn stop(&self) {
+            std::thread::sleep(Duration::from_secs(2));
+            let _ = self.0.send(());
+        }
+    }
+
+    let (ended, end) = std::sync::mpsc::channel();
+    let ended = std::sync::Mutex::new(ended);
+    let policy = WarmPolicy::new(1, Duration::from_secs(300));
+    let key = WarmKey::new(&policy, &Launch::new("kept-ready"));
+    let make: Maker<Slow> = Arc::new(move || Ok(Slow(ended.lock().expect("no panic").clone())));
+    let pool = WarmPool::new();
+    pool.fill(&key, &policy, &make);
+    let until = Instant::now() + Duration::from_secs(10);
+    while pool.ready(&key) == 0 {
+        assert!(Instant::now() < until, "nothing was kept ready");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+
+    let asked = Instant::now();
+    super::end_kept(Some(asked + Duration::from_millis(100)));
+    let took = asked.elapsed();
+    assert!(took < Duration::from_millis(1500), "it waited {took:?}");
+    end.recv_timeout(Duration::from_secs(30))
+        .expect("it was ended all the same");
 }
 
 /// A part of the end with no limit of its own still has the stop answered in time.

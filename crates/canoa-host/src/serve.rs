@@ -802,12 +802,35 @@ impl Shared {
         self.daemons.stop_by(parts);
     }
 
-    /// [`Stopper::stop_agents`]; `by` bounds the wait for agents that run in this process.
+    /// [`Stopper::stop_agents`]; `by` bounds the wait for agents that run in this process and for the processes kept ready.
     fn stop_agents(&self, by: Option<Instant>) {
         let _ending = self.ending.lock().unwrap_or_else(PoisonError::into_inner);
         end_all(&self.agents, by);
         // The processes kept ahead of a session belong to no connection, so ending the connections leaves them.
-        coqui_acp_harness::drop_all();
+        end_kept(by);
+    }
+}
+
+/// Ends the processes kept ready ahead of a session. They are ended one after another with no limit of their own, so with `by`
+/// this waits no longer than that, or [`RELEASE_LEAST`] when it has passed, and a thread goes on with the rest.
+fn end_kept(by: Option<Instant>) {
+    let Some(by) = by else {
+        return coqui_acp_harness::drop_all();
+    };
+    let (done, ended) = mpsc::channel::<()>();
+    let ending = thread::Builder::new()
+        .name("canoa-end-kept".to_owned())
+        .spawn(move || {
+            // Dropped when this thread ends, which is what is waited for.
+            let _done = done;
+            coqui_acp_harness::drop_all();
+        });
+    if ending.is_err() {
+        return coqui_acp_harness::drop_all();
+    }
+    let left = by.saturating_duration_since(Instant::now());
+    if ended.recv_timeout(left.max(RELEASE_LEAST)) == Err(mpsc::RecvTimeoutError::Timeout) {
+        tracing::warn!("programs kept ready for a new chat are still ending");
     }
 }
 
