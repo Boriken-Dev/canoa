@@ -576,7 +576,7 @@ fn echo_host(name: &str) -> (std::path::PathBuf, crate::Serving) {
     )
     .expect("a configuration");
     let identity = Identity::generate(Method::Noise).expect("a key");
-    let store = TrustStore::open(&dir.join("peers")).expect("a trust store");
+    let store = TrustStore::open(Folder::at(dir.join("peers").join("peers")));
     let options = crate::ServeOptions::new(&agent).with_state_dir(&dir);
     let serving = crate::Serving::bind(&config, identity, store, &options).expect("bound");
     (dir, serving)
