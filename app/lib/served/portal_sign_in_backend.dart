@@ -35,7 +35,6 @@ final class PortalSignInBackend extends SignInBackend {
   /// The account the password step named: a later password or certificate step is checked for it.
   String? _account;
 
-
   /// The reason the app words for the portal's [refusal]: caney's shared words where they say it, Canoa's own where the portal
   /// has more to say (`certificate_absent`, `certificate_unreadable`, `busy`, `origin`), and `unknown` for a word the app lacks.
   static String reasonOf(String refusal) => switch (refusal) {
