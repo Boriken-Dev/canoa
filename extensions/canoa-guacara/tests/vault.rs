@@ -544,7 +544,7 @@ fn what_does_not_finish_the_sign_in_is_sent_once_however_often_the_page_asks() {
                 .expect("opens")
                 .unlock(Unlocking::with(MARKER), spawner(), &NoReach);
             assert_eq!(
-                status(typed.map(|()| ())) == Status::GUATIAO_ERR_BAD_VALUE,
+                status(typed) == Status::GUATIAO_ERR_BAD_VALUE,
                 place == "wrong"
             );
             assert_eq!(sign_ins(), 2, "the person asked for it");
