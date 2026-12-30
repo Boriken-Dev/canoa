@@ -354,23 +354,15 @@ pub fn guard_try(cx: &Cx<'_>, key: Option<&str>, counted: Counted) -> Result<Gua
 }
 
 /// The seconds a refused try is told to wait (`Retry-After`): until the limit that refused it lets a try through again, in
-/// whole seconds and at least one. A limit that counts other people's tries (a network's, the visitors' of unknown address)
-/// says the whole window, so that the answer tells nobody when others tried.
+/// whole seconds and at least one, or the whole window where that would tell of other people's tries.
 fn retry_after(inner: &Inner, refused: Option<throttle::Refused>) -> u64 {
     let window = inner.settings.failure_window.as_secs().max(1);
-    match refused {
-        Some(refused)
-            if !matches!(
-                refused.limit,
-                Limit::Network | Limit::Unknown | Limit::AccountAll
-            ) =>
-        {
-            let whole =
-                refused.clears_in.as_secs() + u64::from(refused.clears_in.subsec_nanos() > 0);
+    refused
+        .and_then(|refused| refused.tell_in)
+        .map_or(window, |wait| {
+            let whole = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
             whole.clamp(1, window)
-        }
-        _ => window,
-    }
+        })
 }
 
 /// The method a form word names.

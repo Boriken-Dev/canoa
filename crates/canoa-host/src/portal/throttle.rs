@@ -61,8 +61,9 @@ pub struct PersonTry(throttle::Attempt);
 pub struct Refused {
     /// Which limit refused it.
     pub limit: Limit,
-    /// How long until that limit lets a try through again, if nobody makes one before; another may still refuse then.
-    pub clears_in: Duration,
+    /// How long until that limit lets a try through again, if nobody makes one before; another may still refuse then. `None` where
+    /// the limit counts tries that may be other people's, which the wait would tell of.
+    pub tell_in: Option<Duration>,
 }
 
 impl Refused {
@@ -144,7 +145,7 @@ impl Throttle {
             .begin(Origin::new(address), subject)
             .map_err(|refused| Refused {
                 limit: refused.limit,
-                clears_in: refused.clears_in,
+                tell_in: refused.tell_in(),
             })?;
         Ok(Attempt {
             wait: attempt.wait,
@@ -189,7 +190,7 @@ impl Throttle {
             .map(PersonTry)
             .map_err(|refused| Refused {
                 limit: refused.limit,
-                clears_in: refused.clears_in,
+                tell_in: refused.tell_in(),
             })
     }
 
