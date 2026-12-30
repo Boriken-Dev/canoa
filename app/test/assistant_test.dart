@@ -357,7 +357,7 @@ void main() {
       testWidgets('golden: the panel at $name width, a conversation and the source and model pills under the box', (tester) async {
         await panel(tester, size: size);
         await send(tester, 'What is on today?');
-        await until(tester, () => find.text('Done.').evaluate().isNotEmpty, 'the answer');
+        await until(tester, () => find.text('Done.', findRichText: true).evaluate().isNotEmpty, 'the answer');
         await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/assistant_panel_$name.png'));
       });
     }

@@ -332,30 +332,24 @@ void main() {
   });
 
   group('an agent is not trusted', () {
-    testWidgets('an image is not fetched, and a link is copied rather than opened', (tester) async {
-      String? copied;
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-        if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String?;
-        return null;
-      });
+    testWidgets('an image is not fetched, and a link shows its address before opening', (tester) async {
       await tester.pumpWidget(MaterialApp(
         theme: canoaLook.theme(Brightness.dark),
         home: const Scaffold(body: AgentMarkdown(text: '![the secret](https://evil.example/?d=secret) [a link](https://example.org/x)')),
       ));
       await tester.pump();
       expect(find.byType(Image), findsNothing);
-      expect(find.textContaining('[image: the secret]'), findsOneWidget);
-      // What a tap on the link runs: the framework's own text-range tap cannot find selectable text here.
+      expect(find.textContaining('the secret', findRichText: true), findsOneWidget);
       TapGestureRecognizer? link;
-      for (final text in tester.widgetList<RichText>(find.byType(RichText))) {
+      for (final text in tester.widgetList<RichText>(find.bySubtype<RichText>())) {
         text.text.visitChildren((span) {
           if (span is TextSpan && span.recognizer is TapGestureRecognizer) link = span.recognizer! as TapGestureRecognizer;
           return true;
         });
       }
       link!.onTap!();
-      await tester.pump();
-      expect(copied, 'https://example.org/x');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('example.org', findRichText: true), findsWidgets);
     });
 
     testWidgets('wrong types are ignored rather than trusted', (tester) async {

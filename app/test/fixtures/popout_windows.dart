@@ -24,6 +24,7 @@ final class FakeWindow implements AppWindowHandle {
 
   @override
   Size size;
+  WindowPlace? place;
   final _closed = Completer<void>();
   int focused = 0;
 
@@ -41,6 +42,13 @@ final class FakeWindow implements AppWindowHandle {
 
   @override
   void setSize(Size size) => this.size = size;
+
+  @override
+  bool setPlace(WindowPlace place) {
+    if (isClosed) return false;
+    this.place = place;
+    return true;
+  }
 
   @override
   void activate() => focused++;

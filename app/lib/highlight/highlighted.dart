@@ -1,9 +1,8 @@
+import 'package:caney/code.dart' show MarkdownCode, codeColours;
 import 'package:coqui_acp_chat/coqui_acp_chat.dart' show ToolCall, ToolDiff, ToolPatch, ToolText;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart' show SelectedContent;
-import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
-import 'package:markdown/markdown.dart' as md;
 
 import '../l10n/app_text.dart';
 import 'syntax.dart';
@@ -261,24 +260,9 @@ class HighlightedDiffView extends StatelessWidget {
   }
 }
 
-/// Draws a fenced code block of a message with [CodeBlock]; the package's own is replaced for the tag `pre`.
-/// `isBlockElement` stays false: the package counts `pre` as a block already, and adds a builder's tag to a list of its own at
-/// every build when it answers true.
-final class HighlightedCodeBuilder extends MarkdownElementBuilder {
-  HighlightedCodeBuilder();
-
-  @override
-  Widget? visitElementAfterWithContext(BuildContext context, md.Element element, TextStyle? preferredStyle, TextStyle? parentStyle) {
-    var code = element.textContent;
-    if (code.endsWith('\n')) code = code.substring(0, code.length - 1);
-    final first = element.children?.firstOrNull;
-    final info = first is md.Element ? first.attributes['class'] : null;
-    return CodeBlock(code: code, info: info);
-  }
-}
-
-/// The element builders every [AgentMarkdown] of the app is given.
-final Map<String, MarkdownElementBuilder> highlightedMarkdown = {'pre': HighlightedCodeBuilder()};
+/// The code-block colouring every [AgentMarkdown] of the app is given; one function for every build so a growing reply keeps its
+/// earlier blocks.
+final MarkdownCode markdownCode = codeColours();
 
 /// The path of a tool call's location, without a line number.
 String? _locationPath(String place) {

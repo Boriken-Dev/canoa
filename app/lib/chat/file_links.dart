@@ -1,11 +1,11 @@
 import 'dart:async';
 
+import 'package:caney/markdown.dart' show MarkdownFilePress, MarkdownLinkPress, MarkdownWords;
+import 'package:caney/shell.dart' show openAddressText;
 import 'package:coqui_acp_chat/coqui_acp_chat.dart';
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:markdown/markdown.dart' as md;
 
-import '../copy_notice.dart';
 import '../highlight/highlighted.dart';
 import '../highlight/syntax.dart' show languageForPath;
 import '../voice/reply_speaker.dart';
@@ -76,32 +76,48 @@ List<String> toolFilePaths(ToolCall tool, {String? root}) {
   return paths;
 }
 
+/// Resolves a local file [path] that caney's reader already validated and percent-decoded once: strips a trailing line range or
+/// `:line(:col)` and joins relative paths to [root] without decoding or trimming from the front again.
+String? _resolveLocalFile(String path, {String? root}) {
+  final stripped = _stripPosition(path);
+  if (stripped.isEmpty || stripped.contains('\n') || stripped.contains('\r')) return null;
+  return resolvedIn(root, stripped);
+}
+
 /// Renderers that turn file links and file-path code spans in agent replies, tool locations, and diff blocks into clicks that open the
-/// file in Files (while preserving clipboard fallback for external links and Play/Copy buttons).
+/// file in Files (while showing external addresses before opening them and preserving Play/Copy buttons).
 ChatRenderers filePathRenderers({
   required ValueChanged<String>? onOpenFile,
   String? root,
   ReplySpeaker? reader,
 }) {
-  final inlineSyntaxes = onOpenFile == null ? const <md.InlineSyntax>[] : <md.InlineSyntax>[_pathSyntax];
-
-  void handleLink(BuildContext context, String href) {
-    final open = onOpenFile;
-    final resolved = open == null ? null : resolveFileLink(href, root: root);
-    if (resolved != null && open != null) {
-      open(resolved);
-      return;
-    }
-    unawaited(copyWithNotice(context, href, done: 'Address copied: $href'));
-  }
+  final words = onOpenFile == null ? const <MarkdownWords>[] : _filePathWords;
+  final MarkdownFilePress? handleFile = onOpenFile == null
+      ? null
+      : (context, path, _) {
+          final resolved = _resolveLocalFile(path, root: root);
+          if (resolved != null) onOpenFile(resolved);
+        };
+  final MarkdownLinkPress? handleLink = onOpenFile == null
+      ? null
+      : (context, address, _) {
+          final resolved = resolveFileLink(address, root: root);
+          if (resolved != null) {
+            onOpenFile(resolved);
+            return;
+          }
+          unawaited(openAddressText(context, address, mail: true));
+        };
 
   Widget drawAgent(BuildContext context, ChatEntryData entry) {
     final look = context.chatLook;
     final markdown = AgentMarkdown(
       text: entry.text,
-      inlineSyntaxes: inlineSyntaxes,
-      builders: highlightedMarkdown,
-      onTapLink: (href, _) => handleLink(context, href),
+      words: words,
+      code: markdownCode,
+      followsAlso: onOpenFile == null ? null : _isRelativeFileLink,
+      onFile: handleFile,
+      onTapLink: handleLink,
     );
     if (reader != null && reader.available) {
       return Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
@@ -150,29 +166,20 @@ ChatRenderers filePathRenderers({
   );
 }
 
-/// One object for every build: a growing answer is read from its last block on only while its syntaxes stay the same ones.
-final md.InlineSyntax _pathSyntax = _InlineCodePathSyntax();
+/// One list and top-level functions for every build: a growing answer is read from its last block on only while its [words] and
+/// [followsAlso] stay the same objects.
+final RegExp _inlineCodePathPattern = RegExp(r'[^\s\r\n]+');
 
-class _InlineCodePathSyntax extends md.InlineSyntax {
-  _InlineCodePathSyntax() : super(r'`([^`\s\r\n]+)`', startCharacter: 0x60);
-
-  @override
-  bool tryMatch(md.InlineParser parser, [int? startMatchPos]) {
-    final at = startMatchPos ?? parser.pos;
-    if (parser.source.codeUnitAt(at) != 0x60) return false;
-    final m = pattern.matchAsPrefix(parser.source, at);
-    if (m == null || !looksLikeFilePath(m.group(1)!)) return false;
-    return super.tryMatch(parser, startMatchPos);
-  }
-
-  @override
-  bool onMatch(md.InlineParser parser, Match match) {
-    final text = match.group(1)!;
-    final anchor = md.Element('a', [md.Element.text('code', text)])..attributes['href'] = text;
-    parser.addNode(anchor);
-    return true;
-  }
+String? _inlineCodePathAddress(Match match) {
+  final text = match.group(0)!;
+  return looksLikeFilePath(text) ? text : null;
 }
+
+final List<MarkdownWords> _filePathWords = [
+  MarkdownWords(pattern: _inlineCodePathPattern, address: _inlineCodePathAddress, asCode: true),
+];
+
+bool _isRelativeFileLink(String address) => resolveFileLink(address) != null;
 
 class _FilePathLink extends StatelessWidget {
   const _FilePathLink({super.key, required this.label, required this.tooltip, required this.onTap});

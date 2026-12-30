@@ -32,7 +32,7 @@ class ReplyMessage extends StatelessWidget {
   Widget build(BuildContext context) {
     final look = context.chatLook;
     return Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
-      MessageBox(color: look.agent, inBubble: look.agentInBubble, child: AgentMarkdown(text: entry.text, builders: highlightedMarkdown)),
+      MessageBox(color: look.agent, inBubble: look.agentInBubble, child: AgentMarkdown(text: entry.text, code: markdownCode)),
       Row(mainAxisSize: MainAxisSize.min, children: [
         PlayReplyButton(reader: reader, replyKey: replyKey(entry.at), text: entry.text),
         CopyButton(text: entry.text, tooltip: context.t('turn.copy')),

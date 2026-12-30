@@ -5,12 +5,13 @@ library;
 
 import 'dart:io';
 
+import 'package:caney/code.dart' show CodeKind, codeColours;
 import 'package:canoa/highlight/highlighted.dart';
 import 'package:canoa/highlight/syntax.dart';
-import 'package:canoa/highlight/syntax_theme.dart';
 import 'package:canoa/theme/look.dart';
 import 'package:coqui_acp_chat/coqui_acp_chat.dart';
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -123,15 +124,15 @@ void main() {
   });
 
   group('a code block', () {
-    test('has no builder that names itself a block: the package would list its tag once more at every build', () {
-      expect([for (final MapEntry(:key, :value) in highlightedMarkdown.entries) if (value.isBlockElement()) key], isEmpty);
+    test('reuses the same code-colouring callback from build to build', () {
+      expect(identical(markdownCode, codeColours()), isTrue);
     });
 
     const message = 'Here:\n\n```rust\n$_rust\n```\n\nand\n\n```\n{"a": 1}\n```\n\n```text\nfn nothing\n```\n';
 
     for (final brightness in Brightness.values) {
       testWidgets('is coloured from the ${brightness.name} look', (tester) async {
-        await tester.pumpWidget(_scene(AgentMarkdown(text: message, builders: highlightedMarkdown), brightness));
+        await tester.pumpWidget(_scene(AgentMarkdown(text: message, code: markdownCode), brightness));
         final look = await _look(tester);
         expect(_colorOf(tester, 'fn'), look.accent, reason: 'a keyword is the accent');
         expect(_colorOf(tester, '42'), look.warning, reason: 'a number is the warning colour');
@@ -143,29 +144,35 @@ void main() {
     }
 
     testWidgets('takes different colours in the light and the dark look', (tester) async {
-      await tester.pumpWidget(_scene(AgentMarkdown(text: '```rust\n$_rust\n```', builders: highlightedMarkdown), Brightness.dark));
+      await tester.pumpWidget(_scene(AgentMarkdown(text: '```rust\n$_rust\n```', code: markdownCode), Brightness.dark));
       final dark = _colorOf(tester, 'fn');
-      await tester.pumpWidget(_scene(AgentMarkdown(text: '```rust\n$_rust\n```', builders: highlightedMarkdown), Brightness.light));
+      await tester.pumpWidget(_scene(AgentMarkdown(text: '```rust\n$_rust\n```', code: markdownCode), Brightness.light));
       await tester.pumpAndSettle();
       expect(_colorOf(tester, 'fn'), isNot(dark));
     });
 
-    testWidgets('takes a theme\'s own colours, and is plain past the theme\'s limit', (tester) async {
+    testWidgets('takes custom colours, and is plain past maxChars', (tester) async {
       const mine = Color(0xFF123456);
-      final themed = canoaLook.theme(Brightness.dark);
-      final replaced = themed.copyWith(extensions: [...themed.extensions.values, const SyntaxTheme(colors: {Tok.keyword: mine})]);
-      await tester.pumpWidget(_scene(AgentMarkdown(text: '```rust\n$_rust\n```', builders: highlightedMarkdown), Brightness.dark, over: replaced));
+      await tester.pumpWidget(_scene(AgentMarkdown(text: '```rust\n$_rust\n```', code: codeColours(colors: const {CodeKind.keyword: mine})), Brightness.dark));
       expect(_colorOf(tester, 'fn'), mine);
 
-      final small = themed.copyWith(extensions: [...themed.extensions.values, const SyntaxTheme(maxChars: 10)]);
-      await tester.pumpWidget(_scene(AgentMarkdown(text: '```rust\n$_rust\n```', builders: highlightedMarkdown), Brightness.dark, over: small));
+      await tester.pumpWidget(_scene(AgentMarkdown(text: '```rust\n$_rust\n```', code: codeColours(maxChars: 10)), Brightness.dark));
       await tester.pump();
       expect(find.text(_rust, findRichText: true), findsOneWidget);
     });
 
     testWidgets('copies the code, not its colours', (tester) async {
-      await tester.pumpWidget(_scene(AgentMarkdown(text: '```rust\n$_rust\n```', builders: highlightedMarkdown), Brightness.dark));
-      expect(tester.widget<CopyButton>(find.byType(CopyButton)).text, _rust);
+      String? copied;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String?;
+        return null;
+      });
+      addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      await tester.pumpWidget(_scene(AgentMarkdown(text: '```rust\n$_rust\n```', code: markdownCode), Brightness.dark));
+      await tester.tap(find.byTooltip('Copy the code'));
+      await tester.pump();
+      expect(copied, _rust);
+      await tester.pump(const Duration(seconds: 3));
     });
 
     for (final (label, size) in [('desktop', const Size(900, 700)), ('phone', const Size(390, 780))]) {
@@ -173,7 +180,7 @@ void main() {
         testWidgets('as drawn at $label width, ${brightness.name}', (tester) async {
           await tester.binding.setSurfaceSize(size);
           addTearDown(() => tester.binding.setSurfaceSize(null));
-          await tester.pumpWidget(_scene(AgentMarkdown(text: message, builders: highlightedMarkdown), brightness));
+          await tester.pumpWidget(_scene(AgentMarkdown(text: message, code: markdownCode), brightness));
           await expectLater(find.byType(Scaffold), matchesGoldenFile('goldens/syntax_code_${label}_${brightness.name}.png'));
         });
       }

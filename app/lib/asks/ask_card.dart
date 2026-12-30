@@ -8,7 +8,7 @@ import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show AgentMarkdown, Ch
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../highlight/highlighted.dart' show highlightedMarkdown;
+import '../highlight/highlighted.dart' show markdownCode;
 import '../l10n/app_text.dart';
 import '../listenable.dart';
 import '../rail/session_groups.dart' show ageLabel;
@@ -151,7 +151,7 @@ class _AskCardState extends State<AskCard> {
     final following = ask.state == AskState.delivered;
     final problem = _model.problem(ask.id);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      if (ask.details.trim().isNotEmpty) AgentMarkdown(text: ask.details, builders: highlightedMarkdown),
+      if (ask.details.trim().isNotEmpty) AgentMarkdown(text: ask.details, code: markdownCode),
       if (ask.meanwhile case final meanwhile?) ...[
         _label(context, context.t('asks.meanwhile')),
         _boxed(context, key: Key('ask-meanwhile-${ask.id}'), children: [SelectableText(meanwhile)]),

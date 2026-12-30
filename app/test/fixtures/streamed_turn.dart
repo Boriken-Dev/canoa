@@ -2,15 +2,12 @@
 // what the integration test times. The agent is in memory (as `scripted_agent.dart` has it); nothing leaves the process.
 import 'dart:async';
 
+import 'package:caney/markdown.dart' show MarkdownView;
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/session_store.dart';
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show ChatTranscript, ChatTranscriptState;
-// The chat's widget for a growing reply is not exported.
-// ignore: implementation_imports
-import 'package:coqui_acp_chat_ui/src/growing_markdown.dart' show GrowingMarkdown;
 import 'package:flutter/widgets.dart';
-import 'package:flutter_markdown_plus/flutter_markdown_plus.dart' show MarkdownBody;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'app_fixture.dart';
@@ -120,11 +117,9 @@ final class RebuildCounter {
         });
         counts.byRegion[region] = (counts.byRegion[region] ?? 0) + 1;
       }
-      // The words and the style sheet a markdown widget draws: the chat's own for a reply that grows, which reads it from its
-      // last block on, the package's for every other text.
+      // The words and style a MarkdownView draws: caney reads a growing text from its last block on.
       final drawn = switch (widget) {
-        MarkdownBody() => (widget.data, widget.styleSheet ?? Object()),
-        GrowingMarkdown() => (widget.data, widget.styleSheet as Object),
+        MarkdownView() => (widget.text, widget.style ?? Object()),
         _ => null,
       };
       if (drawn != null) {

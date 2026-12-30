@@ -64,7 +64,7 @@ class SkillDocument extends StatelessWidget {
       else
         Padding(
           padding: const EdgeInsets.only(top: 4),
-          child: AgentMarkdown(key: const Key('skill-document'), text: text!, builders: highlightedMarkdown),
+          child: AgentMarkdown(key: const Key('skill-document'), text: text!, code: markdownCode),
         ),
     ],
   );

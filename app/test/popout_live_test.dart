@@ -61,7 +61,7 @@ void main() {
     await showLiveWindow(tester, window);
 
     expect(find.text('Fix addNumbers'), findsOneWidget);
-    expect(find.text('Reading calc.js.'), findsOneWidget);
+    expect(find.text('Reading calc.js.', findRichText: true), findsOneWidget);
     expect(find.byType(PermissionCard), findsOneWidget);
     expect(find.byTooltip('Stop'), findsOneWidget, reason: 'the turn is running');
   });

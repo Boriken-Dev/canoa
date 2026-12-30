@@ -367,7 +367,7 @@ void main() {
       ]);
       await tester.pumpWidget(app(A2uiSurfaceView(surface: p.surfaces['s']!)));
       expect(find.text('Report', findRichText: true), findsOneWidget);
-      expect(find.text('Chart'), findsOneWidget);
+      expect(find.text('Chart', findRichText: true), findsOneWidget);
       expect(find.text('Details', findRichText: true), findsOneWidget);
       expect(tester.widget<Image>(find.byType(Image)).image, isA<MemoryImage>());
     });

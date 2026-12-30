@@ -128,7 +128,7 @@ void main() {
       await _settle(tester);
       expect(find.byKey(const Key('reply-play')), findsNothing);
       expect(find.byKey(const Key('voice-mode')), findsNothing);
-      expect(find.text('It is done. Really.'), findsOneWidget);
+      expect(find.text('It is done. Really.', findRichText: true), findsOneWidget);
     });
   });
 

@@ -486,7 +486,7 @@ class _PlanApprovalCard extends StatelessWidget {
                       border: Border.all(color: look.border),
                     ),
                     padding: const EdgeInsets.all(12),
-                    child: SingleChildScrollView(child: AgentMarkdown(text: planMarkdown, builders: highlightedMarkdown)),
+                    child: SingleChildScrollView(child: AgentMarkdown(text: planMarkdown, code: markdownCode)),
                   ),
                   if (notes.isNotEmpty) ...[const SizedBox(height: 8), ...notes],
                   const SizedBox(height: 10),

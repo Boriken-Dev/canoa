@@ -7,11 +7,9 @@ import 'dart:convert';
 import 'dart:typed_data' show Uint8List;
 
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show AgentMarkdown;
-import 'package:flutter_markdown_plus/flutter_markdown_plus.dart' show MarkdownElementBuilder;
-import 'package:markdown/markdown.dart' as md;
 import 'package:material_ui/material_ui.dart';
 
-import '../../highlight/highlighted.dart' show highlightedMarkdown;
+import '../../highlight/highlighted.dart' show markdownCode;
 import '../../l10n/app_text.dart';
 import '../../theme/look.dart';
 import 'messages.dart';
@@ -435,7 +433,8 @@ final class _Draw {
       case 'Markdown':
         return AgentMarkdown(
           text: str(p['text'], scope),
-          builders: {...highlightedMarkdown, 'img': _MarkdownImage()},
+          code: markdownCode,
+          picture: _a2uiPicture,
         );
       case 'Badge':
         final tone = _tone(p['tone']);
@@ -688,15 +687,14 @@ Uint8List? _imageBytes(String url) {
   }
 }
 
-class _MarkdownImage extends MarkdownElementBuilder {
-  @override
-  Widget visitElementAfterWithContext(BuildContext context, md.Element element, TextStyle? preferredStyle, TextStyle? parentStyle) {
-    final url = element.attributes['src'] ?? '';
-    final alt = element.attributes['alt'];
-    final bytes = _imageBytes(url);
-    final description = Text(alt == null || alt.isEmpty ? url : alt, style: parentStyle);
-    return bytes == null ? description : Image.memory(bytes, semanticLabel: alt, errorBuilder: (_, _, _) => description);
-  }
+Widget? _a2uiPicture(BuildContext context, String address, String alt) {
+  final bytes = _imageBytes(address);
+  if (bytes == null) return null;
+  return Image.memory(
+    bytes,
+    semanticLabel: alt.isEmpty ? null : alt,
+    errorBuilder: (_, _, _) => Text(alt.isEmpty ? address : alt),
+  );
 }
 
 class _ChoicePicker extends StatefulWidget {

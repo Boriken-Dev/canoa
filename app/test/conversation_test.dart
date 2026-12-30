@@ -35,6 +35,9 @@ ScrollPosition _transcript(WidgetTester tester) => tester
     .state<ScrollableState>(find.ancestor(of: find.byType(TranscriptEntry).first, matching: find.byType(Scrollable)).first)
     .position;
 
+/// What the agent said, which is drawn as rich text.
+Finder _reply(String text) => find.text(text, findRichText: true);
+
 bool _inView(WidgetTester tester, Finder finder) => finder.hitTestable().evaluate().isNotEmpty;
 
 void main() {
@@ -43,10 +46,10 @@ void main() {
       final (agent, _, _) = await _shown(tester, const Size(1000, 700));
       _say(agent, 0, 40);
       await _settle(tester);
-      expect(_inView(tester, find.text('Entry 39')), isTrue);
+      expect(_inView(tester, _reply('Entry 39')), isTrue);
       _say(agent, 40, 45);
       await _settle(tester);
-      expect(_inView(tester, find.text('Entry 44')), isTrue);
+      expect(_inView(tester, _reply('Entry 44')), isTrue);
       expect(find.byTooltip('Jump to latest'), findsNothing);
     });
 
@@ -60,14 +63,14 @@ void main() {
       _say(agent, 40, 45);
       await _settle(tester);
       expect(_transcript(tester).pixels, reading, reason: 'what the person is reading stays where it is');
-      expect(_inView(tester, find.text('Entry 44')), isFalse);
+      expect(_inView(tester, _reply('Entry 44')), isFalse);
       await tester.tap(find.byTooltip('Jump to latest'));
       await tester.pumpAndSettle();
-      expect(_inView(tester, find.text('Entry 44')), isTrue);
+      expect(_inView(tester, _reply('Entry 44')), isTrue);
       expect(find.byTooltip('Jump to latest'), findsNothing);
       _say(agent, 45, 47);
       await _settle(tester);
-      expect(_inView(tester, find.text('Entry 46')), isTrue, reason: 'back at the end, it follows again');
+      expect(_inView(tester, _reply('Entry 46')), isTrue, reason: 'back at the end, it follows again');
     });
   });
 

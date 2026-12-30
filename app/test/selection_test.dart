@@ -11,7 +11,7 @@ import 'fixtures/options_agent.dart';
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 
 /// [text] in the conversation, not in the side list or the header.
-Finder _said(String text) => find.descendant(of: find.byType(SelectableTranscript), matching: find.text(text));
+Finder _said(String text) => find.descendant(of: find.byType(SelectableTranscript), matching: find.text(text, findRichText: true));
 
 /// What the app put on the clipboard last.
 String? _copied;
@@ -101,7 +101,7 @@ void main() {
 
   testWidgets('a message and a code block each copy with their own button, the code alone', (tester) async {
     await _conversation(tester);
-    await tester.tap(find.byTooltip('Copy code'));
+    await tester.tap(find.byTooltip('Copy the code'));
     await tester.pumpAndSettle();
     expect(_copied, 'final x = 1;\nfinal y = 2;');
     await tester.tap(find.byTooltip('Copy message').first);
