@@ -1,5 +1,6 @@
 // A2UI 1.0 views: the messages an agent may send and what is refused, the bounds against an agent that sends too much, the widgets
 // drawn in the colours of the look, and a button's action going back as the protocol's message.
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:canoa/surfaces/a2ui/catalog.dart';
@@ -372,6 +373,27 @@ void main() {
       expect(find.text('https://example.test/chart.png'), findsOneWidget);
       expect(find.text('Details', findRichText: true), findsOneWidget);
       expect(tester.widget<Image>(find.byType(Image)).image, isA<MemoryImage>());
+    });
+
+    testWidgets('an unreadable inline image without alt text shows a short message', (tester) async {
+      final p = processor()..receive([
+        create('s', components: [
+          {'id': 'root', 'component': 'Markdown', 'text': '![](data:image/png;base64,YWJj)'},
+        ]),
+      ]);
+      await tester.pumpWidget(app(A2uiSurfaceView(surface: p.surfaces['s']!)));
+      await tester.runAsync(() async {
+        final image = tester.widget<Image>(find.byType(Image));
+        final result = image.image.resolve(ImageConfiguration.empty);
+        final decoded = Completer<void>();
+        final listener = ImageStreamListener((_, _) => decoded.complete(), onError: (_, _) => decoded.complete());
+        result.addListener(listener);
+        await decoded.future;
+        result.removeListener(listener);
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('The picture could not be drawn.'), findsOneWidget);
+      expect(find.textContaining('data:image'), findsNothing);
     });
 
     testWidgets('a button\'s event is the protocol\'s action, with its context read from the data model', (tester) async {

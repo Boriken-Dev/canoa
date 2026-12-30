@@ -128,6 +128,23 @@ void main() {
   });
 
   group('the Files panel', () {
+    testWidgets('section cards resolve references and footnotes defined elsewhere', (tester) async {
+      const text = 'Read [the guide][guide].\n\n# Notes\n\nA fact[^note].\n\n'
+          '# Sources\n\n[guide]: https://example.test/guide\n\n[^note]: A note from another card.';
+      await _show(tester, const MarkdownSectionViewer(text: text));
+      expect(find.text('Read the guide.', findRichText: true), findsOneWidget);
+      expect(find.descendant(of: _key('markdown body notes'), matching: find.textContaining('A note from another card.', findRichText: true)), findsOneWidget);
+    });
+
+    testWidgets('a linked picture opens the enclosing address', (tester) async {
+      await _show(tester, const MarkdownSectionViewer(
+        text: '# Photo\n\n[![Chart](https://example.test/pixel)](https://example.test/report)',
+      ));
+      await tester.tap(find.text('https://example.test/pixel'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(find.byKey(const Key('address'))).textSpan!.toPlainText(includeSemanticsLabels: false), 'https://example.test/report');
+    });
+
     testWidgets('shows the sectioned view of a structured file, with its frontmatter and an outline', (tester) async {
       final home = Directory.systemTemp.createTempSync('canoa-md-');
       addTearDown(() => home.deleteSync(recursive: true));

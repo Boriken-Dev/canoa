@@ -690,11 +690,12 @@ Uint8List? _imageBytes(String url) {
 
 Widget? _a2uiPicture(BuildContext context, String address, String alt) {
   final bytes = _imageBytes(address);
-  if (bytes == null) return webPicture(context, address, alt);
+  Widget failed(BuildContext context) => Text(alt.isEmpty ? context.t('a2ui.picture_failed') : alt);
+  if (bytes == null) return address.startsWith('data:image/') ? failed(context) : webPicture(context, address, alt);
   return Image.memory(
     bytes,
     semanticLabel: alt.isEmpty ? null : alt,
-    errorBuilder: (_, _, _) => Text(alt.isEmpty ? address : alt),
+    errorBuilder: (context, _, _) => failed(context),
   );
 }
 

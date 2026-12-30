@@ -1,6 +1,7 @@
 import 'package:caney/markdown.dart' show MarkdownView;
 import 'package:caney/text.dart' show showHidden;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
+import 'package:markdown/markdown.dart' as md;
 import 'package:material_ui/material_ui.dart';
 
 import '../chat/web_picture.dart';
@@ -98,10 +99,59 @@ final _topKey = RegExp(r'^([A-Za-z0-9_][A-Za-z0-9_.-]*)[ \t]*:(?:[ \t]+(.*))?$')
 String _unquoted(String value) =>
     value.length >= 2 && (value.startsWith('"') && value.endsWith('"') || value.startsWith("'") && value.endsWith("'")) ? value.substring(1, value.length - 1) : value;
 
+/// Collects definitions with the Markdown parser, so examples inside code stay examples.
+final class _Definitions {
+  final _source = <String>[];
+  final _positions = Expando<Map<md.Line, int>>();
+
+  md.Node? collect(md.BlockParser parser, md.Node? Function(md.BlockParser) parse) {
+    final positions = _positions[parser] ??= {
+      for (var index = 0; index < parser.lines.length; index++) parser.lines[index]: index,
+    };
+    final start = positions[parser.current]!;
+    final node = parse(parser);
+    final end = parser.isDone ? parser.lines.length : positions[parser.current]!;
+    if (end > start) _source.add(parser.lines.getRange(start, end).map((line) => line.content).join('\n').trimRight());
+    return node;
+  }
+
+  String read(String source) {
+    if (!source.contains(']:')) return '';
+    final document = md.Document(
+      blockSyntaxes: [_FootnoteDefinition(this), _ReferenceDefinition(this)],
+      extensionSet: md.ExtensionSet.gitHubFlavored,
+    );
+    md.BlockParser(source.split('\n').map(md.Line.new).toList(), document).parseLines();
+    return _source.isEmpty ? '' : '${_source.join('\n\n')}\n\n';
+  }
+}
+
+final class _ReferenceDefinition extends md.LinkReferenceDefinitionSyntax {
+  _ReferenceDefinition(this.definitions);
+
+  final _Definitions definitions;
+
+  @override
+  md.Node? parse(md.BlockParser parser) => definitions.collect(parser, super.parse);
+}
+
+final class _FootnoteDefinition extends md.FootnoteDefSyntax {
+  _FootnoteDefinition(this.definitions);
+
+  final _Definitions definitions;
+
+  @override
+  md.Node? parse(md.BlockParser parser) => definitions.collect(parser, super.parse);
+}
+
 /// Reads the frontmatter and the `#` to `######` sections of [source]. A heading inside a fenced code block is not one: a fence
 /// closes only with the same mark, at least as long as the one that opened it.
 ParsedMarkdownDocument parseMarkdownSections(String source) {
-  final (frontmatter, rest) = _splitFrontmatter(source.replaceAll('\r\n', '\n').split('\n'));
+  return _sections(_splitFrontmatter(source.replaceAll('\r\n', '\n').split('\n')));
+}
+
+ParsedMarkdownDocument _sections((List<MapEntry<String, String>>, String) document) {
+  final (frontmatter, rest) = document;
   final preamble = <String>[];
   final sections = <MarkdownSection>[];
   final seen = <String, int>{};
@@ -156,6 +206,7 @@ class MarkdownSectionViewer extends StatefulWidget {
 
 class _MarkdownSectionViewerState extends State<MarkdownSectionViewer> {
   late ParsedMarkdownDocument _doc;
+  late String _definitions;
   bool _showOutline = true;
   String? _focusedSlug;
   final Set<String> _collapsed = <String>{};
@@ -174,7 +225,9 @@ class _MarkdownSectionViewerState extends State<MarkdownSectionViewer> {
   }
 
   void _parse() {
-    _doc = parseMarkdownSections(widget.text);
+    final document = _splitFrontmatter(widget.text.replaceAll('\r\n', '\n').split('\n'));
+    _doc = _sections(document);
+    _definitions = _Definitions().read(document.$2);
     _collapsed.clear();
     _keys
       ..clear()
@@ -196,6 +249,8 @@ class _MarkdownSectionViewerState extends State<MarkdownSectionViewer> {
     });
     WidgetsBinding.instance.addPostFrameCallback((_) => _scrollTo(section.slug));
   }
+
+  String _withDefinitions(String text) => text.contains('[') ? '$_definitions$text' : text;
 
   @override
   Widget build(BuildContext context) {
@@ -260,7 +315,7 @@ class _MarkdownSectionViewerState extends State<MarkdownSectionViewer> {
                   if (_doc.preamble.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 12),
-                      child: MarkdownView(_doc.preamble, key: const ValueKey('markdown preamble'), code: markdownCode, picture: webPicture),
+                      child: MarkdownView(_withDefinitions(_doc.preamble), key: const ValueKey('markdown preamble'), code: markdownCode, picture: webPicture),
                     ),
                   for (final section in _doc.sections) _card(context, section),
                 ]),
@@ -334,7 +389,7 @@ class _MarkdownSectionViewerState extends State<MarkdownSectionViewer> {
           const Divider(height: 1),
           Padding(
             padding: const EdgeInsets.all(10),
-            child: MarkdownView(section.body, key: ValueKey('markdown body ${section.slug}'), code: markdownCode, picture: webPicture),
+            child: MarkdownView(_withDefinitions(section.body), key: ValueKey('markdown body ${section.slug}'), code: markdownCode, picture: webPicture),
           ),
         ],
       ]),
