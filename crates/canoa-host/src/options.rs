@@ -93,6 +93,16 @@ impl ModelCache {
         self.lock().get(&key.account).cloned()
     }
 
+    /// The newest listing of an account whose key begins `account`: for a caller that cannot hold the account to name it whole.
+    fn newest_of(&self, account: &str) -> Option<KeptListing> {
+        self.lock()
+            .iter()
+            .filter(|(key, _)| key.starts_with(account))
+            .map(|(_, kept)| kept)
+            .max_by_key(|kept| kept.listed_at)
+            .cloned()
+    }
+
     /// Keeps `listing` as the account's, read at `now`, dropping the oldest entry when the cache is full.
     fn put(&self, key: ListingKey, listing: ModelListing, now: i64) {
         let mut held = self.lock();
@@ -714,9 +724,14 @@ pub(crate) fn held_choices(
 /// The models the account `held` lists and nothing else of it: what a session's model choices are kept to asks no more of the
 /// program than the listing takes (no version, no description of it), and a listing read in the last ten minutes is not asked again.
 pub(crate) fn held_models(config: &Config, built: &kind::Harness, held: &Held) -> ModelListing {
+    held_listing(config, built, held).listing
+}
+
+/// [`held_models`] with when the list was read and why it is old, when it is.
+fn held_listing(config: &Config, built: &kind::Harness, held: &Held) -> LookedUp {
     let owner = match maker_of(config, built, held) {
         Ok(owner) => owner,
-        Err(why) => return ModelListing::unavailable(UnknownKind::Failed, why),
+        Err(why) => return LookedUp::failed(why),
     };
     let connection = built.connection(None, Some(held), CacheLifetime::Default);
     let keeper = held.keeper(
@@ -730,7 +745,72 @@ pub(crate) fn held_models(config: &Config, built: &kind::Harness, held: &Held) -
         Who::Held(held, owner.map(|(provider, _)| provider)),
         unix_now(),
     )
-    .listing
+}
+
+/// What the account `name` lists, read as its usage is: with no session, and the last good list when it cannot be listed now.
+pub(crate) fn account_listing(
+    config: &Config,
+    (name, account): (&str, &crate::config::AccountConfig),
+    store: &Arc<crate::accounts::Accounts>,
+) -> LookedUp {
+    let endpoints = limits::Endpoints::default();
+    let listed = crate::network::routes::on_account(&account.id, |_| {
+        let built = through(config, (name, account), store, &endpoints, None)?.built;
+        Ok::<_, String>(match built.hold_account(name, "models", true) {
+            Ok(held) => held_listing(config, &built, &held),
+            // An account another connection holds alone: what it listed last.
+            Err(refusal) => LookedUp::kept_after(
+                &format!("{}\0{}\0{}\0", built.id(), account.id, account.kind),
+                refusal.client_reason(),
+                unix_now(),
+            ),
+        })
+    });
+    match listed {
+        Ok(Ok(looked)) => looked,
+        Ok(Err(why)) => LookedUp::failed(why),
+        Err(failure) => LookedUp::failed(failure.to_string()),
+    }
+}
+
+/// How long a listing of several accounts waits for their models.
+const LISTED_WITHIN: Duration = Duration::from_secs(10);
+
+/// [`account_listing`] for each of `wanted`, at the same time, waiting [`LISTED_WITHIN`] and no longer.
+pub(crate) fn account_listings(
+    config: &Config,
+    store: &Arc<crate::accounts::Accounts>,
+    wanted: &[(String, crate::config::AccountConfig)],
+) -> Vec<LookedUp> {
+    // The threads may outlive this call, so each takes what it reads with it.
+    let config = Arc::new(config.clone());
+    let (sender, receiver) = mpsc::channel();
+    for (at, (name, account)) in wanted.iter().enumerate() {
+        let (config, store, sender) = (Arc::clone(&config), Arc::clone(store), sender.clone());
+        let (name, account) = (name.clone(), account.clone());
+        std::thread::spawn(move || {
+            // Nobody listens once the listing has stopped waiting.
+            let _ = sender.send((at, account_listing(&config, (&name, &account), &store)));
+        });
+    }
+    drop(sender);
+    let until = std::time::Instant::now() + LISTED_WITHIN;
+    let mut listed: Vec<Option<LookedUp>> = wanted.iter().map(|_| None).collect();
+    while listed.iter().any(Option::is_none) {
+        let left = until.saturating_duration_since(std::time::Instant::now());
+        let Ok((at, looked)) = receiver.recv_timeout(left) else {
+            break;
+        };
+        listed[at] = Some(looked);
+    }
+    listed
+        .into_iter()
+        .map(|looked| {
+            looked.unwrap_or_else(|| {
+                LookedUp::failed("its provider had not listed its models in time".to_owned())
+            })
+        })
+        .collect()
 }
 
 /// A number that tells what `[host.account_providers]` declares from another declaring.
@@ -900,11 +980,35 @@ enum Who<'a> {
 
 /// What a model lookup answered: the listing itself, when it was read, and (when a failure fell back to the last good list)
 /// why the refresh failed and how old the kept list is.
-struct LookedUp {
-    listing: ModelListing,
-    listed_at: Option<i64>,
-    stale_because: Option<String>,
-    age_seconds: Option<u64>,
+pub(crate) struct LookedUp {
+    pub(crate) listing: ModelListing,
+    pub(crate) listed_at: Option<i64>,
+    pub(crate) stale_because: Option<String>,
+    pub(crate) age_seconds: Option<u64>,
+}
+
+impl LookedUp {
+    fn failed(why: String) -> Self {
+        Self {
+            listing: ModelListing::unavailable(UnknownKind::Failed, why),
+            listed_at: None,
+            stale_because: None,
+            age_seconds: None,
+        }
+    }
+
+    /// The list last kept for the account whose keys begin `account`, said to be old because of `why`; with none, `why` alone.
+    fn kept_after(account: &str, why: String, now: i64) -> Self {
+        match LISTED_MODELS.newest_of(account) {
+            Some(kept) => Self {
+                age_seconds: Some(u64::try_from(now.saturating_sub(kept.listed_at)).unwrap_or(0)),
+                listed_at: Some(kept.listed_at),
+                listing: kept.listing,
+                stale_because: Some(why),
+            },
+            None => Self::failed(why),
+        }
+    }
 }
 
 /// Guards a provider's answer so an empty or id-less list is always a named failure, even for providers not ours.
@@ -1214,13 +1318,22 @@ pub(crate) fn usage_in_folder(
     .map(|read| read.report)
 }
 
-fn usage_report_in(
+/// The harness an account is read through with no session, and what it is configured with.
+struct Through {
+    registry: Arc<coqui_acp_api::guatiao::library::Registry>,
+    harness: String,
+    configured: Settings,
+    own: Map<String, Value>,
+    built: kind::Harness,
+}
+
+fn through(
     config: &Config,
     (name, account): (&str, &crate::config::AccountConfig),
     store: &Arc<crate::accounts::Accounts>,
     endpoints: &limits::Endpoints,
     in_folder: Option<&std::path::Path>,
-) -> Result<UsageRead, String> {
+) -> Result<Through, String> {
     fn folder(entry: &crate::config::Entry) -> Option<std::path::PathBuf> {
         match &entry.kind {
             EntryKind::Harness { options, .. } => options.login_dir.clone(),
@@ -1315,6 +1428,30 @@ fn usage_report_in(
     )?;
     let listed = crate::serve::offered_accounts(config, harness, &[name.to_owned()], &built)?;
     let built = built.offering(store, listed, Vec::new());
+    Ok(Through {
+        harness: harness.to_owned(),
+        registry,
+        configured,
+        own,
+        built,
+    })
+}
+
+fn usage_report_in(
+    config: &Config,
+    (name, account): (&str, &crate::config::AccountConfig),
+    store: &Arc<crate::accounts::Accounts>,
+    endpoints: &limits::Endpoints,
+    in_folder: Option<&std::path::Path>,
+) -> Result<UsageRead, String> {
+    let Through {
+        registry,
+        harness,
+        configured,
+        own,
+        built,
+    } = through(config, (name, account), store, endpoints, in_folder)?;
+    let harness = harness.as_str();
     // Every way of reading asks as the account leaves the host: its provider, a reader of the stored login, and a program
     // started to be read.
     crate::network::routes::on_account(&account.id, |way| {

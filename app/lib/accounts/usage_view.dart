@@ -12,11 +12,15 @@ import '../usage/usage_warn.dart';
 String? leftText(UsageBucket bucket, int now) {
   final used = bucket.fractionPermille;
   if (used == null || bucket.pastReset(now)) return null;
-  final left = 1000 - used;
+  return '${percentOf(1000 - used)}% left';
+}
+
+/// [left] thousandths as a whole percent, to the nearest: some is never said as none, and some used never as none used.
+int percentOf(int left) {
   var percent = (left + 5) ~/ 10;
   if (left > 0 && percent == 0) percent = 1;
   if (left < 1000 && percent == 100) percent = 99;
-  return '$percent% left';
+  return percent;
 }
 
 /// The models [bucket] covers, in words: the names the harness gave, else the ids it covers, else `All models`. Null when it says

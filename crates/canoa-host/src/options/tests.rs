@@ -16,7 +16,7 @@ use canoa_foundry::account::KIND;
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::{Credentials, ModelInfo, ModelListing, ProcessSpawner};
 
-use super::{Asking, entry_with};
+use super::{Asking, account_listing, entry_with};
 use crate::accounts::Accounts;
 use crate::accounts::store::FileStore;
 use crate::config::Config;
@@ -756,6 +756,57 @@ fn a_list_is_not_kept_for_an_account_whose_settings_name_another_server() {
     assert!(ask(&first, t0 + 700).stale_because.is_some());
     let moved = ask(&at("https://two.example"), t0 + 800);
     assert!(!moved.known && moved.stale_because.is_none(), "{moved:?}");
+}
+
+#[test]
+fn an_accounts_models_are_listed_for_its_usage_with_no_session() {
+    let (_dir, config, store, answer, _guard) = scripted_setup(
+        "scripted-usage",
+        "id-scripted-usage",
+        Ok(ModelListing::of(vec![
+            ModelInfo::new("claude-opus-4-1"),
+            ModelInfo::new("claude-sonnet-4-5"),
+        ])),
+    );
+    let account = config.accounts["gw"].clone();
+    let listed = account_listing(&config, ("gw", &account), &store);
+    let models = crate::model_families::of(&listed, None, 0);
+    assert_eq!(
+        models
+            .families
+            .iter()
+            .map(|each| each.name.as_str())
+            .collect::<Vec<_>>(),
+        ["claude-opus", "claude-sonnet"],
+        "{models:?}"
+    );
+
+    // An account the provider cannot list, with nothing kept for it, says why.
+    store
+        .store_login(
+            "id-scripted-other",
+            &Credentials::from_iter([("api_key", "k-test")]),
+            None,
+        )
+        .expect("stored");
+    *answer.lock().expect("lock") = Err("gateway returned HTTP 500".to_owned());
+    let other = Config::from_str_in(
+        "[host.agents.Claude]\nharness = \"claude\"\naccounts = [\"other\"]\n\
+         [host.accounts.other]\nkind = \"scripted-usage\"\nid = \"id-scripted-other\"\n",
+        &_dir.0,
+    )
+    .expect("parses");
+    let account = other.accounts["other"].clone();
+    let listed = account_listing(&other, ("other", &account), &store);
+    let models = crate::model_families::of(&listed, None, 0);
+    assert!(
+        models.families.is_empty()
+            && models
+                .unknown_because
+                .as_deref()
+                .is_some_and(|why| why.contains("500")),
+        "{models:?}"
+    );
 }
 
 #[test]

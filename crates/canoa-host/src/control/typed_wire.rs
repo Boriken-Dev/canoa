@@ -7,7 +7,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// A `T` that a provider's kind describes with guatiao: written to the wire the way the kind writes it (`None` left out) and read
 /// back through `T`, so a row names the type and not the members of one.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Typed<T>(pub T);
 
 impl<T: ToValue> Serialize for Typed<T> {

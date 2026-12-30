@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../accounts/usage_view.dart';
+import '../chat/session_picker.dart' show readAgo;
 import '../l10n/app_text.dart';
 import '../sources/source_icons.dart';
 import 'usage_model.dart';
@@ -71,7 +72,7 @@ class LimitsView extends StatelessWidget {
                     Row(children: [
                       SourceMark.provider(each.provider, size: 22, key: Key('usage-account-mark ${each.id}')),
                       const SizedBox(width: 8),
-                      Expanded(child: Text(each.name, style: text.titleMedium)),
+                      Expanded(child: Text(each.unlisted ? context.t('usage.unlisted', {'id': each.name}) : each.name, style: text.titleMedium)),
                     ]),
                     if (each.loginNote case final why?)
                       Padding(
@@ -115,12 +116,63 @@ class LimitsView extends StatelessWidget {
                         readAt: each.readAt,
                       ),
                     ],
+                    if (each.models case final models?) _Families(id: each.id, models: models),
                   ],
                 ),
               ),
             ),
         ],
       ],
+    );
+  }
+}
+
+/// The model families an account offers, each with what is left of it: `unlimited` where the provider limits others and not
+/// this one, `unknown` where nothing says.
+class _Families extends StatelessWidget {
+  const _Families({required this.id, required this.models});
+
+  final String id;
+  final AccountModels models;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final small = text.bodySmall?.copyWith(color: scheme.onSurfaceVariant);
+    if (models.families.isEmpty && models.unknownBecause == null) return const SizedBox.shrink();
+    return Padding(
+      key: Key('usage-families $id'),
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(context.t('usage.families'), style: text.titleSmall),
+        if (models.unknownBecause case final why?)
+          Text(context.t('usage.families_unknown', {'why': why}), key: Key('usage-families-unknown $id'), style: small?.copyWith(color: scheme.error)),
+        for (final family in models.families)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Row(children: [
+              Expanded(child: Text(family.name, style: text.bodyMedium)),
+              Text(
+                switch (family.leftPermille) {
+                  final left? => context.t('usage.family_left', {'percent': '${percentOf(left)}'}),
+                  null => context.t(family.unlimited ? 'usage.family_unlimited' : 'usage.family_unknown'),
+                },
+                key: Key('usage-family $id ${family.name}'),
+                style: text.bodyMedium?.copyWith(color: family.leftPermille == null ? scheme.onSurfaceVariant : null),
+              ),
+            ]),
+          ),
+        if (models.staleBecause case final why?)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              context.t('usage.families_stale', {'age': readAgo(context, models.ageSeconds ?? 0), 'why': why}),
+              key: Key('usage-families-stale $id'),
+              style: small?.copyWith(color: scheme.tertiary),
+            ),
+          ),
+      ]),
     );
   }
 }

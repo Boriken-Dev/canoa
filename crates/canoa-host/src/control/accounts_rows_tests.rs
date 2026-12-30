@@ -345,6 +345,7 @@ fn a_usage_row_is_the_providers_report_with_who_the_account_is_and_the_provider_
             plan: None,
         }),
         provider: Some("claude_accounts".to_owned()),
+        models: None,
     };
     let wire = serde_json::to_value(&row).expect("a row");
     assert_eq!(
@@ -370,6 +371,7 @@ fn a_usage_row_is_the_providers_report_with_who_the_account_is_and_the_provider_
         report: coqui_acp_api::UsageReport::unsupported("billed by use"),
         details: None,
         provider: None,
+        models: None,
     })
     .expect("a row");
     assert_eq!(bare["unsupported_because"], "billed by use");

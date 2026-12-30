@@ -100,6 +100,49 @@ final class AccountWho {
   String get text => [?label, ?plan].join(' · ');
 }
 
+/// One family of the models an account offers, with what is left of it.
+final class ModelFamily {
+  const ModelFamily(this.name, {this.unlimited = false, this.leftPermille});
+
+  final String name;
+
+  /// The provider reports limits and none of them covers the family.
+  final bool unlimited;
+
+  /// The least left among the allowances that cover it, in thousandths; null when unlimited, or when nothing says.
+  final int? leftPermille;
+}
+
+/// The model families a host lists for an account, from the account's own model list.
+final class AccountModels {
+  const AccountModels({this.families = const [], this.unknownBecause, this.staleBecause, this.ageSeconds});
+
+  /// The `models` member of a row, or null when it has none.
+  static AccountModels? parse(Object? json) {
+    if (json is! Map) return null;
+    final families = json['families'], unknown = json['unknown_because'], stale = json['stale_because'], age = json['age_seconds'];
+    return AccountModels(
+      families: [
+        for (final each in families is List ? families : const [])
+          if (each case {'name': final String name} when name.isNotEmpty)
+            ModelFamily(name, unlimited: each['unlimited'] == true, leftPermille: each['left_permille'] is int ? each['left_permille'] as int : null),
+      ],
+      unknownBecause: unknown is String ? unknown : null,
+      staleBecause: stale is String ? stale : null,
+      ageSeconds: age is int ? age : null,
+    );
+  }
+
+  final List<ModelFamily> families;
+
+  /// Why there is no list at all; [families] is empty then.
+  final String? unknownBecause;
+
+  /// Why the newest reading of the list failed, when [families] come from an earlier one, [ageSeconds] old.
+  final String? staleBecause;
+  final int? ageSeconds;
+}
+
 /// What is known of one account's allowances: the newest reading among the hosts that reported its identity.
 final class AccountLimits {
   const AccountLimits({
@@ -114,7 +157,15 @@ final class AccountLimits {
     this.who,
     this.automatic = false,
     this.loginNote,
+    this.models,
+    this.unlisted = false,
   });
+
+  /// The model families the account offers, when a host was asked and said.
+  final AccountModels? models;
+
+  /// No list of accounts names it, so [name] is its id.
+  final bool unlisted;
 
   /// Who the account is, when its agent said.
   final AccountWho? who;
@@ -248,6 +299,17 @@ class UsageController extends ChangeNotifier {
   /// Who a host's provider said an account is, by the host's name and the account's identity.
   final _who = <String, Map<String, AccountWho>>{};
 
+  /// The model families a host listed, by the host's name and the account's identity.
+  final _models = <String, Map<String, AccountModels>>{};
+
+  AccountModels? _modelsOf(String id) {
+    for (final source in sources) {
+      final models = _models[source.name]?[id];
+      if (models != null) return models;
+    }
+    return null;
+  }
+
   /// Why the last refresh gave no new figures for [id], by the first host that says.
   String? _failureOf(String id) {
     for (final source in sources) {
@@ -282,6 +344,9 @@ class UsageController extends ChangeNotifier {
                 final heard = _Heard.parse(row is Map ? {'account': account.id, ...row.cast<String, Object?>()} : null);
                 if (heard == null) return;
                 (_read[source.name] ??= {})[account.id] = heard;
+                final models = AccountModels.parse(row is Map ? row['models'] : null);
+                final listed = _models[source.name] ??= {};
+                models == null ? listed.remove(account.id) : listed[account.id] = models;
                 final who = heard.who;
                 final whos = _who[source.name] ??= {};
                 who == null ? whos.remove(account.id) : whos[account.id] = who;
@@ -320,7 +385,7 @@ class UsageController extends ChangeNotifier {
       for (final source in sources) {
         note ??= _notes[source.name]?[each.id];
       }
-      merged.add(AccountLimits(id: each.id, name: _label(each), provider: each.groupId, hosts: const [], report: UsageReport.parse({'supported': true})!, readAt: 0, note: note, who: _whoOf(each.id), automatic: each.automatic, loginNote: each.note));
+      merged.add(AccountLimits(id: each.id, name: _label(each), provider: each.groupId, hosts: const [], report: UsageReport.parse({'supported': true})!, readAt: 0, note: note, who: _whoOf(each.id), automatic: each.automatic, loginNote: each.note, models: _modelsOf(each.id)));
     }
     for (final MapEntry(:key, :value) in byId.entries) {
       var newest = value.first.$2;
@@ -341,6 +406,8 @@ class UsageController extends ChangeNotifier {
           readFailure: _failureOf(key),
           automatic: resolved.automatic,
           loginNote: resolved.note,
+          models: _modelsOf(key),
+          unlisted: _localHarnessOf(key) == null && !(accounts?.listed.any((each) => each.id == key) ?? false),
         ),
       );
     }

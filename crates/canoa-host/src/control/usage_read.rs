@@ -13,6 +13,7 @@ use serde_json::Value;
 use super::accounts::Accounts;
 use super::accounts_rows::{Details, UsageAnswer, UsageParams, UsageRow};
 use super::params::{read, reply};
+use super::typed_wire::Typed;
 use super::{NOT_FOUND, REFUSED};
 use crate::accounts::matching::Catalogs;
 use crate::config::AccountConfig;
@@ -99,11 +100,11 @@ pub(super) fn call(
         .made(&account.kind)
         .map(|(made, _)| made.harness.unwrap_or(made.provider))
         .or_else(|| super::canonical_usage_provider(Some(&config), &account.usage_id()));
+    let store = crate::accounts::Accounts::open(&config, accounts.home_dir())
+        .map_err(|error| (REFUSED, error.to_string()))?;
     let row = if let Some((_, held)) = held {
         held
     } else {
-        let store = crate::accounts::Accounts::open(&config, accounts.home_dir())
-            .map_err(|error| (REFUSED, error.to_string()))?;
         let read = way
             .run(&account.id, || {
                 crate::options::usage_report_for(
@@ -130,6 +131,7 @@ pub(super) fn call(
                 plan: details.plan,
             }),
             provider: None,
+            models: None,
         };
         if keep && let Ok(mut held) = cache.0.lock() {
             held.insert(key, (Instant::now(), row.clone()));
@@ -138,6 +140,14 @@ pub(super) fn call(
     };
     let mut row = recorded(row, log, id.as_ref());
     row.provider = provider;
+    // The list has its own keeping, so it is asked beside the figures and never kept with them.
+    let listed = crate::options::account_listing(&config, (name, &account), &store);
+    let now = crate::usage_splice::unix_now();
+    row.models = Some(Typed(crate::model_families::of(
+        &listed,
+        Some(&row.report),
+        now,
+    )));
     Ok(reply(&UsageAnswer { account: &row }))
 }
 
@@ -216,6 +226,7 @@ mod tests {
             report: coqui_acp_api::UsageReport::unsupported("billed by use"),
             details: None,
             provider: None,
+            models: None,
         };
         let key = Some(("id-key".to_owned(), true));
         let row = recorded(off.clone(), Some(&log), key.as_ref());
@@ -247,6 +258,7 @@ mod tests {
                     report: coqui_acp_api::UsageReport::new(),
                     details: None,
                     provider: None,
+                    models: None,
                 },
             ),
         );

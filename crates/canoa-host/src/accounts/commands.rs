@@ -22,6 +22,7 @@ use super::providers::{self, Listed};
 use super::{Accounts, Refusal, check_settings};
 use crate::cli::{Failed, Format, Front};
 use crate::config::{AccountConfig, Config, EntryKind, Settings, check_label, is_built_in_harness};
+use crate::control::typed_wire::Typed;
 use crate::home::Home;
 use crate::{kind, serve};
 
@@ -445,13 +446,49 @@ pub(crate) fn list(env: &Env<'_>, format: Format) -> Result<(), Failed> {
                 .ok()
         })
         .flatten();
-    for mut row in rows_of(env.cfg(), &accounts) {
-        let login = crate::run::seats::login_named(&row.name, || row.id.clone());
-        let usage = match &book {
-            Some(book) => Some(crate::run::standing::kept_reading(book, &login)),
+    let rows = rows_of(env.cfg(), &accounts);
+    let logins: Vec<String> = rows
+        .iter()
+        .map(|row| crate::run::seats::login_named(&row.name, || row.id.clone()))
+        .collect();
+    let readings: Vec<_> = logins
+        .iter()
+        .map(|login| match &book {
+            Some(book) => Some(crate::run::standing::kept_reading(book, login)),
             None if !kept => Some(crate::run::standing::Reading::default()),
             None => None,
-        };
+        })
+        .collect();
+    // An account whose usage shows names its models too, from the list it gives now.
+    let wanted: Vec<(String, AccountConfig)> = rows
+        .iter()
+        .zip(&readings)
+        .filter(|(_, usage)| usage.as_ref().is_some_and(|usage| usage.read_at.is_some()))
+        .filter_map(|(row, _)| {
+            let account = if row.name == coqui_acp_api::LOCAL_ACCOUNT {
+                row.agent.as_deref().map(AccountConfig::local)
+            } else {
+                env.cfg().config.accounts.get(&row.name).cloned()
+            };
+            Some((row.name.clone(), account?))
+        })
+        .collect();
+    let listed = crate::options::account_listings(env.cfg().config, &accounts, &wanted);
+    for ((mut row, login), usage) in rows.into_iter().zip(logins).zip(readings) {
+        let models = wanted
+            .iter()
+            .position(|(name, account)| {
+                *name == row.name
+                    && (name != coqui_acp_api::LOCAL_ACCOUNT || account.usage_id() == row.id)
+            })
+            .map(|at| {
+                let report = book
+                    .as_ref()
+                    .and_then(|book| book.reading(&login))
+                    .and_then(|last| last.report);
+                let now = crate::usage_splice::unix_now();
+                Typed(crate::model_families::of(&listed[at], report.as_ref(), now))
+            });
         // A login folder in an id is shown by its plain path; the reading above was looked up by the id as it is kept.
         row.id = crate::run::seats::shown_login(&row.id).into_owned();
         let line = match format {
@@ -459,6 +496,7 @@ pub(crate) fn list(env: &Env<'_>, format: Format) -> Result<(), Failed> {
                 row: &row,
                 login: &crate::run::seats::shown_login(&login),
                 usage: usage.as_ref(),
+                models: models.as_ref(),
             })
             .unwrap_or_default(),
             Format::Text => {
@@ -478,6 +516,11 @@ pub(crate) fn list(env: &Env<'_>, format: Format) -> Result<(), Failed> {
         };
         env.front.print(&line).map_err(Failed::run)?;
         if format == Format::Text {
+            if let Some(models) = &models {
+                env.front
+                    .print(&format!("  {}", crate::model_families::text(&models.0)))
+                    .map_err(Failed::run)?;
+            }
             for warning in &row.warnings {
                 env.front
                     .print(&format!("non-default: {warning}"))
@@ -504,6 +547,9 @@ struct ListedRow<'a> {
     login: &'a str,
     /// `None` when the home's runs' database could not be opened.
     usage: Option<&'a crate::run::standing::Reading>,
+    /// The model families the account offers, for an account whose usage shows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    models: Option<&'a Typed<crate::model_families::AccountModels>>,
 }
 
 /// One login folder as `list` shows it.

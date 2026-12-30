@@ -226,6 +226,9 @@ pub(crate) struct UsageRow {
     pub details: Option<Details>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub provider: Option<String>,
+    /// The model families the account offers, from its own list, with what the report says of each.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub models: Option<Typed<crate::model_families::AccountModels>>,
 }
 
 /// What `usage/read` answers.

@@ -41,6 +41,70 @@ final class _Source implements UsageSource {
   Future<Object?> summary(Map<String, Object?> params) async => const {};
 }
 
+/// A host that answers each account's read with the row given for its name, or fails it.
+final class _Reads implements UsageSource, UsageReader {
+  final rows = <String, Map<String, Object?>>{};
+  Object? failure;
+
+  @override
+  String get name => 'Laptop';
+
+  @override
+  Future<List<Object?>> limits() async => const [];
+
+  @override
+  Future<Object?> summary(Map<String, Object?> params) async => const {};
+
+  @override
+  Future<Object?> read(String name, {String? harness, bool refresh = false}) async {
+    if (failure != null) throw failure!;
+    return rows[name];
+  }
+}
+
+Map<String, Object?> _families(List<(String, Object)> said, {String? staleBecause, int? ageSeconds}) => {
+  'families': [
+    for (final (name, left) in said) {'name': name, 'unlimited': left == 'unlimited', if (left is int) 'left_permille': left},
+  ],
+  'stale_because': ?staleBecause,
+  'age_seconds': ?ageSeconds,
+};
+
+/// An account whose limits cover some of its models, one whose provider reports none, and one whose models could not be listed.
+_Reads _scene() => _Reads()
+  ..rows['work'] = {
+    'supported': true,
+    'buckets': [_window('seven_day_opus', 'Weekly, Opus', 620, hours: 168, resetsIn: 4 * 86400)],
+    'models': _families([('claude-opus', 380), ('claude-sonnet', 'unlimited'), ('claude-haiku', 'unlimited')]),
+  }
+  ..rows['personal'] = {
+    'supported': false,
+    'unsupported_because': 'This key is billed by use.',
+    'buckets': <Object?>[],
+    'models': _families([('gpt', 'unknown'), ('gpt-codex', 'unknown')], staleBecause: 'the gateway returned HTTP 500', ageSeconds: 900),
+  }
+  ..rows['team'] = {
+    'supported': true,
+    'buckets': <Object?>[],
+    'models': {'families': <Object?>[], 'unknown_because': 'the gateway listed no model'},
+  };
+
+Future<UsageController> _read(_Reads host) async {
+  final accounts = AccountsController(
+    host: FakeAccountsHost(accounts: [
+      account('work', kind: 'claude-login', id: 'id-work'),
+      account('personal', kind: 'codex-login', harness: 'codex', id: 'id-personal'),
+      account('team', kind: 'claude-login', id: 'id-team'),
+    ]),
+    config: () => const CanoaConfig(),
+    change: (_) async {},
+  );
+  await accounts.refresh();
+  final usage = UsageController(sources: [host], accounts: accounts, now: () => _noon);
+  await usage.refresh();
+  return usage;
+}
+
 Map<String, Object?> _window(String id, String label, int usedPermille, {required int hours, required int resetsIn}) => {
   'id': id,
   'label': label,
@@ -251,6 +315,41 @@ void main() {
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/usage_limits_$label.png'));
     });
   }
+
+  testWidgets('each account names the model families it offers, with what is left, unlimited or unknown', (tester) async {
+    final usage = await _read(_scene());
+    await _pump(tester, usage, size: const Size(1280, 1300));
+    String said(String id, String family) => tester.widget<Text>(find.byKey(Key('usage-family $id $family'))).data!;
+    expect(said('id-work', 'claude-opus'), '38% left');
+    expect(said('id-work', 'claude-sonnet'), 'unlimited');
+    // An account whose provider offers no limits still names its models, as read the last time they could be.
+    expect(said('id-personal', 'gpt'), 'unknown');
+    expect(tester.widget<Text>(find.byKey(const Key('usage-families-stale id-personal'))).data, 'Listed 15m ago; could not be listed just now: the gateway returned HTTP 500');
+    expect(tester.widget<Text>(find.byKey(const Key('usage-families-unknown id-team'))).data, 'Models not listed: the gateway listed no model');
+    expect(find.byKey(const Key('usage-families-stale id-work')), findsNothing);
+    expect(tester.takeException(), isNull);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/usage_families_desktop.png'));
+  });
+
+  testWidgets('a read that fails keeps the families shown, and an answer that lists none drops them', (tester) async {
+    final host = _scene();
+    final usage = await _read(host);
+    host.failure = 'no link';
+    await usage.refresh();
+    expect(usage.all.firstWhere((each) => each.id == 'id-work').models!.families, hasLength(3));
+    host
+      ..failure = null
+      ..rows['work'] = {'supported': true, 'buckets': <Object?>[]};
+    await usage.refresh();
+    expect(usage.all.firstWhere((each) => each.id == 'id-work').models, isNull);
+  });
+
+  testWidgets('an account no list names is not titled by its id alone', (tester) async {
+    final usage = await _controller([_Source('Desktop', [_entry('id-elsewhere', _personal, readAgo: 60)])]);
+    await _pump(tester, usage);
+    expect(find.descendant(of: find.byKey(const Key('usage-account id-elsewhere')), matching: find.text('Account not on the list (id-elsewhere)')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('usage-account id-personal')), matching: find.text('personal')), findsOneWidget);
+  });
 
   testWidgets('Usage, Limits with an account no host has reported yet', (tester) async {
     final usage = await _controller([

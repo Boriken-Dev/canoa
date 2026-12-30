@@ -18,7 +18,9 @@ use serde::Serialize;
 
 use super::readings::Last;
 use super::seats::{Counted, SeatBook, shown_login};
-use crate::config::{Config, RoleConfig, RoleMember};
+use crate::config::{AccountConfig, Config, EntryKind, RoleConfig, RoleMember};
+use crate::control::typed_wire::Typed;
+use crate::model_families::AccountModels;
 use crate::options::limits::Endpoints;
 use crate::roles::switch::{Idle, Mover};
 use crate::roles::{self, Gather, MEMORY};
@@ -68,6 +70,9 @@ pub(crate) struct MemberRow {
     /// Why it would not: the kind (`Unavailable`, `AtCapacity`, `Refused`, `UsedUp`, `Held`) and the words.
     pub(crate) why_not: Option<WhyNot>,
     pub(crate) usage: Reading,
+    /// The model families the member's account offers, when its usage was read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) models: Option<Typed<AccountModels>>,
 }
 
 /// Why a member would not take a task now.
@@ -262,10 +267,74 @@ pub(crate) fn roles(
         Some(book) => super::readings::through(book, read),
         None => read(),
     }
-    Ok(listed
+    let mut rows: Vec<RoleRow> = listed
         .iter()
         .map(|(name, role, pool, gather)| role_row(config, book, (name, role), (pool, gather)))
-        .collect())
+        .collect();
+    drop(listed);
+    name_models(config, &store, book, &mut rows);
+    Ok(rows)
+}
+
+/// The account a member of `agent` runs on: the one it names, or the login of its harness.
+fn account_of(
+    config: &Config,
+    agent: &str,
+    account: Option<&str>,
+) -> Option<(String, AccountConfig)> {
+    if let Some(name) = account {
+        return Some((name.to_owned(), config.accounts.get(name)?.clone()));
+    }
+    let entry = config.entries.iter().find(|entry| entry.name == agent)?;
+    let EntryKind::Harness { harness, .. } = &entry.kind else {
+        return None;
+    };
+    Some((
+        coqui_acp_api::LOCAL_ACCOUNT.to_owned(),
+        AccountConfig::local(harness),
+    ))
+}
+
+/// Gives each member whose usage was read the model families its account offers, each account listed once.
+fn name_models(
+    config: &Config,
+    store: &Arc<crate::accounts::Accounts>,
+    book: Option<&Arc<SeatBook>>,
+    rows: &mut [RoleRow],
+) {
+    let mut wanted: Vec<(String, AccountConfig)> = Vec::new();
+    let mut places = Vec::new();
+    for (role, row) in rows.iter().enumerate() {
+        for (at, member) in row.members.iter().enumerate() {
+            if member.usage.read_at.is_none() {
+                continue;
+            }
+            let Some(named) = account_of(config, &member.agent, member.account.as_deref()) else {
+                continue;
+            };
+            let listed = wanted.iter().position(|each| *each == named);
+            let listed = listed.unwrap_or_else(|| {
+                wanted.push(named);
+                wanted.len() - 1
+            });
+            places.push((role, at, listed));
+        }
+    }
+    let listed = crate::options::account_listings(config, store, &wanted);
+    for (role, at, account) in places {
+        let member = &mut rows[role].members[at];
+        let login = super::seats::login_of(config, &member.agent, member.account.as_deref())
+            .unwrap_or_else(|| super::seats::agent_login(&member.agent));
+        let report = book
+            .and_then(|book| book.reading(&login))
+            .and_then(|last| last.report);
+        let now = crate::usage_splice::unix_now();
+        member.models = Some(Typed(crate::model_families::of(
+            &listed[account],
+            report.as_ref(),
+            now,
+        )));
+    }
 }
 
 fn role_row(
@@ -345,6 +414,7 @@ fn role_row(
                     .map(|each| each.active),
                 why_not,
                 usage: reading_of(book.and_then(|book| book.reading(login))),
+                models: None,
             }
         })
         .collect();
@@ -544,8 +614,30 @@ pub(crate) fn roles_text(rows: &[RoleRow]) -> Vec<String> {
                 lines.push(fit(&format!("      {state}")));
             }
             lines.extend(reading_lines(&member.usage));
+            if let Some(models) = &member.models {
+                lines.extend(wrapped(&crate::model_families::text(&models.0)));
+            }
         }
     }
+    lines
+}
+
+/// `text` under a member, broken at its commas to the listing's width.
+fn wrapped(text: &str) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    for part in text.split(", ") {
+        if line.is_empty() {
+            line = format!("      {part}");
+        } else if line.chars().count() + part.chars().count() + 2 < WIDTH {
+            line.push_str(", ");
+            line.push_str(part);
+        } else {
+            lines.push(fit(&format!("{line},")));
+            line = format!("        {part}");
+        }
+    }
+    lines.push(fit(&line));
     lines
 }
 

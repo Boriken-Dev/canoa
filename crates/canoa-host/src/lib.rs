@@ -56,6 +56,7 @@ mod local;
 mod loopback;
 mod makers;
 mod mcp_list;
+mod model_families;
 mod model_scope;
 mod named;
 pub mod native;
