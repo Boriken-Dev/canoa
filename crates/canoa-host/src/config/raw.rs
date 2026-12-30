@@ -498,7 +498,11 @@ pub(super) struct RawRoute {
 pub(super) fn network_of(raw: RawNetwork) -> Result<NetworkRoutes, ConfigError> {
     let refused = |what: &str| ConfigError::Invalid {
         entry: None,
-        what: format!("network: {what}"),
+        what: format!("[network]: {what}"),
+    };
+    let refused_route = |name: &str, what: &str| ConfigError::Invalid {
+        entry: None,
+        what: format!("[network.routes.{name}]: {what}"),
     };
     let named = |name: &str, key: &str| {
         if name.trim().is_empty() {
@@ -518,27 +522,31 @@ pub(super) fn network_of(raw: RawNetwork) -> Result<NetworkRoutes, ConfigError> 
     let mut routes = IndexMap::new();
     for (name, route) in raw.routes {
         if let Some(why) = canoa::config_store::id_problem(&name) {
-            return Err(refused(&format!("route {name}: {why}")));
+            return Err(refused_route(&name, &why));
         }
         if name == SYSTEM_ROUTE || name == DIRECT_ROUTE {
-            return Err(refused(&format!(
-                "{name} is a route every host has: it needs no table, and its name is not given to another"
-            )));
+            return Err(refused_route(
+                &name,
+                "every host has this route: it needs no table, and its name is not given to another",
+            ));
         }
         let provider = route
             .provider
             .filter(|provider| !provider.trim().is_empty())
-            .ok_or_else(|| refused(&format!("route {name} names no provider")))?;
+            .ok_or_else(|| refused_route(&name, "it names no provider"))?;
         // A route's settings reach the `network_route` provider as the JSON object its kind carries: the one place they are made.
         let settings = guatiao_serde::adapt::from_value::<serde_json::Value>(&Value::from(
             route.settings.unwrap_or_default(),
         ))
-        .map_err(|_| refused(&format!("route {name}: its settings cannot be read")))?;
+        .map_err(|_| refused_route(&name, "its settings cannot be read"))?;
         for scope in &route.share_with {
             if !RouteConfig::scope_ok(scope) {
-                return Err(refused(&format!(
-                    "route {name}: share_with names {scope}, which is none of host, account:NAME, account:*, session:* or *"
-                )));
+                return Err(refused_route(
+                    &name,
+                    &format!(
+                        "share_with names {scope}, which is none of host, account:NAME, account:*, session:* or *"
+                    ),
+                ));
             }
         }
         routes.insert(

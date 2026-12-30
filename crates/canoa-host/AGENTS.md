@@ -191,7 +191,7 @@ The descriptions the host answers (a provider's form, a Store type's source, an 
 
 ## Errors
 
-- `ConfigError` (`#[non_exhaustive]`): `Read { path, source }`; `Parse { line, column, what }`, 1-based, `what` in the schema's words; `Invalid { entry, what }`. No variant quotes a value from the file; an entry's name is quoted.
+- `ConfigError` (`#[non_exhaustive]`): `Read { path, source }`; `Parse { line, column, what }`, 1-based, `what` in the schema's words; `Invalid { entry, what }`, shown as `host entry NAME: what`, or with no entry as `[host]: what`, unless `what` opens with `[`, naming its own table (`[network.routes.corp]: it names no provider`), and is shown alone. No variant quotes a value from the file; an entry's name is quoted.
 - `ProviderError` (`#[non_exhaustive]`): `Load(String)`, `Source(String)`, `Missing`, `WrongKind`, `NeedsConfiguration`, `TakesNoSettings`, `Settings(String)` (names a setting, never its value, unless the provider's own words do), `HostLine(&'static str)`, `Transport(io::Error)`, `Facade(String)`.
 - `PeersError` (`#[non_exhaustive]`): `NotAnId`, `NotWaiting`, `AlreadyAccepted`, `Store(String)`.
 - `WebError` (`#[non_exhaustive]`): see "The web app". `source()` is the `io::Error` of `Listen`.

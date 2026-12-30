@@ -1009,11 +1009,12 @@ pub enum ConfigError {
         /// What was wrong, in words of the schema's.
         what: String,
     },
-    /// An entry, or `[host]` itself when `entry` is `None`, has a setting the host refuses.
+    /// An entry, `[host]`, or a table outside it has a setting the host refuses.
     Invalid {
         /// The entry's name.
         entry: Option<String>,
-        /// Which setting and why.
+        /// Which setting and why. With no `entry`, one that names its table itself starts with it (`[network]: ...`); any
+        /// other is about `[host]`.
         what: String,
     },
 }
@@ -1046,6 +1047,7 @@ impl fmt::Display for ConfigError {
                 entry: Some(entry),
                 what,
             } => write!(f, "host entry {entry}: {what}"),
+            Self::Invalid { entry: None, what } if what.starts_with('[') => f.write_str(what),
             Self::Invalid { entry: None, what } => write!(f, "[host]: {what}"),
         }
     }

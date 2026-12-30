@@ -32,7 +32,7 @@ impl ClientCertificates {
     /// `{"certificates": [{"thumbprint", "subject", "issuer", "not_after", "source"}]}`, the ones expiring last first: `thumbprint`
     /// is the SHA-256 of the certificate in lower-case hex, which a network item names a certificate by; `not_after` is seconds since
     /// the Unix epoch; `source` says where it is held (the operating system's keystore, a PKCS#11 token, or the file
-    /// `[host.network] client_certificate` names).
+    /// a route's `client_certificate` names).
     pub(crate) fn list(&self) -> Value {
         let network = self.network.clone().unwrap_or_else(Network::current);
         let certificates: Vec<Value> = network

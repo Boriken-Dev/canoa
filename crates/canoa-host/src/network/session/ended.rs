@@ -93,7 +93,7 @@ fn insisting(ca: &Ca) -> (TlsServer, Leaf, Leaf) {
     (origin, server, ca.issue_client("Alice Example"))
 }
 
-/// A network that trusts `ca` and presents `client` from a file, as `[host.network]` says.
+/// A network that trusts `ca` and presents `client` from a file, as a route's settings say.
 fn with_file(ca: &Ca, client: &Leaf, dir: &Dir) -> Arc<Network> {
     let (roots, identity) = (dir.0.join("ca.pem"), dir.0.join("client.pem"));
     fs::write(&roots, ca.pem()).expect("writes");

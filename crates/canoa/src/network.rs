@@ -4,7 +4,7 @@
 //!
 //! [`Network`] is the one place an HTTP client is built, so every fetch follows the same rules,
 //! and the one place the proxy variables of a program Canoa starts are decided. The host installs
-//! the person's `[host.network]` with [`Network::install`]; until then [`Network::current`] is the
+//! the person's `[network]` route with [`Network::install`]; until then [`Network::current`] is the
 //! system's.
 
 use alloc::string::String;
@@ -43,7 +43,7 @@ pub use coqui_syshttp::{
 /// How long the variables made for a program stay as they are before the system is asked again.
 const CHILD_CACHE: Duration = Duration::from_secs(60);
 
-/// Where requests are sent: what `[host.network] proxy` says.
+/// Where requests are sent: what a route's `proxy` settings say.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ProxyChoice {
@@ -70,8 +70,8 @@ pub enum ProxyChoice {
     Pac(String),
 }
 
-/// Which client certificate is sent when a server asks for one: what `[host.network]
-/// client_certificate` says.
+/// Which client certificate is sent when a server asks for one: what a route's
+/// `client_certificate` setting says.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ClientCertificate {
@@ -85,7 +85,7 @@ pub enum ClientCertificate {
     File(PathBuf),
 }
 
-/// Whose git TLS library a git run uses: what `[host.network] git_tls` says.
+/// Whose git TLS library a git run uses: what a route's `git_tls` setting says.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum GitTls {
@@ -97,7 +97,7 @@ pub enum GitTls {
     Git,
 }
 
-/// What `[host.network]` says. The default follows the system in everything.
+/// What a route's settings say. The default follows the system in everything.
 #[derive(Debug, Clone, Default)]
 #[non_exhaustive]
 pub struct NetworkSettings {

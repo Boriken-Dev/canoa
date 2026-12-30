@@ -449,3 +449,49 @@ fn pair_listens_beyond_loopback_when_told_to_and_says_so_as_configuration() {
     );
     assert!(line.contains("non-default"), "{line}");
 }
+
+/// What a `[network]` setting stops the start with names the table the person wrote and the setting, and no other table.
+#[test]
+fn a_bad_route_setting_is_reported_under_its_own_table() {
+    let said = |network: &str| {
+        let scratch = Scratch::new();
+        let config = scratch.0.join("canoa.cfg");
+        let agent = example("stdio_agent", false);
+        std::fs::write(
+            &config,
+            format!(
+                "{network}\n[host.agents.echo]\nprogram = {}\n",
+                quoted(&agent.display().to_string())
+            ),
+        )
+        .expect("canoa.cfg is written");
+        let output = host_command()
+            .args(["serve", "--until-stdin-closes", "--config"])
+            .arg(&config)
+            .env("AGENTIC_PEER_HOME", scratch.0.join("home"))
+            .stdin(std::process::Stdio::null())
+            .output()
+            .expect("canoa runs");
+        assert!(!output.status.success(), "it started");
+        String::from_utf8_lossy(&output.stderr).into_owned()
+    };
+    let unknown = said(
+        "[network]\nroute = \"slow\"\n[network.routes.slow]\nprovider = \"pac\"\nsettings = { url = \"http://127.0.0.1:1/\" }",
+    );
+    assert!(
+        unknown.contains("canoa: [network.routes.slow]: settings: ") && unknown.contains("url"),
+        "{unknown}"
+    );
+    assert!(!unknown.contains("[host"), "{unknown}");
+    let ghost = said("[network]\nroute = \"ghost\"");
+    assert!(
+        ghost.contains("canoa: [network]: route ghost: the host names it"),
+        "{ghost}"
+    );
+    let nameless = said("[network.routes.bare]");
+    assert!(
+        nameless.contains("[network.routes.bare]: it names no provider")
+            && !nameless.contains("[host"),
+        "{nameless}"
+    );
+}

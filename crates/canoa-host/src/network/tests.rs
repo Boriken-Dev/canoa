@@ -1,4 +1,4 @@
-//! Every fetch and every program the host starts follows `[host.network]`, over loopback stand-ins: a proxy that wants a login, a TLS
+//! Every fetch and every program the host starts follows `[network]`, over loopback stand-ins: a proxy that wants a login, a TLS
 //! server that may ask for a client certificate, and a test CA. No test installs the process's network.
 #![allow(
     clippy::std_instead_of_core,

@@ -576,17 +576,19 @@ fn install_state(config: &Config, state: State) -> Result<Opening, ConfigError> 
     let endpoints = network.endpoints.clone();
     // A name no route answers to, or a provider no library offers, is known without opening anything: it stops the start,
     // and leaves the routes in force as they are.
-    definition(&state, &state.default, "host")
-        .and_then(|(provider, settings)| {
-            state
-                .catalog()
-                .instance(&provider, &settings)
-                .map(drop)
-                .map_err(|why| failure(&state.default, FailureKind::Settings, why))
-        })
-        .map_err(|error| ConfigError::Invalid {
-            entry: None,
-            what: format!("network: {error}"),
+    let refused = |what: String| ConfigError::Invalid { entry: None, what };
+    let (provider, settings) = definition(&state, &state.default, "host")
+        .map_err(|error| refused(format!("[network]: {error}")))?;
+    state
+        .catalog()
+        .instance(&provider, &settings)
+        .map_err(|why| {
+            let name = &state.default;
+            refused(if state.routes.contains_key(name) {
+                format!("[network.routes.{name}]: {why}")
+            } else {
+                format!("[network]: route {name}: {why}")
+            })
         })?;
     follow::follow(None, None);
     *HELD.lock().unwrap_or_else(PoisonError::into_inner) = None;

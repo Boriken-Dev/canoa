@@ -10,7 +10,7 @@ The translations are pure functions of JSON, and an [`Engine`] is what runs a mo
 
 | Feature | Adds | Default |
 | --- | --- | --- |
-| `daemon` | `daemon::DaemonEngine`: chat completions to the Foundry Local service the person runs, by HTTP on loopback, through `canoa::network` (loopback goes direct unless `[host.network]` says otherwise) | on |
+| `daemon` | `daemon::DaemonEngine`: chat completions to the Foundry Local service the person runs, by HTTP on loopback, through `canoa::network` (loopback goes direct unless `[network]` says otherwise) | on |
 | `sdk` | `sdk::SdkEngine`: the Foundry Local Rust SDK, with the native library loaded into this process. It brings `reqwest` with the system's TLS library (OpenSSL on Linux), `hyper`, `tokio` and `async-openai` | off |
 
 ## Exports

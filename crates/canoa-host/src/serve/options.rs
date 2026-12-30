@@ -273,9 +273,9 @@ pub enum ServeError {
     },
     /// The host's ledger could not be opened.
     Control(control::ControlError),
-    /// `[host.network]` cannot be used.
+    /// The default route of `[network]` cannot be used.
     Network {
-        /// Why; names a key, never a value.
+        /// The table and why; names a key, never a value.
         what: String,
     },
     /// An agent entry's `usage` names a reader that no bundled agent and no library or source of canoa.cfg offers.
@@ -314,7 +314,7 @@ impl fmt::Display for ServeError {
             }
             Self::Policy { entry, what } => write!(f, "host entry {entry}: {what}"),
             Self::Accounts { what } => write!(f, "[host.accounts]: {what}"),
-            Self::Network { what } => write!(f, "[host.network]: {what}"),
+            Self::Network { what } => f.write_str(what),
             Self::Usage { entry, what } => {
                 write!(
                     f,

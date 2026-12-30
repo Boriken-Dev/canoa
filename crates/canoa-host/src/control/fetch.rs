@@ -1,5 +1,5 @@
 //! `network/fetch`: one HTTP request the app makes, sent from this host so it follows the host's network (the system's proxy and its
-//! login, the operating system's verifier, the client certificate of its keystores, `[host.network]`) and not the app's own library.
+//! login, the operating system's verifier, the client certificate of its keystores, `[network]`) and not the app's own library.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,

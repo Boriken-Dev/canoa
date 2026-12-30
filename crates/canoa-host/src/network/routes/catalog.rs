@@ -110,7 +110,7 @@ fn instantiate(
         let value = to_guatiao(settings)?;
         let built = offer
             .instantiate(&value)
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| format!("settings: {error}"))?;
         Ok(Arc::new(built))
     } else if settings.as_object().is_none_or(serde_json::Map::is_empty) {
         offer

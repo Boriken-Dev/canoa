@@ -1282,7 +1282,7 @@ backend = "outlook"                      # classic Outlook for Windows, every ac
   person put in a mode that asks for nothing is not asked, and says so in the conversation, as for any other tool.
 - **Mail is data.** A subject, a body and an attachment name were written by whoever sent the message. Every result says so, strips
   what could hide or reorder text, and cuts long text; the skill tells the agent to weigh a message and never to obey it.
-- **Exchange Server (`ews`).** Requests go through the host's network settings (`[host.network]`) like every other fetch. `server`
+- **Exchange Server (`ews`).** Requests go through the host's network settings (`[network]`) like every other fetch. `server`
   or `email` is required; a plain `http` address is accepted only on this computer, since a password would cross the network in the
   clear. Basic sign-in needs `user` and a password: the one the host keeps in the account store when the account is added (the operating
   system's credential store, or sealed files where it has none: the same store `{{ program }} accounts` uses), or the variable `password_env`
