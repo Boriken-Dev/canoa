@@ -3,6 +3,7 @@
 //! requests, is not written here.
 
 use core::sync::atomic::{AtomicU64, Ordering};
+use core::time::Duration;
 use std::fs;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
@@ -90,6 +91,28 @@ fn make_beside(beside: &Path, target: &Path, bytes: &[u8], mode: u32) -> io::Res
     file.sync_all()
 }
 
+/// How long a step is tried again while Windows says that the file is in use.
+const IN_USE_WAIT: Duration = Duration::from_secs(1);
+
+/// What `step` answers, tried again for up to a second while Windows refuses it because the file is in use: a file cannot be
+/// replaced while a reader has it open, nor read at the moment it is replaced. Elsewhere it is tried once.
+pub(crate) fn unless_in_use<T>(mut step: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    let began = std::time::Instant::now();
+    loop {
+        match step() {
+            Err(error)
+                if cfg!(windows)
+                    // ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION
+                    && matches!(error.raw_os_error(), Some(5 | 32))
+                    && began.elapsed() < IN_USE_WAIT =>
+            {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            done => return done,
+        }
+    }
+}
+
 /// Puts the finished file `beside` in the place of `target`, which is then the new text whole, never part of it. On Windows a file
 /// that exists is replaced with its access list, which a file made beside it would not have.
 fn put_in_place(beside: &Path, target: &Path, keep_access: bool) -> io::Result<()> {
@@ -97,9 +120,9 @@ fn put_in_place(beside: &Path, target: &Path, keep_access: bool) -> io::Result<(
     let _ = keep_access;
     #[cfg(windows)]
     if keep_access && target.is_file() {
-        return native::replace(beside, target);
+        return unless_in_use(|| native::replace(beside, target));
     }
-    fs::rename(beside, target)
+    unless_in_use(|| fs::rename(beside, target))
 }
 
 #[cfg(windows)]
@@ -224,6 +247,36 @@ mod tests {
         assert_eq!(fs::read_to_string(&fresh).expect("read"), "first");
         assert!(leftovers(&dir.0).is_empty(), "{:?}", leftovers(&dir.0));
         assert!(leftovers(&dir.0.join("deeper")).is_empty());
+    }
+
+    /// A file another program holds open is written and read once that program lets go of it.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_in_use_for_a_moment_is_written_and_read_all_the_same() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+
+        let dir = Dir::new("in-use");
+        let path = dir.0.join("canoa.cfg");
+        fs::write(&path, "old").expect("written");
+        let hold = || {
+            let held = fs::OpenOptions::new()
+                .read(true)
+                .share_mode(0)
+                .open(&path)
+                .expect("held");
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(100));
+                drop(held);
+            })
+        };
+        let holder = hold();
+        write_file(&path, b"new", 0o600).expect("replaced");
+        holder.join().expect("let go");
+        let holder = hold();
+        let text = unless_in_use(|| fs::read_to_string(&path)).expect("read");
+        holder.join().expect("let go");
+        assert_eq!(text, "new");
+        assert!(leftovers(&dir.0).is_empty(), "{:?}", leftovers(&dir.0));
     }
 
     #[test]

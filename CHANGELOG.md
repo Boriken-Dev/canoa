@@ -760,7 +760,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
-- **A command and a running host that save canoa.cfg at the same moment no longer undo each other.** A change waits up to 10 seconds for another one, and leaves an empty `.canoa.cfg.lock` beside the file.
+- **A command and a running host that save canoa.cfg at the same moment no longer undo each other.** A change waits up to 10 seconds for another one, and leaves an empty `.canoa.cfg.lock` beside the file. On Windows a file that is being read for a moment no longer makes a save fail.
 - **The desktop app asks for a passkey only for the portal's own site.**
 - **The work of drawing a reply no longer grows the longer the app runs.** Each redraw of a message added an entry to a list that is searched for the parts of every message.
 - **An empty model list no longer replaces a good one.** A service or program that answers with no models, or with entries that have no id, is taken as a failed reading: the list you had stays, and the reason is shown.

@@ -19,7 +19,7 @@ use crate::cli::Failed;
 use crate::config::{AccountConfig, Config};
 
 pub(crate) fn read_cfg(path: &Path) -> Result<String, Failed> {
-    match fs::read_to_string(path) {
+    match crate::replace::unless_in_use(|| fs::read_to_string(path)) {
         Ok(text) => Ok(text),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
         Err(error) => Err(Failed::run(format!("{}: {error}", path.display()))),
