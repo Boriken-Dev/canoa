@@ -415,6 +415,14 @@ struct ScriptedModels {
     answer: Arc<std::sync::Mutex<Result<ModelListing, String>>>,
 }
 
+/// What a stand-in account may carry in canoa.cfg.
+#[derive(coqui_acp_api::guatiao::FromValue, coqui_acp_api::guatiao::Schema)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+#[allow(dead_code, reason = "only its schema is read")]
+struct ScriptedSettings {
+    address: Option<String>,
+}
+
 impl coqui_acp_api::AccountProviderOffers for ScriptedModels {}
 
 impl coqui_acp_api::AccountProvider for ScriptedModels {
@@ -424,10 +432,11 @@ impl coqui_acp_api::AccountProvider for ScriptedModels {
 
     fn offers(&self) -> Result<coqui_acp_api::AccountOffer, ProviderError> {
         let mut offer = coqui_acp_api::AccountOffer::new();
-        offer.kinds = vec![
-            coqui_acp_api::AccountKindInfo::new(self.kind, "Scripted")
-                .provides([coqui_acp_api::standard::ANTHROPIC_API]),
-        ];
+        let mut kind = coqui_acp_api::AccountKindInfo::new(self.kind, "Scripted")
+            .provides([coqui_acp_api::standard::ANTHROPIC_API]);
+        kind.settings = <ScriptedSettings as coqui_acp_api::guatiao::Schema>::schema()
+            .expect("a derived schema builds");
+        offer.kinds = vec![kind];
         Ok(offer)
     }
 
@@ -707,6 +716,46 @@ fn a_good_model_list_stays_with_its_age_and_reason_after_empty_idless_or_error()
             .collect::<Vec<_>>(),
         ["model-gamma"]
     );
+}
+
+#[test]
+fn a_list_is_not_kept_for_an_account_whose_settings_name_another_server() {
+    let (dir, _, store, answer, _guard) = scripted_setup(
+        "scripted-moved",
+        "id-scripted-moved",
+        Ok(ModelListing::of(vec![ModelInfo::new("model-alpha")])),
+    );
+    let at = |address: &str| {
+        Config::from_str_in(
+            &format!(
+                "[host.agents.Claude]\nharness = \"claude\"\naccounts = [\"gw\"]\n\
+                 [host.accounts.gw]\nkind = \"scripted-moved\"\nid = \"id-scripted-moved\"\n\
+                 settings = {{ address = \"{address}\" }}\n"
+            ),
+            &dir.0,
+        )
+        .expect("parses")
+    };
+    let ask = |config: &Config, now: i64| {
+        entry_with(
+            config,
+            "Claude",
+            &Asking {
+                account: Some(("gw".to_owned(), Arc::clone(&store))),
+                now: Some(now),
+                ..Asking::default()
+            },
+        )
+        .expect("an entry")
+    };
+    let t0 = 1_700_000_000;
+    let first = at("https://one.example");
+    let good = ask(&first, t0);
+    assert!(good.known, "{good:?}");
+    *answer.lock().expect("lock") = Err("gateway returned HTTP 500".to_owned());
+    assert!(ask(&first, t0 + 700).stale_because.is_some());
+    let moved = ask(&at("https://two.example"), t0 + 800);
+    assert!(!moved.known && moved.stale_because.is_none(), "{moved:?}");
 }
 
 #[test]

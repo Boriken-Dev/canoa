@@ -916,6 +916,11 @@ fn applied_as(
         .unwrap_or_default()
 }
 
+/// `value` written out whole, for a digest: `Debug` of a value names only its type. It may hold a secret, so hash it and nothing else.
+pub(crate) fn written(value: &Value) -> String {
+    serde_json::to_string(&guatiao_serde::Serializable::from(value)).unwrap_or_default()
+}
+
 fn settings_value(settings: Option<&Settings>) -> Value {
     match settings {
         Some(settings) => Value::from(settings.as_map().clone()),
@@ -1027,10 +1032,10 @@ impl Held {
         use core::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         format!(
-            "{:?}\0{:?}\0{:?}\0{:?}\0{:?}",
-            self.grant.settings,
+            "{}\0{:?}\0{:?}\0{:?}\0{:?}",
+            written(&self.grant.settings),
             self.grant.provides,
-            self.harness_settings,
+            self.harness_settings.as_ref().map(written),
             self.credential,
             self.keys
         )
