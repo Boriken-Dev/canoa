@@ -141,8 +141,9 @@ fn connection(
         }
         head.push_str("\r\n");
         writer.write_all(head.as_bytes())?;
-        writer.write_all(&answer.body)?;
+        // Counted first: whoever reads the body may ask for the count at once.
         bytes.fetch_add(answer.body.len(), Ordering::SeqCst);
+        writer.write_all(&answer.body)?;
     }
 }
 
