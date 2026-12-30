@@ -824,6 +824,7 @@ pub(crate) fn add_with(
     if outcome.kind == coqui_acp_api::HARNESS_LOGIN
         && let Some(harness) = &listed.harness
     {
+        crate::options::forget_listed(Some(harness), coqui_acp_api::LOCAL_ACCOUNT);
         return Ok(Added {
             name: coqui_acp_api::LOCAL_ACCOUNT.to_owned(),
             provider: listed.id.clone(),

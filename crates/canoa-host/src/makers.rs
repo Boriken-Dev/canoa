@@ -474,6 +474,11 @@ pub(crate) mod stand_ins {
         Guard
     }
 
+    /// The makers named for this thread, for a thread it starts to name again.
+    pub(crate) fn named() -> Vec<Maker> {
+        NAMED.with(|named| named.borrow().clone())
+    }
+
     /// Takes the named makers away when it drops.
     pub(crate) struct Guard;
 

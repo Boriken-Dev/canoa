@@ -8,7 +8,8 @@
 use canoa::reach::HostReach;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use canoa::gateway::{GatewayInfo, GatewayLease, GatewayRequest, ModelGateway};
 use canoa_foundry::FoundryAccounts;
@@ -16,14 +17,15 @@ use canoa_foundry::account::KIND;
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::{Credentials, ModelInfo, ModelListing, ProcessSpawner};
 
-use super::{Asking, account_listing, entry_with};
+use super::limits::Endpoints;
+use super::{Asking, NotRead, account_listing, account_listings, entry_with, through, unix_now};
 use crate::accounts::Accounts;
 use crate::accounts::store::FileStore;
 use crate::config::Config;
 use crate::gateways::Offer;
 
 /// A directory of its own that goes with the test.
-struct Dir(PathBuf);
+pub(crate) struct Dir(PathBuf);
 
 impl Dir {
     fn new() -> Self {
@@ -412,7 +414,35 @@ fn the_program_started_to_read_usage_leaves_by_the_accounts_route_or_is_not_star
 /// last-good-with-age fallback for providers not ours.
 struct ScriptedModels {
     kind: &'static str,
-    answer: Arc<std::sync::Mutex<Result<ModelListing, String>>>,
+    answer: Answer,
+    behaviour: Arc<Behaviour>,
+}
+
+/// What a stand-in maker answers next.
+pub(crate) type Answer = Arc<std::sync::Mutex<Result<ModelListing, String>>>;
+
+/// What a stand-in maker does besides answering.
+#[derive(Default)]
+pub(crate) struct Behaviour {
+    /// Its logins are replaced when used.
+    rotates: bool,
+    /// How often its list was asked.
+    calls: AtomicU64,
+    /// While set, its list is answered only after half a minute.
+    pub(crate) hangs: AtomicBool,
+}
+
+impl Behaviour {
+    fn rotating() -> Arc<Self> {
+        Arc::new(Self {
+            rotates: true,
+            ..Self::default()
+        })
+    }
+
+    fn calls(&self) -> u64 {
+        self.calls.load(Ordering::SeqCst)
+    }
 }
 
 /// What a stand-in account may carry in canoa.cfg.
@@ -434,6 +464,7 @@ impl coqui_acp_api::AccountProvider for ScriptedModels {
         let mut offer = coqui_acp_api::AccountOffer::new();
         let mut kind = coqui_acp_api::AccountKindInfo::new(self.kind, "Scripted")
             .provides([coqui_acp_api::standard::ANTHROPIC_API]);
+        kind.rotates = self.behaviour.rotates;
         kind.settings = <ScriptedSettings as coqui_acp_api::guatiao::Schema>::schema()
             .expect("a derived schema builds");
         offer.kinds = vec![kind];
@@ -508,6 +539,11 @@ impl coqui_acp_api::AccountProvider for ScriptedModels {
         _: Object<dyn ProcessSpawner>,
         _: Object<dyn coqui_acp_api::AccountKeeper>,
     ) -> Result<ModelListing, ProviderError> {
+        self.behaviour.calls.fetch_add(1, Ordering::SeqCst);
+        let until = Instant::now() + Duration::from_secs(30);
+        while self.behaviour.hangs.load(Ordering::SeqCst) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
         match self.answer.lock().expect("lock").clone() {
             Ok(listing) => Ok(listing),
             Err(why) => Err(ProviderError::new(
@@ -532,6 +568,34 @@ fn scripted_setup(
     account_id: &str,
     first: Result<ModelListing, String>,
 ) -> Scripted {
+    scripted_with(kind, account_id, first, Arc::default())
+}
+
+/// Serves a stand-in maker of accounts of `kind` to this thread until the guard drops.
+pub(crate) fn scripted_maker(
+    kind: &'static str,
+    answer: Answer,
+    behaviour: Arc<Behaviour>,
+) -> crate::makers::stand_ins::Guard {
+    let provider: Arc<dyn coqui_acp_api::AccountProvider> = Arc::new(ScriptedModels {
+        kind,
+        answer,
+        behaviour,
+    });
+    let offers = provider.offers().expect("offers");
+    crate::makers::stand_ins::serving(vec![crate::makers::Maker::new(
+        "scripted_accounts",
+        offers,
+        provider,
+    )])
+}
+
+fn scripted_with(
+    kind: &'static str,
+    account_id: &str,
+    first: Result<ModelListing, String>,
+    behaviour: Arc<Behaviour>,
+) -> Scripted {
     let dir = Dir::new();
     let root = dir.0.join("accounts");
     let store = Accounts::with_store(root.clone(), Box::new(FileStore::new(root))).expect("opens");
@@ -543,16 +607,7 @@ fn scripted_setup(
         )
         .expect("stored");
     let answer = Arc::new(std::sync::Mutex::new(first));
-    let provider: Arc<dyn coqui_acp_api::AccountProvider> = Arc::new(ScriptedModels {
-        kind,
-        answer: Arc::clone(&answer),
-    });
-    let offers = provider.offers().expect("offers");
-    let guard = crate::makers::stand_ins::serving(vec![crate::makers::Maker::new(
-        "scripted_accounts",
-        offers,
-        provider,
-    )]);
+    let guard = scripted_maker(kind, Arc::clone(&answer), behaviour);
     let config = Config::from_str_in(
         &format!(
             "[host.agents.Claude]\nharness = \"claude\"\naccounts = [\"gw\"]\n\
@@ -692,17 +747,45 @@ fn a_good_model_list_stays_with_its_age_and_reason_after_empty_idless_or_error()
         );
     }
 
-    // A credential stored again (a renewal) asks afresh and still keeps the list when the provider fails.
-    store
-        .store_login(
+    // A renewal is the same login: the list is asked for afresh and kept when the provider fails.
+    store.renewed(
+        1,
+        "id-scripted-keep",
+        &coqui_acp_api::AccountRenewal::new(
             "id-scripted-keep",
-            &Credentials::from_iter([("api_key", "k-renewed")]),
-            None,
-        )
-        .expect("stored");
+            1,
+            1,
+            Credentials::from_iter([("api_key", "k-renewed")]),
+        ),
+    );
+    assert_eq!(
+        store
+            .load("id-scripted-keep")
+            .expect("read")
+            .expect("kept")
+            .revision,
+        2
+    );
     let renewed = ask(t0 + 1_100);
     assert!(renewed.known, "{renewed:?}");
     assert_eq!(renewed.age_seconds, Some(1_100), "{renewed:?}");
+    // An old list cannot show that a model is absent.
+    assert!(good.refuses("gw", "model-zeta").is_some());
+    assert!(renewed.refuses("gw", "model-zeta").is_none(), "{renewed:?}");
+
+    // A sign-in may be another person's: the former login's list is forgotten.
+    store
+        .store_login(
+            "id-scripted-keep",
+            &Credentials::from_iter([("api_key", "k-other")]),
+            None,
+        )
+        .expect("stored");
+    let signed = ask(t0 + 1_150);
+    assert!(
+        !signed.known && signed.stale_because.is_none(),
+        "{signed:?}"
+    );
 
     // A fresh good answer replaces the stale list and clears the stale fields.
     *answer.lock().expect("lock") = Ok(ModelListing::of(vec![ModelInfo::new("model-gamma")]));
@@ -761,6 +844,221 @@ fn a_list_is_not_kept_for_an_account_whose_settings_name_another_server() {
     assert!(!moved.known && moved.stale_because.is_none(), "{moved:?}");
 }
 
+/// Holds the account `id` as a chat of another process does.
+fn held_by_a_chat(store: &Accounts, id: &str) -> std::fs::File {
+    let dir = store.account_dir(id);
+    std::fs::create_dir_all(&dir).expect("a directory");
+    let lease = std::fs::File::create(dir.join("lease")).expect("a lease file");
+    lease.try_lock().expect("held");
+    lease
+}
+
+/// What the composer is answered for the account `gw` at `now`, as a chat about to open on it asks.
+fn composed(config: &Config, store: &Arc<Accounts>, now: i64) -> super::Choices {
+    let asking = Asking {
+        account: Some(("gw".to_owned(), Arc::clone(store))),
+        now: Some(now),
+        ..Asking::default()
+    };
+    entry_with(config, "Claude", &asking).expect("an entry")
+}
+
+#[test]
+fn a_listing_never_takes_a_login_that_rotates() {
+    let behaviour = Behaviour::rotating();
+    let id = "id-scripted-rotating";
+    let (_dir, config, store, _answer, _guard) = scripted_with(
+        "scripted-rotating",
+        id,
+        Ok(ModelListing::of(vec![ModelInfo::new("model-alpha")])),
+        Arc::clone(&behaviour),
+    );
+    let account = config.accounts["gw"].clone();
+    let list = |now| account_listing(&config, ("gw", &account), &store, now, |_| ());
+    let t0 = 1_700_000_000;
+
+    let never = list(t0);
+    assert_eq!(behaviour.calls(), 0, "the login is not started");
+    assert!(
+        !store.account_dir(id).join("lease").exists(),
+        "no lease is taken"
+    );
+    assert_eq!(never.not_read, Some(NotRead::UntilChat));
+    assert_eq!(
+        never.listing.unknown_because.as_deref(),
+        Some("its models are listed once a chat has opened on it")
+    );
+    let lease = held_by_a_chat(&store, id);
+    let held = list(t0 + 1);
+    assert_eq!(held.not_read, Some(NotRead::InUse));
+    assert_eq!(
+        held.listing.unknown_because.as_deref(),
+        Some("in use by a chat")
+    );
+    assert_eq!(behaviour.calls(), 0);
+    drop(lease);
+
+    // What a chat on it listed is kept: as it is for ten minutes, held or not.
+    assert!(composed(&config, &store, t0 + 10).known);
+    let lease = held_by_a_chat(&store, id);
+    let fresh = list(t0 + 60);
+    assert!(
+        fresh.listing.known && fresh.stale_because.is_none() && fresh.not_read.is_none(),
+        "{:?}",
+        fresh.stale_because
+    );
+    let old = list(t0 + 710);
+    assert!(old.listing.known);
+    assert_eq!(old.stale_because.as_deref(), Some("in use by a chat"));
+    assert_eq!(old.age_seconds, Some(700));
+    assert_eq!(old.not_read, Some(NotRead::InUse));
+    // A session on it is scoped by no old list.
+    assert!(matches!(
+        crate::model_scope::Catalog::looked_up("gw".to_owned(), &old),
+        crate::model_scope::Asked::Unread { why, .. } if why.contains("is not applied")
+    ));
+    drop(lease);
+    assert_eq!(
+        list(t0 + 710).stale_because.as_deref(),
+        Some("its models are read again once a chat opens on it")
+    );
+    assert_eq!(behaviour.calls(), 1, "no listing started the login");
+}
+
+#[test]
+fn a_held_accounts_list_of_another_server_is_not_shown() {
+    let id = "id-scripted-held";
+    let (dir, _, store, _answer, _guard) = scripted_with(
+        "scripted-held",
+        id,
+        Ok(ModelListing::of(vec![ModelInfo::new("model-alpha")])),
+        Behaviour::rotating(),
+    );
+    let at = |address: &str| {
+        Config::from_str_in(
+            &format!(
+                "[host.agents.Claude]\nharness = \"claude\"\naccounts = [\"gw\"]\n\
+                 [host.accounts.gw]\nkind = \"scripted-held\"\nid = \"{id}\"\n\
+                 settings = {{ address = \"{address}\" }}\n"
+            ),
+            &dir.0,
+        )
+        .expect("parses")
+    };
+    let t0 = 1_700_000_000;
+    assert!(composed(&at("https://one.example"), &store, t0).known);
+    let _lease = held_by_a_chat(&store, id);
+    let moved = at("https://two.example");
+    let account = moved.accounts["gw"].clone();
+    let listed = account_listing(&moved, ("gw", &account), &store, t0 + 700, |_| ());
+    assert!(
+        !listed.listing.known && listed.stale_because.is_none(),
+        "{:?}",
+        listed.listing.models
+    );
+}
+
+#[test]
+fn the_usage_page_asks_a_service_once_in_ten_minutes_and_a_failing_one_once_a_minute() {
+    let behaviour = Arc::new(Behaviour::default());
+    let id = "id-scripted-page";
+    let (_dir, config, store, answer, _guard) = scripted_with(
+        "scripted-page",
+        id,
+        Ok(ModelListing::of(vec![ModelInfo::new("model-alpha")])),
+        Arc::clone(&behaviour),
+    );
+    let account = config.accounts["gw"].clone();
+    let list = |now| account_listing(&config, ("gw", &account), &store, now, |_| ());
+    let t0 = 1_700_000_000;
+    assert!(list(t0).listing.known);
+    // A change of the host or a renewal is no reason to ask a service again.
+    crate::setup::changed();
+    assert!(list(t0 + 599).stale_because.is_none());
+    assert_eq!(behaviour.calls(), 1);
+    assert!(list(t0 + 600).listing.known);
+    assert_eq!(behaviour.calls(), 2);
+
+    *answer.lock().expect("lock") = Err("gateway returned HTTP 500".to_owned());
+    assert!(list(t0 + 1_300).stale_because.is_some());
+    assert!(list(t0 + 1_359).stale_because.is_some());
+    assert_eq!(behaviour.calls(), 3);
+    assert!(list(t0 + 1_360).stale_because.is_some());
+    assert_eq!(behaviour.calls(), 4);
+}
+
+#[test]
+fn the_machines_own_login_is_not_started_again_for_a_list_just_read() {
+    let behaviour = Arc::new(Behaviour::default());
+    let dir = Dir::new();
+    let root = dir.0.join("accounts");
+    let store = Accounts::with_store(root.clone(), Box::new(FileStore::new(root))).expect("opens");
+    let answer = Arc::new(std::sync::Mutex::new(Ok(ModelListing::of(vec![
+        ModelInfo::new("model-alpha"),
+    ]))));
+    let _guard = scripted_maker(coqui_acp_api::HARNESS_LOGIN, answer, Arc::clone(&behaviour));
+    let config = Config::from_str_in("[host.agents.Claude]\nharness = \"claude\"\n", &dir.0)
+        .expect("parses");
+    let account = crate::config::AccountConfig::local("claude");
+    let list = |now| account_listing(&config, ("local", &account), &store, now, |_| ());
+    let t0 = 1_700_000_000;
+    let first = list(t0);
+    assert!(first.listing.known, "{:?}", first.listing.unknown_because);
+    // Something else of the host changes, which is no reason to start the program again.
+    crate::setup::changed();
+    assert!(list(t0 + 100).listing.known);
+    assert_eq!(behaviour.calls(), 1);
+}
+
+#[test]
+fn a_listing_of_accounts_waits_ten_seconds_for_their_models_and_no_more() {
+    let behaviour = Arc::new(Behaviour::default());
+    behaviour.hangs.store(true, Ordering::SeqCst);
+    let (_dir, config, store, _answer, _guard) = scripted_with(
+        "scripted-hung",
+        "id-scripted-hung",
+        Ok(ModelListing::of(vec![ModelInfo::new("model-alpha")])),
+        Arc::clone(&behaviour),
+    );
+    let wanted = [("gw".to_owned(), config.accounts["gw"].clone())];
+    let began = Instant::now();
+    let listed = account_listings(&config, &store, &wanted);
+    let waited = began.elapsed();
+    behaviour.hangs.store(false, Ordering::SeqCst);
+    assert!(waited < Duration::from_secs(25), "{waited:?}");
+    assert_eq!(
+        listed[0].listing.unknown_because.as_deref(),
+        Some("its provider had not listed its models in time")
+    );
+}
+
+#[test]
+fn a_pool_asks_again_for_a_list_that_was_an_old_one() {
+    let (_dir, config, store, answer, _guard) = scripted_setup(
+        "scripted-pooled",
+        "id-scripted-pooled",
+        Ok(ModelListing::of(vec![ModelInfo::new("model-alpha")])),
+    );
+    assert!(composed(&config, &store, unix_now() - 700).known);
+    let account = config.accounts["gw"].clone();
+    let built = through(
+        &config,
+        ("gw", &account),
+        &store,
+        &Endpoints::default(),
+        None,
+    )
+    .expect("built")
+    .built;
+    let ask = || crate::pools::gather::listed(&config, &built, "gw", &account, true);
+    *answer.lock().expect("lock") = Err("gateway returned HTTP 500".to_owned());
+    let old = ask();
+    assert!(old.stale_because.is_some(), "{old:?}");
+    *answer.lock().expect("lock") = Ok(ModelListing::of(vec![ModelInfo::new("model-beta")]));
+    let again = ask();
+    assert_eq!(again.models[0].id, "model-beta", "{again:?}");
+}
+
 #[test]
 fn an_accounts_models_are_listed_for_its_usage_with_no_session() {
     let (_dir, config, store, answer, _guard) = scripted_setup(
@@ -772,7 +1070,7 @@ fn an_accounts_models_are_listed_for_its_usage_with_no_session() {
         ])),
     );
     let account = config.accounts["gw"].clone();
-    let listed = account_listing(&config, ("gw", &account), &store);
+    let listed = account_listing(&config, ("gw", &account), &store, unix_now(), |_| ());
     let models = crate::model_families::of(&listed, None, 0);
     assert_eq!(
         models
@@ -800,7 +1098,7 @@ fn an_accounts_models_are_listed_for_its_usage_with_no_session() {
     )
     .expect("parses");
     let account = other.accounts["other"].clone();
-    let listed = account_listing(&other, ("other", &account), &store);
+    let listed = account_listing(&other, ("other", &account), &store, unix_now(), |_| ());
     let models = crate::model_families::of(&listed, None, 0);
     assert!(
         models.families.is_empty()

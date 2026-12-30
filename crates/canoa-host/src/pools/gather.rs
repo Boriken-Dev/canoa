@@ -49,7 +49,7 @@ fn keep_report(key: String, report: Option<UsageReport>) {
 }
 
 /// What `name` (an account `info` of the kind of `account`) lists, kept for two minutes when the provider could list.
-fn listed(
+pub(crate) fn listed(
     config: &Config,
     built: &kind::Harness,
     name: &str,
@@ -61,10 +61,16 @@ fn listed(
         return held;
     }
     let choices = options::as_account(config, built, name, any);
-    if choices.known {
+    // An old list is asked again the next time.
+    if choices.known && choices.stale_because.is_none() {
         LISTED.put(key, choices.clone(), unix_now());
     }
     choices
+}
+
+/// Forgets what was listed, once a sign-in or a sign-out may have changed it.
+pub(crate) fn forget_lists() {
+    let _ = LISTED.forget();
 }
 
 /// What the provider of `account` reports of its allowances now, kept for a minute; `None` when it reports none or could not be

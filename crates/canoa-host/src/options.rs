@@ -12,8 +12,8 @@ use alloc::vec::Vec;
 use core::time::Duration;
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
-use std::sync::Mutex;
 use std::sync::mpsc;
+use std::sync::{Mutex, PoisonError};
 
 use coqui_acp_api::guatiao::library::Object;
 use coqui_acp_api::guatiao::{FromValue, Schema, ToValue};
@@ -29,7 +29,7 @@ use crate::spawn::{Command, Stdio};
 pub(crate) mod limits;
 mod probe;
 
-use crate::accounts::{Held, NoAccounts};
+use crate::accounts::{Held, NoAccounts, Refusal};
 use crate::config::{Config, EntryKind, Settings, cache_lifetime_label, cache_lifetime_name};
 use crate::kind;
 use crate::network::routes::{Way, account_way};
@@ -46,6 +46,54 @@ pub const PROBE_WAIT: Duration = Duration::from_secs(20);
 /// How long what an account's provider listed is kept, in seconds.
 const LISTED_FOR: i64 = 600;
 
+/// How long after a listing that gave nothing the usage page asks the same service again, in seconds.
+const PAGE_RETRY: i64 = 60;
+
+/// Who the account's lease says holds a login while its models are read.
+const LISTING_HOLDER: &str = "a reading of its model list";
+
+/// Why a list is older than it could be when the provider had not answered in the time a listing of accounts takes.
+const NOT_IN_TIME: &str = "its provider had not listed its models in time";
+
+/// Whose list is kept: the harness, the account, and a digest of where it is listed from. A list is served for this key only.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct ListedKey {
+    harness: String,
+    account: String,
+    kind: String,
+    owner: String,
+    /// Of the account's settings, of what canoa.cfg declares for account providers, and of the folder of the machine's login.
+    /// No credential is in it: a sign-in forgets the account's lists instead.
+    source: u64,
+}
+
+impl ListedKey {
+    fn of(built: &kind::Harness, account: &crate::config::AccountConfig) -> Self {
+        let settings = account.settings.as_ref().map(|settings| {
+            crate::accounts::written(&coqui_acp_api::guatiao::Value::from(
+                settings.as_map().clone(),
+            ))
+        });
+        let declared = built
+            .config()
+            .map_or_else(|| digest(""), |config| declared_digest(config));
+        let folder = (account.kind == HARNESS_LOGIN)
+            .then(|| built.login_usage_id())
+            .flatten();
+        Self {
+            harness: built.id().to_owned(),
+            account: account.id.clone(),
+            kind: account.kind.clone(),
+            owner: account.owner.clone().unwrap_or_default(),
+            source: digest(&format!(
+                "{}\0{declared:x}\0{}",
+                settings.unwrap_or_default(),
+                folder.unwrap_or_default()
+            )),
+        }
+    }
+}
+
 /// One good model listing kept in memory, with when it was read and the state it was read in.
 #[derive(Clone, Debug)]
 struct KeptListing {
@@ -54,85 +102,128 @@ struct KeptListing {
     listing: ModelListing,
 }
 
-/// Which account's listing is kept, and the state of it and of the host that the listing was read in. A listing is served fresh
-/// only in the same state; after a failure the account's last good one is served whatever the state, so a renewed credential or
-/// an edited canoa.cfg does not lose it.
+/// Which account's listing is read, and the state of it and of the host that it is read in. A session is given a kept listing as
+/// read just now only in the same state; after a failure the account's last good one is served whatever the state, so a renewed
+/// credential or an edited canoa.cfg does not lose it.
 struct ListingKey {
-    account: String,
+    listed: ListedKey,
     state: String,
 }
 
-/// Each account's last good model listing, kept for as long as the host runs: served fresh for [`LISTED_FOR`], and after that
-/// only when a later lookup fails or comes back empty. No credential is in a key, and a listing that was not read, is empty or
-/// says nobody is signed in is never put here.
-struct ModelCache(Mutex<BTreeMap<String, KeptListing>>);
+/// What is kept of one account's listing.
+#[derive(Default)]
+struct Kept {
+    good: Option<KeptListing>,
+    /// The last answer that gave no list to keep, and when.
+    failed: Option<(i64, ModelListing)>,
+    /// Held while the usage page reads this list, so two readings of it at once ask once.
+    asking: Arc<Mutex<()>>,
+}
+
+impl Kept {
+    fn touched(&self) -> i64 {
+        let good = self.good.as_ref().map_or(0, |good| good.listed_at);
+        good.max(self.failed.as_ref().map_or(0, |(at, _)| *at))
+    }
+}
+
+/// Each account's last good model listing, kept for as long as the host runs: served as read just now for [`LISTED_FOR`], and
+/// after that only when a later lookup fails or comes back empty. No credential is in a key, and a listing that was not read, is
+/// empty or says nobody is signed in is never a good one.
+struct ModelCache(Mutex<BTreeMap<ListedKey, Kept>>);
 
 impl ModelCache {
     const fn new() -> Self {
         Self(Mutex::new(BTreeMap::new()))
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, KeptListing>> {
-        self.0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<ListedKey, Kept>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The listing read in this state less than [`LISTED_FOR`] seconds before `now`.
     fn fresh(&self, key: &ListingKey, now: i64) -> Option<KeptListing> {
-        self.lock()
-            .get(&key.account)
-            .filter(|kept| {
-                kept.state == key.state && now.saturating_sub(kept.listed_at) < LISTED_FOR
-            })
-            .cloned()
+        self.recent(&key.listed, now)
+            .filter(|good| good.state == key.state)
+    }
+
+    /// The listing read less than [`LISTED_FOR`] seconds before `now`, in whatever state.
+    fn recent(&self, key: &ListedKey, now: i64) -> Option<KeptListing> {
+        self.last_good(key)
+            .filter(|good| now.saturating_sub(good.listed_at) < LISTED_FOR)
     }
 
     /// The account's last good listing, whatever its age.
-    fn last_good(&self, key: &ListingKey) -> Option<KeptListing> {
-        self.lock().get(&key.account).cloned()
+    fn last_good(&self, key: &ListedKey) -> Option<KeptListing> {
+        self.lock().get(key)?.good.clone()
     }
 
-    /// The newest listing of an account whose key begins `account`: for a caller that cannot hold the account to name it whole.
-    fn newest_of(&self, account: &str) -> Option<KeptListing> {
-        self.lock()
-            .iter()
-            .filter(|(key, _)| key.starts_with(account))
-            .map(|(_, kept)| kept)
-            .max_by_key(|kept| kept.listed_at)
-            .cloned()
+    /// The answer that gave no list, when it is less than [`PAGE_RETRY`] seconds old at `now`.
+    fn failure(&self, key: &ListedKey, now: i64) -> Option<ModelListing> {
+        let held = self.lock();
+        let (at, listing) = held.get(key)?.failed.as_ref()?;
+        (now.saturating_sub(*at) < PAGE_RETRY).then(|| listing.clone())
     }
 
-    /// Keeps `listing` as the account's, read at `now`, dropping the oldest entry when the cache is full.
+    /// What a reading of this list for the usage page holds while it asks.
+    fn turn(&self, key: &ListedKey) -> Arc<Mutex<()>> {
+        Arc::clone(&self.lock().entry(key.clone()).or_default().asking)
+    }
+
+    /// Keeps `listing` as the account's, read at `now`.
     fn put(&self, key: ListingKey, listing: ModelListing, now: i64) {
         let mut held = self.lock();
-        held.insert(
-            key.account,
-            KeptListing {
-                state: key.state,
-                listed_at: now,
-                listing,
-            },
-        );
+        let kept = held.entry(key.listed).or_default();
+        kept.failed = None;
+        kept.good = Some(KeptListing {
+            state: key.state,
+            listed_at: now,
+            listing,
+        });
+        Self::trim(&mut held);
+    }
+
+    /// Keeps that the provider gave no list at `now`; an answer that says nobody is signed in drops the good one too.
+    fn note_failure(&self, key: &ListedKey, listing: ModelListing, now: i64) {
+        let mut held = self.lock();
+        let kept = held.entry(key.clone()).or_default();
+        if listing.signed_out {
+            kept.good = None;
+        }
+        kept.failed = Some((now, listing));
+        Self::trim(&mut held);
+    }
+
+    /// Drops what is kept of the account `account`, of the harness `harness` or of every one.
+    fn forget(&self, harness: Option<&str>, account: &str) {
+        self.lock().retain(|key, _| {
+            key.account != account || harness.is_some_and(|harness| key.harness != harness)
+        });
+    }
+
+    /// Drops the entries least lately read while the cache is over its size.
+    fn trim(held: &mut BTreeMap<ListedKey, Kept>) {
         while held.len() > DEFAULT_MAX_ENTRIES {
             let oldest = held
                 .iter()
-                .min_by_key(|(_, kept)| kept.listed_at)
-                .map(|(account, _)| account.clone());
+                .min_by_key(|(_, kept)| kept.touched())
+                .map(|(key, _)| key.clone());
             match oldest {
-                Some(account) => held.remove(&account),
+                Some(key) => held.remove(&key),
                 None => break,
             };
         }
     }
-
-    /// Drops the account's listing: it is no longer what it lists once nobody is signed in.
-    fn forget(&self, key: &ListingKey) {
-        self.lock().remove(&key.account);
-    }
 }
 
 static LISTED_MODELS: ModelCache = ModelCache::new();
+
+/// Forgets what was listed for the account `account`, of the harness `harness` or of every one: a sign-in or a sign-out may have
+/// put another person's login behind it.
+pub(crate) fn forget_listed(harness: Option<&str>, account: &str) {
+    LISTED_MODELS.forget(harness, account);
+    crate::pools::gather::forget_lists();
+}
 
 /// What a probe session answered, by the entry, its program and the program's version: asked once per version.
 static PROBED: Mutex<BTreeMap<String, Choices>> = Mutex::new(BTreeMap::new());
@@ -193,6 +284,9 @@ pub struct Choices {
     pub age_seconds: Option<u64>,
     /// When the served good list was read, in Unix seconds, when known.
     pub listed_at: Option<i64>,
+    /// Set when the provider was not asked because of the login, which is no failure: `in_use`, a chat holds a login only one
+    /// connection may hold, or `until_chat`, such a login's models are read when a chat opens on it.
+    pub not_read: Option<&'static str>,
     /// Whether the provider listed its models and says nobody is signed in on the machine's own login.
     pub signed_out: bool,
     /// The models in the provider's order, each with its own efforts.
@@ -271,6 +365,7 @@ struct ChoicesWire {
     stale_because: Option<String>,
     age_seconds: Option<u64>,
     listed_at: Option<i64>,
+    not_read: Option<String>,
     signed_out: Option<bool>,
     program: Option<String>,
     program_version: Option<String>,
@@ -293,6 +388,7 @@ impl Choices {
             stale_because: None,
             age_seconds: None,
             listed_at: None,
+            not_read: None,
             signed_out: false,
             models: Vec::new(),
             modes: Vec::new(),
@@ -308,10 +404,14 @@ impl Choices {
     }
 
     /// Why `model` is not one that `who` (an account or a pool, named as a sentence reads it) lists, naming both; `None` when it
-    /// is listed, and when the provider could not list its models at all, since the session's own options then decide.
+    /// is listed, when the provider could not list its models at all, and when the list is an old one, which cannot show that a
+    /// model is absent: the session's own options then decide.
     #[must_use]
     pub fn refuses(&self, who: &str, model: &str) -> Option<String> {
-        if !self.known || self.models.is_empty() || self.models.iter().any(|each| each.id == model)
+        if !self.known
+            || self.stale_because.is_some()
+            || self.models.is_empty()
+            || self.models.iter().any(|each| each.id == model)
         {
             return None;
         }
@@ -355,6 +455,7 @@ impl Choices {
             stale_because: self.stale_because.clone(),
             age_seconds: self.age_seconds,
             listed_at: self.listed_at,
+            not_read: self.not_read.map(str::to_owned),
             signed_out: self.signed_out.then_some(true),
             program: self.program.clone(),
             program_version: self.program_version.clone(),
@@ -661,11 +762,19 @@ fn as_account_at(
     if built.accounts_host().is_none() {
         return Choices::failed(format!("{} offers no accounts", built.id()));
     }
-    let held = match built.hold_account(account, "choices", any) {
-        Ok(taken) => taken,
-        Err(refusal) => return Choices::failed(refusal.client_reason()),
-    };
-    held_choices(config, built, &held, now)
+    match built.hold_account(account, LISTING_HOLDER, any) {
+        Ok(held) => held_choices(config, built, &held, now),
+        Err(Refusal::InUse(holder)) => match built.account_named(account, any) {
+            Some((_, offered, _)) => {
+                let key = ListedKey::of(built, offered);
+                let looked = LookedUp::unasked(&key, NotRead::InUse, now);
+                let connection = built.connection(None, None, CacheLifetime::Default);
+                choices_of(connection.harness.as_ref(), looked)
+            }
+            None => Choices::failed(Refusal::InUse(holder).client_reason()),
+        },
+        Err(refusal) => Choices::failed(refusal.client_reason()),
+    }
 }
 
 /// Who made the account a call lists the models of, when it was not the harness's own provider: that provider, and the number of the
@@ -723,12 +832,17 @@ pub(crate) fn held_choices(
 
 /// The models the account `held` lists and nothing else of it: what a session's model choices are kept to asks no more of the
 /// program than the listing takes (no version, no description of it), and a listing read in the last ten minutes is not asked again.
-pub(crate) fn held_models(config: &Config, built: &kind::Harness, held: &Held) -> ModelListing {
-    held_listing(config, built, held).listing
+/// The answer says when the list was read and why it is old, when it is.
+pub(crate) fn held_models(config: &Config, built: &kind::Harness, held: &Held) -> LookedUp {
+    held_listing(config, built, held, (unix_now(), Ask::Session))
 }
 
-/// [`held_models`] with when the list was read and why it is old, when it is.
-fn held_listing(config: &Config, built: &kind::Harness, held: &Held) -> LookedUp {
+fn held_listing(
+    config: &Config,
+    built: &kind::Harness,
+    held: &Held,
+    (now, ask): (i64, Ask),
+) -> LookedUp {
     let owner = match maker_of(config, built, held) {
         Ok(owner) => owner,
         Err(why) => return LookedUp::failed(why),
@@ -743,28 +857,42 @@ fn held_listing(config: &Config, built: &kind::Harness, held: &Held) -> LookedUp
         built,
         (connection.spawner, keeper),
         Who::Held(held, owner.map(|(provider, _)| provider)),
-        unix_now(),
+        (now, ask),
     )
 }
 
-/// What the account `name` lists, read as its usage is: with no session, and the last good list when it cannot be listed now.
-pub(crate) fn account_listing(
+/// What the account `name` lists, read as its usage is: with no session, and the last good list when it cannot be listed now. A
+/// login that rotates is never taken for it, so only what a chat on it listed answers. A list read in the last ten minutes is not
+/// asked again, nor is a provider that gave none in the last minute. `keyed` is told whose list is being read.
+fn account_listing(
     config: &Config,
     (name, account): (&str, &crate::config::AccountConfig),
     store: &Arc<crate::accounts::Accounts>,
+    now: i64,
+    keyed: impl Fn(ListedKey),
 ) -> LookedUp {
     let endpoints = limits::Endpoints::default();
     let listed = crate::network::routes::on_account(&account.id, |_| {
-        let built = through(config, (name, account), store, &endpoints, None)?.built;
-        Ok::<_, String>(match built.hold_account(name, "models", true) {
-            Ok(held) => held_listing(config, &built, &held),
-            // An account another connection holds alone: what it listed last.
-            Err(refusal) => LookedUp::kept_after(
-                &format!("{}\0{}\0{}\0", built.id(), account.id, account.kind),
-                refusal.client_reason(),
-                unix_now(),
-            ),
-        })
+        let built = through(config, (name, account), store, &endpoints, None)?
+            .built
+            .with_config(Arc::new(config.clone()));
+        let key = ListedKey::of(&built, account);
+        keyed(key.clone());
+        let rotates = account.kind != HARNESS_LOGIN
+            && built
+                .account_named(name, true)
+                .is_some_and(|(_, _, info)| info.rotates);
+        let vendor = crate::profile::hosted::harness_identity(Some(built.id()), "");
+        let looked = if rotates {
+            unheld_listing(store, account, &key, now)
+        } else {
+            match built.hold_account(name, LISTING_HOLDER, true) {
+                Ok(held) => held_listing(config, &built, &held, (now, Ask::Page)),
+                Err(Refusal::InUse(_)) => LookedUp::unasked(&key, NotRead::InUse, now),
+                Err(refusal) => LookedUp::failed(refusal.client_reason()),
+            }
+        };
+        Ok::<_, String>(LookedUp { vendor, ..looked })
     });
     match listed {
         Ok(Ok(looked)) => looked,
@@ -773,44 +901,114 @@ pub(crate) fn account_listing(
     }
 }
 
+/// Why a login that rotates is not read for a listing: the account has nothing to read it with, a chat holds it, or it waits for
+/// one.
+fn unheld_listing(
+    store: &crate::accounts::Accounts,
+    account: &crate::config::AccountConfig,
+    key: &ListedKey,
+    now: i64,
+) -> LookedUp {
+    let refused = match store.load(&account.id) {
+        Ok(Some(_)) => None,
+        Ok(None) => Some(Refusal::NoCredentials),
+        Err(error) => Some(Refusal::Store(error.to_string())),
+    };
+    if let Some(refusal) = refused {
+        return LookedUp::failed(refusal.client_reason());
+    }
+    let why = if store.held(&account.id) {
+        NotRead::InUse
+    } else {
+        NotRead::UntilChat
+    };
+    LookedUp::unasked(key, why, now)
+}
+
 /// How long a listing of several accounts waits for their models.
 const LISTED_WITHIN: Duration = Duration::from_secs(10);
 
-/// [`account_listing`] for each of `wanted`, at the same time, waiting [`LISTED_WITHIN`] and no longer.
+/// What a reading of several accounts' lists says while it goes on.
+enum Heard {
+    Key(usize, ListedKey),
+    Listed(usize, Box<LookedUp>),
+}
+
+/// The lists of several accounts, being read at the same time since [`start_listings`].
+pub(crate) struct Listings {
+    heard: mpsc::Receiver<Heard>,
+    until: std::time::Instant,
+    count: usize,
+}
+
+/// Begins reading [`account_listing`] for each of `wanted`, at the same time.
+pub(crate) fn start_listings(
+    config: &Config,
+    store: &Arc<crate::accounts::Accounts>,
+    wanted: &[(String, crate::config::AccountConfig)],
+) -> Listings {
+    // The threads may outlive the caller, so each takes what it reads with it.
+    let config = Arc::new(config.clone());
+    let (sender, heard) = mpsc::channel();
+    for (at, (name, account)) in wanted.iter().enumerate() {
+        let (config, store, sender) = (Arc::clone(&config), Arc::clone(store), sender.clone());
+        let (name, account) = (name.clone(), account.clone());
+        #[cfg(test)]
+        let makers = crate::makers::stand_ins::named();
+        std::thread::spawn(move || {
+            #[cfg(test)]
+            let _makers = crate::makers::stand_ins::serving(makers);
+            // Nobody listens once the listing has stopped waiting.
+            let keyed = |key| {
+                let _ = sender.send(Heard::Key(at, key));
+            };
+            let looked = account_listing(&config, (&name, &account), &store, unix_now(), keyed);
+            let _ = sender.send(Heard::Listed(at, Box::new(looked)));
+        });
+    }
+    Listings {
+        heard,
+        until: std::time::Instant::now() + LISTED_WITHIN,
+        count: wanted.len(),
+    }
+}
+
+impl Listings {
+    /// The lists, in the order asked, once [`LISTED_WITHIN`] of the start at the latest: an account whose provider has not
+    /// answered by then gets its last good list, or says so. The reading goes on, and what it lists is kept.
+    pub(crate) fn wait(self) -> Vec<LookedUp> {
+        let mut keys: Vec<Option<ListedKey>> = vec![None; self.count];
+        let mut listed: Vec<Option<LookedUp>> = (0..self.count).map(|_| None).collect();
+        while listed.iter().any(Option::is_none) {
+            let left = self
+                .until
+                .saturating_duration_since(std::time::Instant::now());
+            match self.heard.recv_timeout(left) {
+                Ok(Heard::Key(at, key)) => keys[at] = Some(key),
+                Ok(Heard::Listed(at, looked)) => listed[at] = Some(*looked),
+                Err(_) => break,
+            }
+        }
+        listed
+            .into_iter()
+            .zip(keys)
+            .map(|(looked, key)| {
+                looked.unwrap_or_else(|| match key.and_then(|key| LISTED_MODELS.last_good(&key)) {
+                    Some(kept) => LookedUp::kept(kept, NOT_IN_TIME.to_owned(), unix_now()),
+                    None => LookedUp::failed(NOT_IN_TIME.to_owned()),
+                })
+            })
+            .collect()
+    }
+}
+
+/// [`start_listings`] and the wait for them.
 pub(crate) fn account_listings(
     config: &Config,
     store: &Arc<crate::accounts::Accounts>,
     wanted: &[(String, crate::config::AccountConfig)],
 ) -> Vec<LookedUp> {
-    // The threads may outlive this call, so each takes what it reads with it.
-    let config = Arc::new(config.clone());
-    let (sender, receiver) = mpsc::channel();
-    for (at, (name, account)) in wanted.iter().enumerate() {
-        let (config, store, sender) = (Arc::clone(&config), Arc::clone(store), sender.clone());
-        let (name, account) = (name.clone(), account.clone());
-        std::thread::spawn(move || {
-            // Nobody listens once the listing has stopped waiting.
-            let _ = sender.send((at, account_listing(&config, (&name, &account), &store)));
-        });
-    }
-    drop(sender);
-    let until = std::time::Instant::now() + LISTED_WITHIN;
-    let mut listed: Vec<Option<LookedUp>> = wanted.iter().map(|_| None).collect();
-    while listed.iter().any(Option::is_none) {
-        let left = until.saturating_duration_since(std::time::Instant::now());
-        let Ok((at, looked)) = receiver.recv_timeout(left) else {
-            break;
-        };
-        listed[at] = Some(looked);
-    }
-    listed
-        .into_iter()
-        .map(|looked| {
-            looked.unwrap_or_else(|| {
-                LookedUp::failed("its provider had not listed its models in time".to_owned())
-            })
-        })
-        .collect()
+    start_listings(config, store, wanted).wait()
 }
 
 /// A number that tells what `[host.account_providers]` declares from another declaring.
@@ -837,7 +1035,7 @@ fn digest(text: &str) -> u64 {
 
 /// The key of what the account `held` lists for `built`'s harness, asked the way `way` leaves.
 fn listing_key(built: &kind::Harness, held: &Held, way: &Way) -> ListingKey {
-    let config = built.config().map_or(0, |config| {
+    let state = built.config().map_or(0, |config| {
         digest(&format!(
             "{:?}",
             (&config.entries, &config.accounts, declared_digest(config))
@@ -845,9 +1043,9 @@ fn listing_key(built: &kind::Harness, held: &Held, way: &Way) -> ListingKey {
     });
     let route = digest(way.mark());
     ListingKey {
-        account: format!("{}\0{}", built.id(), held.identity()),
+        listed: ListedKey::of(built, held.account()),
         state: format!(
-            "{}\0{config:x}\0{route:x}\0{}",
+            "{}\0{state:x}\0{route:x}\0{}",
             held.revision(),
             crate::setup::generation()
         ),
@@ -866,7 +1064,7 @@ pub(crate) fn pool_choices(
     let mut merged = Choices::unknown("no account of the pool listed its models");
     let mut models: Vec<ModelInfo> = Vec::new();
     let mut of: Vec<Vec<String>> = Vec::new();
-    let mut stale: Option<(u64, Option<i64>, String)> = None;
+    let mut stale: Option<(u64, Option<i64>, String, Option<&'static str>)> = None;
     for member in pool.usable(any) {
         let one = as_account_at(config, built, &member.name, any, now);
         let why = (!one.known).then(|| {
@@ -877,7 +1075,12 @@ pub(crate) fn pool_choices(
         if let Some(reason) = &one.stale_because {
             let age = one.age_seconds.unwrap_or(0);
             if stale.as_ref().is_none_or(|(best, ..)| age > *best) {
-                stale = Some((age, one.listed_at, format!("{}: {reason}", member.name)));
+                stale = Some((
+                    age,
+                    one.listed_at,
+                    format!("{}: {reason}", member.name),
+                    one.not_read,
+                ));
             }
         }
         if one.known && !merged.known {
@@ -887,6 +1090,7 @@ pub(crate) fn pool_choices(
                 stale_because: None,
                 age_seconds: None,
                 listed_at: None,
+                not_read: None,
                 ..one.clone()
             };
         }
@@ -901,7 +1105,8 @@ pub(crate) fn pool_choices(
         }
         merged.members.push((member.name.clone(), why));
     }
-    if let Some((age, listed_at, reason)) = stale {
+    if let Some((age, listed_at, reason, not_read)) = stale {
+        merged.not_read = not_read;
         merged.stale_because = Some(reason);
         merged.age_seconds = Some(age);
         merged.listed_at = listed_at;
@@ -978,35 +1183,92 @@ enum Who<'a> {
     Held(&'a Held, Option<Arc<dyn AccountProvider>>),
 }
 
-/// What a model lookup answered: the listing itself, when it was read, and (when a failure fell back to the last good list)
-/// why the refresh failed and how old the kept list is.
+/// Why a provider was not asked, which is no failure.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NotRead {
+    /// A chat, or a command, holds a login that only one of them may hold.
+    InUse,
+    /// The login rotates, so only a chat on it reads its models.
+    UntilChat,
+}
+
+impl NotRead {
+    /// The name a client words it by.
+    pub(crate) const fn code(self) -> &'static str {
+        match self {
+            Self::InUse => "in_use",
+            Self::UntilChat => "until_chat",
+        }
+    }
+
+    /// The host's own words, for a list that is `kept` or for none.
+    const fn words(self, kept: bool) -> &'static str {
+        match (self, kept) {
+            (Self::InUse, _) => "in use by a chat",
+            (Self::UntilChat, true) => "its models are read again once a chat opens on it",
+            (Self::UntilChat, false) => "its models are listed once a chat has opened on it",
+        }
+    }
+}
+
+/// What a model lookup answered: the listing itself, when it was read, and (when an old list is given) why it was not read again
+/// and how old it is.
 pub(crate) struct LookedUp {
     pub(crate) listing: ModelListing,
     pub(crate) listed_at: Option<i64>,
     pub(crate) stale_because: Option<String>,
     pub(crate) age_seconds: Option<u64>,
+    pub(crate) not_read: Option<NotRead>,
+    /// The agent the list was read for, as its vendor is known, when a listing of accounts read it.
+    pub(crate) vendor: Option<&'static str>,
 }
 
 impl LookedUp {
-    fn failed(why: String) -> Self {
+    /// `listing` as it came, with nothing said of its age.
+    fn of(listing: ModelListing) -> Self {
         Self {
-            listing: ModelListing::unavailable(UnknownKind::Failed, why),
+            listing,
             listed_at: None,
             stale_because: None,
             age_seconds: None,
+            not_read: None,
+            vendor: None,
         }
     }
 
-    /// The list last kept for the account whose keys begin `account`, said to be old because of `why`; with none, `why` alone.
-    fn kept_after(account: &str, why: String, now: i64) -> Self {
-        match LISTED_MODELS.newest_of(account) {
-            Some(kept) => Self {
-                age_seconds: Some(u64::try_from(now.saturating_sub(kept.listed_at)).unwrap_or(0)),
-                listed_at: Some(kept.listed_at),
-                listing: kept.listing,
-                stale_because: Some(why),
-            },
-            None => Self::failed(why),
+    fn failed(why: String) -> Self {
+        Self::of(ModelListing::unavailable(UnknownKind::Failed, why))
+    }
+
+    /// A kept list that stands as read just now.
+    fn fresh(kept: KeptListing) -> Self {
+        Self {
+            listed_at: Some(kept.listed_at),
+            ..Self::of(kept.listing)
+        }
+    }
+
+    /// A kept list said to be old because of `why`.
+    fn kept(kept: KeptListing, why: String, now: i64) -> Self {
+        Self {
+            age_seconds: Some(u64::try_from(now.saturating_sub(kept.listed_at)).unwrap_or(0)),
+            stale_because: Some(why),
+            ..Self::fresh(kept)
+        }
+    }
+
+    /// What a login that was not read answers: its kept list, said to be old only past [`LISTED_FOR`], or why there is none.
+    fn unasked(key: &ListedKey, why: NotRead, now: i64) -> Self {
+        if let Some(kept) = LISTED_MODELS.recent(key, now) {
+            return Self::fresh(kept);
+        }
+        let looked = match LISTED_MODELS.last_good(key) {
+            Some(kept) => Self::kept(kept, why.words(true).to_owned(), now),
+            None => Self::of(ModelListing::unknown(why.words(false))),
+        };
+        Self {
+            not_read: Some(why),
+            ..looked
         }
     }
 }
@@ -1023,18 +1285,6 @@ fn guard_listing(listing: ModelListing) -> ModelListing {
     )
 }
 
-/// The key of what a harness lists on the login it has where it runs.
-fn local_listing_key(built: &kind::Harness) -> ListingKey {
-    ListingKey {
-        account: format!(
-            "{}\0local\0{}",
-            built.id(),
-            built.login_usage_id().unwrap_or_default()
-        ),
-        state: String::new(),
-    }
-}
-
 /// Finishes a lookup against [`LISTED_MODELS`]: stores a good listing, and on failure serves the last good listing kept in memory
 /// with its age and the failure reason.
 fn settle_listing(key: ListingKey, raw: ModelListing, now: i64) -> LookedUp {
@@ -1042,77 +1292,84 @@ fn settle_listing(key: ListingKey, raw: ModelListing, now: i64) -> LookedUp {
     if listing.known && !listing.models.is_empty() && !listing.signed_out {
         LISTED_MODELS.put(key, listing.clone(), now);
         return LookedUp {
-            listing,
             listed_at: Some(now),
-            stale_because: None,
-            age_seconds: None,
+            ..LookedUp::of(listing)
         };
     }
-    if listing.signed_out {
-        LISTED_MODELS.forget(&key);
-    } else if !listing.known
+    LISTED_MODELS.note_failure(&key.listed, listing.clone(), now);
+    after_failure(&key.listed, listing, now)
+}
+
+/// What an answer that gave no list to keep comes to: the last good list, unless the program is not there or nobody is signed in.
+fn after_failure(key: &ListedKey, listing: ModelListing, now: i64) -> LookedUp {
+    if !listing.known
         && listing.unknown_kind != Some(UnknownKind::NotInstalled)
-        && let Some(kept) = LISTED_MODELS.last_good(&key)
+        && let Some(kept) = LISTED_MODELS.last_good(key)
     {
         let reason = listing
             .unknown_because
             .unwrap_or_else(|| "the provider could not list its models".to_owned());
-        let age = u64::try_from(now.saturating_sub(kept.listed_at)).unwrap_or(0);
-        return LookedUp {
-            listing: kept.listing,
-            listed_at: Some(kept.listed_at),
-            stale_because: Some(reason),
-            age_seconds: Some(age),
-        };
+        return LookedUp::kept(kept, reason, now);
     }
-    LookedUp {
-        listing,
-        listed_at: None,
-        stale_because: None,
-        age_seconds: None,
-    }
+    LookedUp::of(listing)
+}
+
+/// How a list is asked for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ask {
+    /// For a session, or for someone choosing a model: a list read in another state of the host is read again.
+    Session,
+    /// For a listing of accounts, which asks no service for a list read in the last ten minutes, nor for one that gave none in
+    /// the last minute.
+    Page,
 }
 
 /// The models of the account asked for, as the account provider of its kind lists them (an account a gateway serves is listed by
-/// the gateway's own model, which no account provider describes). A good listing is served fresh for ten minutes and kept for as
-/// long as the host runs so a later failure or empty answer serves it with its age and the reason of the failure.
+/// the gateway's own model, which no account provider describes). A good listing stands for ten minutes and is kept for as long as
+/// the host runs so a later failure or empty answer serves it with its age and the reason of the failure.
 fn models_of_at(
     built: &kind::Harness,
     (spawner, keeper): (Object<dyn ProcessSpawner>, Object<dyn AccountKeeper>),
     who: Who<'_>,
-    now: i64,
+    (now, ask): (i64, Ask),
 ) -> LookedUp {
+    let turn = match (&who, ask) {
+        (Who::Held(held, _), Ask::Page) => {
+            Some(LISTED_MODELS.turn(&ListedKey::of(built, held.account())))
+        }
+        _ => None,
+    };
+    let _turn = turn
+        .as_ref()
+        .map(|turn| turn.lock().unwrap_or_else(PoisonError::into_inner));
     let (grant, other, key, way) = match who {
         Who::Local => (
             AccountGrant::new(LOCAL_ACCOUNT, HARNESS_LOGIN),
             None,
-            local_listing_key(built),
+            ListingKey {
+                listed: ListedKey::of(built, &crate::config::AccountConfig::local(built.id())),
+                state: String::new(),
+            },
             None,
         ),
         Who::Held(held, other) => {
             // A route that cannot be used refuses here: an earlier listing would hide that.
             let way = match account_way(held.id()) {
                 Ok(way) => way,
-                Err(failure) => {
-                    return LookedUp {
-                        listing: ModelListing::unavailable(
-                            UnknownKind::Failed,
-                            failure.to_string(),
-                        ),
-                        listed_at: None,
-                        stale_because: None,
-                        age_seconds: None,
-                    };
-                }
+                Err(failure) => return LookedUp::failed(failure.to_string()),
             };
             let key = listing_key(built, held, &way);
-            if let Some(kept) = LISTED_MODELS.fresh(&key, now) {
-                return LookedUp {
-                    listing: kept.listing,
-                    listed_at: Some(kept.listed_at),
-                    stale_because: None,
-                    age_seconds: None,
-                };
+            let kept = match ask {
+                Ask::Session => LISTED_MODELS.fresh(&key, now),
+                Ask::Page => LISTED_MODELS.recent(&key.listed, now),
+            };
+            if let Some(kept) = kept {
+                return LookedUp::fresh(kept);
+            }
+            if ask == Ask::Page
+                && let Some(failure) = LISTED_MODELS.failure(&key.listed, now)
+            {
+                return after_failure(&key.listed, failure, now);
             }
             if let Some(listing) = held.gateway_models() {
                 return settle_listing(key, listing, now);
@@ -1134,14 +1391,7 @@ fn models_of_at(
         Some(provider) => provider,
         None => match built.account_provider() {
             Ok(provider) => Arc::clone(provider),
-            Err(why) => {
-                return LookedUp {
-                    listing: ModelListing::unknown(why),
-                    listed_at: None,
-                    stale_because: None,
-                    age_seconds: None,
-                };
-            }
+            Err(why) => return LookedUp::of(ModelListing::unknown(why)),
         },
     };
     let id = grant.id.clone();
@@ -1163,7 +1413,14 @@ fn ask(
     who: Who<'_>,
     now: i64,
 ) -> Choices {
-    let looked = models_of_at(built, handed, who, now);
+    choices_of(
+        harness,
+        models_of_at(built, handed, who, (now, Ask::Session)),
+    )
+}
+
+/// What `looked` offers, with what `harness` says of its program and of the cache.
+fn choices_of(harness: &dyn AcpHarness, looked: LookedUp) -> Choices {
     let listing = looked.listing;
     let info = harness.describe().ok();
     let program = harness.program().ok().flatten();
@@ -1178,6 +1435,7 @@ fn ask(
         stale_because: looked.stale_because,
         age_seconds: looked.age_seconds,
         listed_at: looked.listed_at,
+        not_read: looked.not_read.map(NotRead::code),
         signed_out: listing.signed_out,
         models: listing.models,
         modes: Vec::new(),
@@ -1626,4 +1884,4 @@ fn usage_stored(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

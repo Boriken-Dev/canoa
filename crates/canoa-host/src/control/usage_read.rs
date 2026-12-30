@@ -102,6 +102,10 @@ pub(super) fn call(
         .or_else(|| super::canonical_usage_provider(Some(&config), &account.usage_id()));
     let store = crate::accounts::Accounts::open(&config, accounts.home_dir())
         .map_err(|error| (REFUSED, error.to_string()))?;
+    // The list has its own keeping, so it is read beside the figures and never kept with them; the figures wait for it no longer
+    // than a listing of accounts does.
+    let listing =
+        crate::options::start_listings(&config, &store, &[(name.to_owned(), account.clone())]);
     let row = if let Some((_, held)) = held {
         held
     } else {
@@ -140,14 +144,11 @@ pub(super) fn call(
     };
     let mut row = recorded(row, log, id.as_ref());
     row.provider = provider;
-    // The list has its own keeping, so it is asked beside the figures and never kept with them.
-    let listed = crate::options::account_listing(&config, (name, &account), &store);
     let now = crate::usage_splice::unix_now();
-    row.models = Some(Typed(crate::model_families::of(
-        &listed,
-        Some(&row.report),
-        now,
-    )));
+    row.models = listing
+        .wait()
+        .first()
+        .map(|listed| Typed(crate::model_families::of(listed, Some(&row.report), now)));
     Ok(reply(&UsageAnswer { account: &row }))
 }
 

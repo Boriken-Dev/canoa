@@ -494,6 +494,7 @@ impl Accounts {
     pub(crate) fn forget_credentials(&self, id: &str) -> Result<(), StoreError> {
         let forgot = self.store.remove(id);
         crate::setup::changed();
+        crate::options::forget_listed(None, id);
         forgot
     }
 
@@ -556,7 +557,9 @@ impl Accounts {
                 .map(|(key, value)| (key.clone(), value.clone()))
                 .collect(),
         };
-        self.save(id, &record)
+        let saved = self.save(id, &record);
+        crate::options::forget_listed(None, id);
+        saved
     }
 
     /// The grant of the account `config`, of the kind `info`, for a call that only reads with its credential and starts
@@ -637,7 +640,7 @@ impl Accounts {
             .settings(standards::for_maker(info, config.settings.as_ref()))
             .provides(info.provides.iter().cloned());
         if config.kind == HARNESS_LOGIN {
-            let mut held = Held::new(self, name, grant, None, Arc::default(), false);
+            let mut held = Held::new(self, (name, config), grant, None, Arc::default(), false);
             held.owner = config.owner.clone().unwrap_or_default();
             return Ok(held);
         }
@@ -667,7 +670,14 @@ impl Accounts {
             match private::create_dir(&dir) {
                 Ok(()) => grant = grant.state_dir(dir.to_string_lossy().into_owned()),
                 Err(error) => {
-                    drop(Held::new(self, name, grant, Some(lock), files, rotates));
+                    drop(Held::new(
+                        self,
+                        (name, config),
+                        grant,
+                        Some(lock),
+                        files,
+                        rotates,
+                    ));
                     return Err(Refusal::Store(format!("{}: {error}", dir.display())));
                 }
             }
@@ -680,13 +690,20 @@ impl Accounts {
                     session = Some(ticket);
                 }
                 Err(why) => {
-                    drop(Held::new(self, name, grant, Some(lock), files, rotates));
+                    drop(Held::new(
+                        self,
+                        (name, config),
+                        grant,
+                        Some(lock),
+                        files,
+                        rotates,
+                    ));
                     return Err(Refusal::Gateway(why));
                 }
             }
         }
         let keys = standards::keys_for(&info.provides, borrowed, grant.credentials.expose());
-        let mut held = Held::new(self, name, grant, Some(lock), files, rotates);
+        let mut held = Held::new(self, (name, config), grant, Some(lock), files, rotates);
         held.session = session;
         held.keys = keys;
         held.credential = applied.credential;
@@ -739,7 +756,7 @@ impl Accounts {
 
     /// What a provider reported about the renewal of `id`: stored when it is the next of its chain or newer than the stored
     /// copy, and never when it is empty or lacks what the stored login has.
-    fn renewed(&self, source: u64, id: &str, renewal: &AccountRenewal) {
+    pub(crate) fn renewed(&self, source: u64, id: &str, renewal: &AccountRenewal) {
         if self.already_heard(source, id, renewal.sequence) {
             return;
         }
@@ -933,6 +950,8 @@ fn settings_value(settings: Option<&Settings>) -> Value {
 pub(crate) struct Held {
     accounts: Arc<Accounts>,
     name: String,
+    /// The account as canoa.cfg names it.
+    account: AccountConfig,
     grant: AccountGrant,
     /// Set for a kind that rotates; the lock goes when this does.
     lock: Option<fs::File>,
@@ -967,7 +986,7 @@ impl fmt::Debug for Held {
 impl Held {
     fn new(
         accounts: &Arc<Accounts>,
-        name: &str,
+        (name, account): (&str, &AccountConfig),
         grant: AccountGrant,
         lock: Option<fs::File>,
         files: Arc<Mutex<BTreeSet<String>>>,
@@ -976,6 +995,7 @@ impl Held {
         Self {
             accounts: Arc::clone(accounts),
             name: name.to_owned(),
+            account: account.clone(),
             owner: String::new(),
             kind: grant.kind.clone(),
             grant,
@@ -1027,27 +1047,9 @@ impl Held {
         &self.grant.id
     }
 
-    /// What tells one account from another for what it lists: its id, kind, maker, and a digest of its settings and of how a
-    /// harness is given it. No credential is in it.
-    pub(crate) fn identity(&self) -> String {
-        use core::hash::{Hash, Hasher};
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        format!(
-            "{}\0{:?}\0{:?}\0{:?}\0{:?}",
-            written(&self.grant.settings),
-            self.grant.provides,
-            self.harness_settings.as_ref().map(written),
-            self.credential,
-            self.keys
-        )
-        .hash(&mut hasher);
-        format!(
-            "{}\0{}\0{}\0{:x}",
-            self.grant.id,
-            self.grant.kind,
-            self.owner,
-            hasher.finish()
-        )
+    /// The account as canoa.cfg names it.
+    pub(crate) fn account(&self) -> &AccountConfig {
+        &self.account
     }
 
     /// How many times the account's credentials were stored.

@@ -100,6 +100,21 @@ pub(crate) enum Asked {
 }
 
 impl Catalog {
+    /// What a lookup of the account `who` comes to: [`Catalog::of`] its listing, but for an old list, which cannot show that a model
+    /// is absent and so scopes and refuses nothing.
+    pub(crate) fn looked_up(who: String, looked: &crate::options::LookedUp) -> Asked {
+        match &looked.stale_because {
+            Some(why) => Asked::Unread {
+                who,
+                why: format!(
+                    "{why}; the list read {} min ago is not applied",
+                    looked.age_seconds.unwrap_or_default() / 60
+                ),
+            },
+            None => Self::of(who, &looked.listing),
+        }
+    }
+
     /// What `listing` offers of the account `who` (named in a refusal and in what is said): the models it lists for chat, or why
     /// it scopes nothing.
     pub(crate) fn of(who: String, listing: &coqui_acp_api::ModelListing) -> Asked {
@@ -387,6 +402,13 @@ struct Request {
     params: Sets,
 }
 
+/// What tells an agent's answer from its own request.
+#[derive(Deserialize)]
+struct Answered {
+    method: Option<String>,
+    id: Option<RequestId>,
+}
+
 /// The answer that refuses a request.
 #[derive(Serialize)]
 struct Refusal<'a> {
@@ -426,6 +448,10 @@ pub(crate) struct ModelScope<'a, C: Channel + ?Sized> {
     opening: Mutex<BTreeMap<String, String>>,
     /// Whether the connection's start named a model, so that no session of it starts on the agent's own choice.
     named: bool,
+    /// Told when the client signs the agent in or out, after which another person's login may answer.
+    signed: Option<&'a (dyn Fn() + Sync)>,
+    /// The ids of the sign-in and sign-out requests the agent has not answered.
+    signing_in: Mutex<BTreeSet<String>>,
 }
 
 impl<'a, C: Channel + ?Sized> ModelScope<'a, C> {
@@ -440,6 +466,59 @@ impl<'a, C: Channel + ?Sized> ModelScope<'a, C> {
             standing: Mutex::new(BTreeMap::new()),
             opening: Mutex::new(BTreeMap::new()),
             named: false,
+            signed: None,
+            signing_in: Mutex::new(BTreeSet::new()),
+        }
+    }
+
+    /// As [`ModelScope::new`], telling `signed` when a request signs the agent in or out, and again when it is answered.
+    #[must_use]
+    pub(crate) const fn signing(mut self, signed: &'a (dyn Fn() + Sync)) -> Self {
+        self.signed = Some(signed);
+        self
+    }
+
+    /// Tells [`ModelScope::signing`]'s listener of an `authenticate` or `logout` request.
+    fn signs(&self, message: &[u8]) {
+        let Some(signed) = self.signed else {
+            return;
+        };
+        if !(contains(message, b"\"authenticate\"") || contains(message, b"\"logout\"")) {
+            return;
+        }
+        let Ok(request) = serde_json::from_slice::<Request>(message) else {
+            return;
+        };
+        if !matches!(request.method.as_str(), "authenticate" | "logout") {
+            return;
+        }
+        if let Some(id) = &request.id {
+            self.signing_in
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(key_of(id));
+        }
+        signed();
+    }
+
+    /// Tells it again when `message` answers such a request: a list read while the sign-in went on is of the former login.
+    fn signed_by(&self, message: &[u8]) {
+        let Some(signed) = self.signed else {
+            return;
+        };
+        let mut waiting = self
+            .signing_in
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if waiting.is_empty() {
+            return;
+        }
+        let answered = serde_json::from_slice::<Answered>(message).is_ok_and(|answer| {
+            answer.method.is_none() && answer.id.is_some_and(|id| waiting.remove(&key_of(&id)))
+        });
+        drop(waiting);
+        if answered {
+            signed();
         }
     }
 
@@ -692,6 +771,7 @@ fn keep_listed(
 
 impl<C: Channel + ?Sized> Channel for ModelScope<'_, C> {
     fn send(&self, message: &[u8]) -> Result<(), Failure> {
+        self.signed_by(message);
         match self.scoped(message) {
             Some(scoped) => self.inner.send(&scoped),
             None => self.inner.send(message),
@@ -702,6 +782,7 @@ impl<C: Channel + ?Sized> Channel for ModelScope<'_, C> {
     fn receive(&self, timeout: Option<Duration>) -> Result<Option<Vec<u8>>, Failure> {
         let received = self.inner.receive(timeout)?;
         if let Some(message) = &received {
+            self.signs(message);
             self.opens(message);
             if let Some(refusal) = self.refusal(message) {
                 self.inner.send(&refusal)?;
@@ -817,6 +898,35 @@ mod tests {
         let mut answer = offered();
         answer["result"]["configOptions"][0]["currentValue"] = json!(current);
         answer
+    }
+
+    #[test]
+    fn a_sign_in_or_out_is_told_when_it_is_asked_and_when_it_is_answered() {
+        let client = Client::default();
+        let told = std::sync::atomic::AtomicUsize::new(0);
+        let count = || {
+            told.fetch_add(1, Ordering::SeqCst);
+        };
+        let scope = ModelScope::new(&client, &catalog).signing(&count);
+        for (id, method) in [(7, "authenticate"), (8, "logout")] {
+            client.requests.lock().expect("a lock").push_back(bytes(
+                &json!({"jsonrpc": "2.0", "id": id, "method": method, "params": {}}),
+            ));
+            let before = told.load(Ordering::SeqCst);
+            assert!(scope.receive(None).expect("received").is_some());
+            assert_eq!(told.load(Ordering::SeqCst), before + 1, "{method}");
+            // What else the agent says meanwhile answers nothing.
+            scope
+                .send(&bytes(
+                    &json!({"jsonrpc": "2.0", "id": id, "method": "session/update"}),
+                ))
+                .expect("sent");
+            assert_eq!(told.load(Ordering::SeqCst), before + 1, "{method}");
+            scope
+                .send(&bytes(&json!({"jsonrpc": "2.0", "id": id, "result": {}})))
+                .expect("sent");
+            assert_eq!(told.load(Ordering::SeqCst), before + 2, "{method}");
+        }
     }
 
     #[test]

@@ -1561,7 +1561,15 @@ fn give_harness<C: Channel>(
         let Some(config) = harness.config() else {
             return crate::model_scope::Asked::Unscoped;
         };
-        crate::model_scope::Catalog::of(who, &crate::options::held_models(config, harness, held))
+        crate::model_scope::Catalog::looked_up(
+            who,
+            &crate::options::held_models(config, harness, held),
+        )
+    };
+    // A sign-in or a sign-out on the connection forgets what was listed for the login it runs on.
+    let signed = || match account.as_ref() {
+        Some(held) => crate::options::forget_listed(None, held.id()),
+        None => crate::options::forget_listed(Some(harness.id()), coqui_acp_api::LOCAL_ACCOUNT),
     };
     let end = std::thread::scope(|threads| {
         let catalog =
@@ -1614,7 +1622,8 @@ fn give_harness<C: Channel>(
                             ),
                             &catalog,
                         )
-                        .named(model.is_some()),
+                        .named(model.is_some())
+                        .signing(&signed),
                         no_mcp,
                     ),
                     identity_of,
@@ -1666,7 +1675,8 @@ fn give_harness<C: Channel>(
                             ),
                             &catalog,
                         )
-                        .named(model.is_some()),
+                        .named(model.is_some())
+                        .signing(&signed),
                         no_mcp,
                     ),
                     identity_of,

@@ -315,6 +315,46 @@ fn a_parameter_of_the_wrong_type_is_refused_naming_it() {
 }
 
 #[test]
+fn usage_read_sends_the_figures_when_the_list_of_models_hangs() {
+    use crate::options::tests::{Behaviour, scripted_maker};
+    use std::sync::atomic::Ordering;
+
+    let behaviour = Arc::new(Behaviour::default());
+    behaviour.hangs.store(true, Ordering::SeqCst);
+    let answer = Arc::new(std::sync::Mutex::new(Ok(coqui_acp_api::ModelListing::of(
+        vec![coqui_acp_api::ModelInfo::new("model-alpha")],
+    ))));
+    let _guard = scripted_maker("scripted-hung-read", answer, Arc::clone(&behaviour));
+    let rig = rig(
+        "hung",
+        "[secrets]\naccounts = \"file\"\n\
+         [host.agents.Claude]\nharness = \"claude\"\naccounts = [\"gw\"]\n\
+         [host.accounts.gw]\nkind = \"scripted-hung-read\"\nid = \"id-hung-read\"\n",
+    );
+    let config = rig.accounts.config().expect("read");
+    crate::accounts::Accounts::open(&config, rig.accounts.home_dir())
+        .expect("opens")
+        .store_login(
+            "id-hung-read",
+            &coqui_acp_api::Credentials::from_iter([("api_key", "k-test")]),
+            None,
+        )
+        .expect("stored");
+    let cache = super::usage_read::Cache::default();
+    let began = std::time::Instant::now();
+    let answered = super::usage_read::call(&rig.accounts, None, &cache, &json!({"account": "gw"}))
+        .expect("answered");
+    let waited = began.elapsed();
+    behaviour.hangs.store(false, Ordering::SeqCst);
+    assert!(waited < Duration::from_secs(25), "{waited:?}");
+    assert_eq!(
+        answered["account"]["models"]["unknown_because"],
+        "its provider had not listed its models in time",
+        "{answered}"
+    );
+}
+
+#[test]
 fn usage_read_refuses_a_parameter_of_the_wrong_type_naming_it() {
     let rig = rig("usage", CFG);
     let cache = super::usage_read::Cache::default();

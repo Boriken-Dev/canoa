@@ -48,7 +48,7 @@ fn a_family_drops_the_version_the_date_the_tag_and_the_providers_path() {
         // An alias for nothing the list says is no family of its own.
         model("default", None),
     ];
-    let names: Vec<String> = families(&listed, None, NOW)
+    let names: Vec<String> = families(&listed, None, NOW, None)
         .into_iter()
         .map(|each| each.name)
         .collect();
@@ -77,7 +77,7 @@ fn a_family_no_limit_covers_is_unlimited_and_one_nothing_is_said_of_is_unknown()
         bucket("seven_day_model_fable_2", only("fable 2"), 100),
     ]);
     assert_eq!(
-        said(&families(&listed, Some(&held), NOW)),
+        said(&families(&listed, Some(&held), NOW, None)),
         [
             ("claude-opus", false, Some(380)),
             ("claude-sonnet", true, None),
@@ -88,7 +88,7 @@ fn a_family_no_limit_covers_is_unlimited_and_one_nothing_is_said_of_is_unknown()
     let none = UsageReport::unsupported("billed by use");
     for given in [None, Some(&none), Some(&report(Vec::new()))] {
         assert!(
-            families(&listed, given, NOW)
+            families(&listed, given, NOW, None)
                 .iter()
                 .all(|each| !each.unlimited && each.left_permille.is_none())
         );
@@ -107,13 +107,81 @@ fn the_least_left_of_the_covering_limits_counts_and_a_count_of_this_hosts_is_no_
     ]);
     // `gpt-5` names that model alone, not every model whose name has those words.
     assert_eq!(
-        said(&families(&listed, Some(&held), NOW)),
+        said(&families(&listed, Some(&held), NOW, None)),
         [("gpt", false, Some(300)), ("gpt-mini", false, Some(750))]
     );
     // Only what this host counted: the provider holds the account to nothing it reports.
     assert_eq!(
-        said(&families(&listed, Some(&report(vec![recorded])), NOW)),
+        said(&families(&listed, Some(&report(vec![recorded])), NOW, None)),
         [("gpt", false, None), ("gpt-mini", false, None)]
+    );
+}
+
+#[test]
+fn releases_that_different_limits_cover_are_listed_apart() {
+    let listed = [
+        model("claude-opus-4-1-20250805", None),
+        model("claude-opus-5", None),
+        model("claude-opus-5[1m]", None),
+        model("claude-sonnet-4-5", None),
+        model("claude-sonnet-5", None),
+    ];
+    let held = report(vec![
+        bucket("five_hour", Coverage::All, 100),
+        bucket("old_opus", only("claude-opus-4-1"), 1000),
+    ]);
+    assert_eq!(
+        said(&families(&listed, Some(&held), NOW, None)),
+        [
+            ("claude-opus-4-1", false, Some(0)),
+            ("claude-opus-5", false, Some(900)),
+            ("claude-sonnet", false, Some(900)),
+        ]
+    );
+}
+
+#[test]
+fn a_named_window_reaches_a_model_listed_with_a_tag() {
+    let listed = [model("claude-fable-2[1m]", None)];
+    let held = report(vec![
+        bucket("five_hour", Coverage::All, 100),
+        bucket("seven_day_model_fable_2", only("Fable 2"), 1000),
+    ]);
+    assert_eq!(
+        said(&families(&listed, Some(&held), NOW, None)),
+        [("claude-fable", false, Some(0))]
+    );
+}
+
+#[test]
+fn an_effort_the_vendor_writes_into_an_id_is_no_family() {
+    let listed = [
+        model("gemini-4-neon-high", None),
+        model("gemini-4-neon-low", None),
+    ];
+    let held = report(vec![bucket("neon", only("gemini-4-neon"), 250)]);
+    assert_eq!(
+        said(&families(&listed, Some(&held), NOW, Some("antigravity"))),
+        [("gemini-neon", false, Some(750))]
+    );
+    // Another agent's ids are read as they are written.
+    let names: Vec<String> = families(&listed, None, NOW, None)
+        .into_iter()
+        .map(|each| each.name)
+        .collect();
+    assert_eq!(names, ["gemini-neon-high", "gemini-neon-low"]);
+}
+
+#[test]
+fn a_named_limit_that_matches_nothing_listed_leaves_the_others_unknown() {
+    let listed = [model("gpt-5", None), model("gpt-5-mini", None)];
+    let held = report(vec![
+        bucket("weekly", only("gpt-5"), 700),
+        bucket("elsewhere", only("some-other-model"), 100),
+    ]);
+    assert_eq!(
+        said(&families(&listed, Some(&held), NOW, None)),
+        [("gpt", false, Some(300)), ("gpt-mini", false, None)]
     );
 }
 
@@ -126,7 +194,7 @@ fn a_window_that_ended_still_covers_and_gives_no_figure() {
     };
     let listed = [model("gpt-5", None)];
     assert_eq!(
-        said(&families(&listed, Some(&report(vec![ended])), NOW)),
+        said(&families(&listed, Some(&report(vec![ended])), NOW, None)),
         [("gpt", false, None)]
     );
 }
@@ -212,4 +280,11 @@ fn a_listing_line_says_each_family_or_why_there_is_no_list() {
         ..AccountModels::default()
     };
     assert_eq!(text(&models), "models unknown: nobody is signed in");
+    // A login a chat holds is no fault.
+    models = AccountModels {
+        unknown_because: Some("in use by a chat".to_owned()),
+        not_read: Some("in_use".to_owned()),
+        ..AccountModels::default()
+    };
+    assert_eq!(text(&models), "models: in use by a chat");
 }
