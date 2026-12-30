@@ -114,10 +114,19 @@ fn what_a_machine_knows_this_program_by_is_shown_and_no_key_is_made_for_an_agent
 }
 
 #[test]
-fn why_an_agent_reads_no_vault_is_said_in_spanish_too() {
+fn why_a_vault_is_not_read_is_said_in_spanish_too() {
     let texts = crate::words::all();
     let table = texts.get("es").expect("Spanish");
     assert!(table.contains_key(WHY));
+    for why in [
+        "it did not answer within 10 seconds",
+        "the setting email is not one that is taken from another secret",
+        "the setting password names a secret through too many vaults",
+        "the setting password is the secret master of keys, which is not held",
+    ] {
+        let said = canoa::texts::said(table, why);
+        assert!(said.is_some_and(|said| !said.contains('{')), "{why}");
+    }
 }
 
 /// A vault over settings the test can change, with its home in `dir`.

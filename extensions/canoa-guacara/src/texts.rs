@@ -24,6 +24,46 @@ pub const SPANISH: &[(&str, &str)] = &[
         "a name is an item of the vault, or an item, # and one of its fields",
         "un nombre es un elemento de la bóveda, o un elemento, # y uno de sus campos",
     ),
+    (
+        "it did not answer within {seconds} seconds",
+        "no respondió en {seconds} segundos",
+    ),
+    (
+        "the setting {setting} is not one that is taken from another secret",
+        "el ajuste {setting} no es de los que se toman de otro secreto",
+    ),
+    (
+        "the setting {setting} names a secret through too many vaults",
+        "el ajuste {setting} nombra un secreto a través de demasiadas bóvedas",
+    ),
+    (
+        "the setting {setting} is the secret {name} of {entry}, which is not held",
+        "el ajuste {setting} es el secreto {name} de {entry}, que no está guardado",
+    ),
+    (
+        "the login needs a second step, which only an unlock with the master password can answer: with an API key (client_id, client_secret) it needs none",
+        "el inicio de sesión necesita un segundo paso, que solo se puede dar al desbloquear con la contraseña maestra: con una clave de API (client_id, client_secret) no hace falta",
+    ),
+    (
+        "the vault is locked: the login needs a second step, which only an unlock with the master password can answer: with an API key (client_id, client_secret) it needs none",
+        "la bóveda está bloqueada: el inicio de sesión necesita un segundo paso, que solo se puede dar al desbloquear con la contraseña maestra: con una clave de API (client_id, client_secret) no hace falta",
+    ),
+    (
+        "the configured master password does not open the vault: unlock it with the right one, or correct the settings",
+        "la contraseña maestra configurada no abre la bóveda: desbloquéala con la correcta o corrige los ajustes",
+    ),
+    (
+        "the vault is locked: the configured master password does not open the vault: unlock it with the right one, or correct the settings",
+        "la bóveda está bloqueada: la contraseña maestra configurada no abre la bóveda: desbloquéala con la correcta o corrige los ajustes",
+    ),
+    (
+        "the server refused the API key (client_id, client_secret): correct it in the settings, or unlock with the master password to try it again",
+        "el servidor rechazó la clave de API (client_id, client_secret): corrígela en los ajustes o desbloquea con la contraseña maestra para probarla otra vez",
+    ),
+    (
+        "the vault is locked: the server refused the API key (client_id, client_secret): correct it in the settings, or unlock with the master password to try it again",
+        "la bóveda está bloqueada: el servidor rechazó la clave de API (client_id, client_secret): corrígela en los ajustes o desbloquea con la contraseña maestra para probarla otra vez",
+    ),
     ("the vault is locked", "la bóveda está bloqueada"),
     (
         "there is no vault here yet: the password you give it makes it",

@@ -375,13 +375,15 @@ impl GuacaraSecrets {
     fn list(&self) -> Result<Names, ProviderError> {
         let mut own = Vec::new();
         let mut others = Vec::new();
-        let items = self.items().map_err(|not| match (not, self.state()) {
-            (Not::Outcome(Outcome::Locked, _), Ok(Some(lock)))
-                if password_that_makes(&lock).is_some() =>
-            {
+        let items = self.items().map_err(|not| {
+            // Only a locked vault is asked for its state: another failure would be waited for a second time.
+            let is_made = !matches!(not, Not::Outcome(Outcome::Locked, _))
+                || !matches!(self.state(), Ok(Some(lock)) if password_that_makes(&lock).is_some());
+            if is_made {
+                not.error()
+            } else {
                 unavailable(NOT_MADE)
             }
-            (not, _) => not.error(),
         });
         for item in items? {
             let name = name_of(&item.id);

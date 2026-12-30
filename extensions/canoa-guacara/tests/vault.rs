@@ -9,6 +9,7 @@ use core::time::Duration;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, LazyLock};
 
@@ -440,6 +441,115 @@ fn a_server_is_reached_through_the_network_of_whoever_asks_and_sees_one_device()
     let kept = std::fs::read_to_string(&file).expect("kept");
     assert_eq!(first, kept.trim());
     assert_eq!(first, device("two"), "another start of the program");
+}
+
+/// A server whose sign-in ends with `answer`, and how many sign-ins it had.
+fn signs_in_with(answer: &'static str) -> (String, Arc<AtomicUsize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
+    let address = format!("http://{}", listener.local_addr().expect("bound"));
+    let count = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&count);
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+            let mut seen = String::new();
+            let mut part = [0_u8; 4096];
+            let is_whole = |seen: &str| {
+                seen.split_once("\r\n\r\n").is_some_and(|(head, body)| {
+                    let head = head.to_ascii_lowercase();
+                    let length = head.split("content-length:").nth(1);
+                    let length = length.and_then(|rest| rest.lines().next()?.trim().parse().ok());
+                    body.len() >= length.unwrap_or(0)
+                })
+            };
+            while !is_whole(&seen) {
+                match stream.read(&mut part) {
+                    Ok(count) if count > 0 => {
+                        seen.push_str(&String::from_utf8_lossy(&part[..count]));
+                    }
+                    _ => break,
+                }
+            }
+            let (status, body) = if seen.contains("/connect/token") {
+                counted.fetch_add(1, Ordering::SeqCst);
+                ("400 Bad Request", answer)
+            } else {
+                ("200 OK", r#"{"kdf":0,"kdfIterations":600000}"#)
+            };
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    (address, count)
+}
+
+#[test]
+fn what_does_not_finish_the_sign_in_is_sent_once_however_often_the_page_asks() {
+    let mut direct = NetworkSettings::default();
+    direct.proxy = ProxyChoice::None;
+    let network = Arc::new(Network::new(&direct).expect("a network"));
+    let texts = canoa::texts::in_language("es", canoa_guacara::SPANISH);
+    let spanish = canoa::texts::table(&texts, "es").expect("Spanish");
+    let is_exact = |text: &str| spanish.contains_key(text);
+    let two_step =
+        r#"{"error":"invalid_grant","twoFactorProviders":["0"],"twoFactorProviders2":{"0":null}}"#;
+    for (place, answer, says) in [
+        ("two-step", two_step, "with an API key"),
+        (
+            "wrong",
+            r#"{"error":"invalid_grant"}"#,
+            "does not open the vault",
+        ),
+        (
+            "key",
+            r#"{"error":"invalid_client"}"#,
+            "refused the API key",
+        ),
+    ] {
+        let (server, count) = signs_in_with(answer);
+        let mut entry = json!({
+            "server": server, "allow_http": true, "email": "ana@example.test", "password": MARKER,
+        });
+        if place == "key" {
+            entry["client_id"] = "user.1".into();
+            entry["client_secret"] = "key".into();
+        }
+        let entry = settings(&entry);
+        let sign_ins = || count.load(Ordering::SeqCst);
+        Network::within(Arc::clone(&network), || {
+            for _ in 0..2 {
+                // The host opens the entry anew for each question.
+                let vault = || {
+                    let opened = provider("guacara-bitwarden").open(place, None, &entry);
+                    opened.expect("opens")
+                };
+                let listed = vault().names(spawner(), &NoReach).expect_err("locked");
+                assert!(listed.message().contains(says), "{}", listed.message());
+                assert!(is_exact(listed.message()), "{}", listed.message());
+                for _ in 0..2 {
+                    let lock = vault().lock(spawner(), &NoReach).expect("an answer");
+                    assert_eq!(lock.state, LockState::Locked);
+                    assert!(lock.takes_secret, "the person can unlock it");
+                    let why = lock.why.expect("a reason");
+                    assert!(why.contains(says) && is_exact(&why), "{why}");
+                }
+            }
+            assert_eq!(sign_ins(), 1, "{place}");
+            let asked = provider("guacara-bitwarden").open(place, None, &entry);
+            let typed = asked
+                .expect("opens")
+                .unlock(Unlocking::with(MARKER), spawner(), &NoReach);
+            assert_eq!(
+                status(typed.map(|()| ())) == Status::GUATIAO_ERR_BAD_VALUE,
+                place == "wrong"
+            );
+            assert_eq!(sign_ins(), 2, "the person asked for it");
+        });
+    }
 }
 
 #[test]

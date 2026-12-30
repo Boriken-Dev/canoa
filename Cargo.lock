@@ -4538,7 +4538,7 @@ dependencies = [
 [[package]]
 name = "guacara"
 version = "0.0.0"
-source = "git+https://github.com/Boriken-Dev/guacara?rev=c3a5eeb3172ae5a2ef740751c18112151e644296#c3a5eeb3172ae5a2ef740751c18112151e644296"
+source = "git+https://github.com/Boriken-Dev/guacara?rev=d5095c5c4880b149046ccf9ca80a698b4f34638c#d5095c5c4880b149046ccf9ca80a698b4f34638c"
 dependencies = [
  "coqui-syshttp",
  "coqui-transport",
@@ -4553,7 +4553,7 @@ dependencies = [
 [[package]]
 name = "guacara-api"
 version = "0.0.0"
-source = "git+https://github.com/Boriken-Dev/guacara?rev=c3a5eeb3172ae5a2ef740751c18112151e644296#c3a5eeb3172ae5a2ef740751c18112151e644296"
+source = "git+https://github.com/Boriken-Dev/guacara?rev=d5095c5c4880b149046ccf9ca80a698b4f34638c#d5095c5c4880b149046ccf9ca80a698b4f34638c"
 dependencies = [
  "guatiao",
  "percent-encoding",
@@ -4562,7 +4562,7 @@ dependencies = [
 [[package]]
 name = "guacara-link"
 version = "0.0.0"
-source = "git+https://github.com/Boriken-Dev/guacara?rev=c3a5eeb3172ae5a2ef740751c18112151e644296#c3a5eeb3172ae5a2ef740751c18112151e644296"
+source = "git+https://github.com/Boriken-Dev/guacara?rev=d5095c5c4880b149046ccf9ca80a698b4f34638c#d5095c5c4880b149046ccf9ca80a698b4f34638c"
 dependencies = [
  "anycfg",
  "batey",
@@ -4578,7 +4578,7 @@ dependencies = [
 [[package]]
 name = "guacara-providers"
 version = "0.0.0"
-source = "git+https://github.com/Boriken-Dev/guacara?rev=c3a5eeb3172ae5a2ef740751c18112151e644296#c3a5eeb3172ae5a2ef740751c18112151e644296"
+source = "git+https://github.com/Boriken-Dev/guacara?rev=d5095c5c4880b149046ccf9ca80a698b4f34638c#d5095c5c4880b149046ccf9ca80a698b4f34638c"
 dependencies = [
  "guacara-api",
  "guacara-secrets-bitwarden",
@@ -4591,7 +4591,7 @@ dependencies = [
 [[package]]
 name = "guacara-sealed"
 version = "0.0.0"
-source = "git+https://github.com/Boriken-Dev/guacara?rev=c3a5eeb3172ae5a2ef740751c18112151e644296#c3a5eeb3172ae5a2ef740751c18112151e644296"
+source = "git+https://github.com/Boriken-Dev/guacara?rev=d5095c5c4880b149046ccf9ca80a698b4f34638c#d5095c5c4880b149046ccf9ca80a698b4f34638c"
 dependencies = [
  "argon2",
  "chacha20poly1305",
@@ -4605,7 +4605,7 @@ dependencies = [
 [[package]]
 name = "guacara-secrets-bitwarden"
 version = "0.0.0"
-source = "git+https://github.com/Boriken-Dev/guacara?rev=c3a5eeb3172ae5a2ef740751c18112151e644296#c3a5eeb3172ae5a2ef740751c18112151e644296"
+source = "git+https://github.com/Boriken-Dev/guacara?rev=d5095c5c4880b149046ccf9ca80a698b4f34638c#d5095c5c4880b149046ccf9ca80a698b4f34638c"
 dependencies = [
  "aes",
  "argon2",
@@ -4629,7 +4629,7 @@ dependencies = [
 [[package]]
 name = "guacara-secrets-file"
 version = "0.0.0"
-source = "git+https://github.com/Boriken-Dev/guacara?rev=c3a5eeb3172ae5a2ef740751c18112151e644296#c3a5eeb3172ae5a2ef740751c18112151e644296"
+source = "git+https://github.com/Boriken-Dev/guacara?rev=d5095c5c4880b149046ccf9ca80a698b4f34638c#d5095c5c4880b149046ccf9ca80a698b4f34638c"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.4.3",
@@ -4641,7 +4641,7 @@ dependencies = [
 [[package]]
 name = "guacara-secrets-memory"
 version = "0.0.0"
-source = "git+https://github.com/Boriken-Dev/guacara?rev=c3a5eeb3172ae5a2ef740751c18112151e644296#c3a5eeb3172ae5a2ef740751c18112151e644296"
+source = "git+https://github.com/Boriken-Dev/guacara?rev=d5095c5c4880b149046ccf9ca80a698b4f34638c#d5095c5c4880b149046ccf9ca80a698b4f34638c"
 dependencies = [
  "guacara-api",
 ]
@@ -4649,7 +4649,7 @@ dependencies = [
 [[package]]
 name = "guacara-secrets-remote"
 version = "0.0.0"
-source = "git+https://github.com/Boriken-Dev/guacara?rev=c3a5eeb3172ae5a2ef740751c18112151e644296#c3a5eeb3172ae5a2ef740751c18112151e644296"
+source = "git+https://github.com/Boriken-Dev/guacara?rev=d5095c5c4880b149046ccf9ca80a698b4f34638c#d5095c5c4880b149046ccf9ca80a698b4f34638c"
 dependencies = [
  "guacara-api",
  "guacara-link",
@@ -4658,7 +4658,7 @@ dependencies = [
 [[package]]
 name = "guacara-secrets-system"
 version = "0.0.0"
-source = "git+https://github.com/Boriken-Dev/guacara?rev=c3a5eeb3172ae5a2ef740751c18112151e644296#c3a5eeb3172ae5a2ef740751c18112151e644296"
+source = "git+https://github.com/Boriken-Dev/guacara?rev=d5095c5c4880b149046ccf9ca80a698b4f34638c#d5095c5c4880b149046ccf9ca80a698b4f34638c"
 dependencies = [
  "apple-native-keyring-store",
  "futures-util",

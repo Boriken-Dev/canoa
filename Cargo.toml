@@ -140,10 +140,10 @@ getrandom = "0.4"
 url = "2.5"
 data-encoding = { version = "2", default-features = false, features = ["std"] }
 # Guácara's library and the kinds of vault it has.
-guacara = { git = "https://github.com/Boriken-Dev/guacara", rev = "c3a5eeb3172ae5a2ef740751c18112151e644296", features = ["http", "installation"] }
+guacara = { git = "https://github.com/Boriken-Dev/guacara", rev = "d5095c5c4880b149046ccf9ca80a698b4f34638c", features = ["http", "installation"] }
 # Its links to other machines, over the web and a serial line as well as TCP.
-guacara-link = { git = "https://github.com/Boriken-Dev/guacara", rev = "c3a5eeb3172ae5a2ef740751c18112151e644296", features = ["web", "serial"] }
-guacara-providers = { git = "https://github.com/Boriken-Dev/guacara", rev = "c3a5eeb3172ae5a2ef740751c18112151e644296", features = ["file", "system", "bitwarden", "remote"] }
+guacara-link = { git = "https://github.com/Boriken-Dev/guacara", rev = "d5095c5c4880b149046ccf9ca80a698b4f34638c", features = ["web", "serial"] }
+guacara-providers = { git = "https://github.com/Boriken-Dev/guacara", rev = "d5095c5c4880b149046ccf9ca80a698b4f34638c", features = ["file", "system", "bitwarden", "remote"] }
 keyring-core = "1"
 aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc", "getrandom", "zeroize"] }
 zeroize = "1"

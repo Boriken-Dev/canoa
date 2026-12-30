@@ -512,6 +512,10 @@ pub(crate) fn shown_texts() -> BTreeSet<String> {
     shown.extend(canoa::texts::of_settings::<FileSettings>());
     let vaults = canoa_guacara::built_in().expect("registered");
     for vaults in canoa_guacara::offered(&vaults) {
+        // The vault in memory is there only when the adapter's own tests are built along.
+        if vaults.id().ends_with("_memory") {
+            continue;
+        }
         let info = vaults.info();
         let help = info.description.as_deref();
         shown.extend(canoa::texts::of_description(
