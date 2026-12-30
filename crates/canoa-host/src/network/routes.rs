@@ -47,7 +47,7 @@ use command::CommandRoute;
 use direct::DirectRoute;
 use manual::ManualRoute;
 use pac::PacRoute;
-pub(crate) use startup::{host_refused, stop_retrying};
+pub(crate) use startup::{Opening, host_refused};
 use system::SystemRoute;
 #[cfg(test)]
 pub(crate) use way::account_resolver;
@@ -523,7 +523,7 @@ impl Drop for Hold {
 /// (a wrong setting, a variable not set, a program that does not start) is what `Network::current` then refuses with.
 #[cfg(test)]
 pub(crate) fn install(config: &Config) -> Result<(), ConfigError> {
-    install_state(config, State::of(config))
+    install_state(config, State::of(config)).map(drop)
 }
 
 /// As [`install`], with the route providers of the libraries of the generation in force whenever a route is looked up, and,
@@ -536,10 +536,10 @@ pub(crate) fn install_following(
     config: &Config,
     generations: &Arc<Generations>,
     store: Option<Arc<dyn ConfigStore>>,
-) -> Result<(), ConfigError> {
-    install_state(config, State::following(config, Arc::clone(generations)))?;
+) -> Result<Opening, ConfigError> {
+    let opening = install_state(config, State::following(config, Arc::clone(generations)))?;
     follow::follow(store, Some(Arc::clone(generations)));
-    Ok(())
+    Ok(opening)
 }
 
 /// The routes of a command that runs no host: what it asks of an account leaves by the route that account names, else by
@@ -556,7 +556,7 @@ pub(crate) fn stand_alone(config: &Config, store: Arc<dyn ConfigStore>) {
     follow::follow(Some(store), None);
 }
 
-fn install_state(config: &Config, state: State) -> Result<(), ConfigError> {
+fn install_state(config: &Config, state: State) -> Result<Opening, ConfigError> {
     let network = &config.network;
     let state = Arc::new(state);
     let endpoints = network.endpoints.clone();
@@ -594,7 +594,7 @@ fn install_state(config: &Config, state: State) -> Result<(), ConfigError> {
     if let Err(error) = spawned {
         tracing::warn!("no thread to open the default route on: {error}");
     }
-    Ok(())
+    Ok(Opening(Arc::clone(&state.startup)))
 }
 
 impl State {

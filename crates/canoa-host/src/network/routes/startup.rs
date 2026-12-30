@@ -45,10 +45,15 @@ pub(crate) fn host_refused() -> Option<RouteFailure> {
         .clone()
 }
 
-/// Ends the attempts to open the host's route: a host that was stopped starts nothing more.
-pub(crate) fn stop_retrying() {
-    if let Some(state) = state() {
-        state.startup.stopped.store(true, Ordering::SeqCst);
+/// The opening of the route one host installed, which that host's stop ends. A process may run a second host, whose routes are
+/// the installed ones by then: its opening is its own to end.
+#[derive(Debug)]
+pub(crate) struct Opening(pub(super) Arc<Startup>);
+
+impl Opening {
+    /// Ends the attempts to open the route: a host that was stopped starts nothing more.
+    pub(crate) fn stop_retrying(&self) {
+        self.0.stopped.store(true, Ordering::SeqCst);
     }
 }
 

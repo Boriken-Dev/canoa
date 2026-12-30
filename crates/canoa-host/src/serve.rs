@@ -232,6 +232,8 @@ impl Served {
 struct Shared {
     /// The processes extensions have the host keep, ended with it.
     daemons: Arc<crate::daemons::Supervisor>,
+    /// The opening of the default route this host installed, which a stop ends.
+    route_opening: crate::network::routes::Opening,
     /// What must be in place before something starts, which `canoa setup` and the app answer.
     setup: Arc<crate::setup::Setup>,
     /// Ensures the setup watcher thread starts once, after `serve` has announced ready or when `run` begins.
@@ -787,7 +789,7 @@ impl Shared {
             thread::sleep(TOLD_WAIT);
         }
         self.stopped.store(true, Ordering::SeqCst);
-        crate::network::routes::stop_retrying();
+        self.route_opening.stop_retrying();
         self.closing.close();
         self.assist.close();
         if let Some(delegation) = &self.delegation {

@@ -1426,11 +1426,10 @@ impl Serving {
         // The secrets extensions and settings name by id are the ones this host's store holds. A route may name one, so the store
         // is named before the host's route is opened.
         crate::stored_secrets::install(host_services.clone());
-        crate::network::install(config, &generations, config_store_of(options)).map_err(
-            |error| ServeError::Network {
+        let route_opening = crate::network::install(config, &generations, config_store_of(options))
+            .map_err(|error| ServeError::Network {
                 what: error.to_string(),
-            },
-        )?;
+            })?;
         crate::reach::install_secret_access(config);
         // The agents the harness starts in this process are found on this process's PATH and in the Store's runtimes.
         crate::sources::set_verify_copies(config.store.verify_copies.unwrap_or(false));
@@ -1703,6 +1702,7 @@ impl Serving {
         let mut serving = Self {
             shared: Arc::new(Shared {
                 daemons,
+                route_opening,
                 setup,
                 setup_watched: AtomicBool::new(false),
                 daemon_wait: core::time::Duration::from_secs(config.daemon_wait_seconds),

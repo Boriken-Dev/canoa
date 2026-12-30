@@ -61,7 +61,7 @@ pub(crate) fn install(
     config: &Config,
     generations: &Arc<crate::generation::Generations>,
     store: Option<Arc<dyn canoa::config_store::ConfigStore>>,
-) -> Result<(), ConfigError> {
+) -> Result<routes::Opening, ConfigError> {
     routes::install_following(config, generations, store)
 }
 

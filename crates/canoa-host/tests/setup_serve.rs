@@ -408,6 +408,46 @@ fn a_default_route_nothing_defines_stops_the_start() {
     assert!(why.contains("no-such-route"), "{why}");
 }
 
+/// Two hosts in one process, the second's default route still opening: stopping the first gives up nothing of the second's.
+#[test]
+fn stopping_one_host_leaves_the_route_another_is_opening() {
+    let _serial = ROUTE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let (library, digest) = startup_fixture();
+    let first = Scratch::new();
+    let older = bind_with_file(&first, "[host.control]\nlisten = \"127.0.0.1:0\"\n");
+    let second = Scratch::new();
+    let release = second.0.join("release");
+    let newer = bind_with_file(
+        &second,
+        &format!(
+            r#"
+[host.control]
+listen = "127.0.0.1:0"
+
+[host.extensions.startup]
+library = {library}
+provider = "startup_fixture"
+sha256 = "{digest}"
+
+[network]
+route = "corp"
+open_seconds = 300
+
+[network.routes.corp]
+provider = "startup_route"
+settings = {{ release = {} }}
+"#,
+            quoted(&release.display().to_string()),
+        ),
+    );
+
+    older.stopper().stop();
+    std::fs::write(&release, b"open").expect("released");
+
+    assert_eq!(canoa::network::Network::current().refusal(), None);
+    newer.stopper().stop();
+}
+
 #[test]
 fn a_request_before_the_default_route_opens_waits_or_is_refused() {
     let _serial = ROUTE_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
