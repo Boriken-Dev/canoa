@@ -691,13 +691,13 @@ mod tests {
         std::fs::create_dir_all(&dir).expect("directory");
         let file = dir.join(CONFIG_FILE);
         std::fs::write(&file, "# mine\n[desktop]\nstart_hidden = true\n").expect("write");
-        let mut command = std::process::Command::new(std::env::current_exe().expect("this test"))
+        let mut command = crate::spawn::Command::new(std::env::current_exe().expect("this test"))
             .args([
                 "--exact",
                 "config_store::tests::changes_of_two_processes_do_not_undo_one_another",
             ])
             .env(WRITER, &file)
-            .stdout(std::process::Stdio::null())
+            .stdout(crate::spawn::Stdio::Null)
             .spawn()
             .expect("the second process");
         write_beside(&file, "host", "command");

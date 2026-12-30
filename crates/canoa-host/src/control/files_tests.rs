@@ -530,13 +530,14 @@ fn a_section_that_would_leave_the_file_refused_is_not_written() {
     );
     assert_eq!(answer["error"]["code"], REFUSED, "{answer}");
     assert_eq!(fs::read_to_string(&path).expect("canoa.cfg"), before);
-    // And no file is left beside it.
-    let leftovers: Vec<_> = fs::read_dir(path.parent().expect("dir"))
+    // And no file is left beside it but the lock of the change.
+    let mut beside: Vec<_> = fs::read_dir(path.parent().expect("dir"))
         .expect("dir")
         .flatten()
         .map(|entry| entry.file_name())
         .collect();
-    assert_eq!(leftovers.len(), 1, "{leftovers:?}");
+    beside.sort();
+    assert_eq!(beside, [".canoa.cfg.lock", "canoa.cfg"]);
     let _ = fs::remove_dir_all(path.parent().expect("dir"));
 }
 

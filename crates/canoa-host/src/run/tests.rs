@@ -240,6 +240,8 @@ fn a_runners_pipe_answers_the_homes_key_and_refuses_any_other() {
         None,
     )
     .expect("the runner's serving binds");
+    // The command that starts a runner makes its run's folder, which holds the socket on Unix.
+    crate::control::owned_dir(&super::run_dir(&home, &id)).expect("the run's folder");
     let name = super::pipe_name(&home, &id).expect("a pipe name");
     let listener = super::link::bind(&name).expect("the pipe binds");
     let key = super::link::runner_key(&identity).expect("a key");
