@@ -39,13 +39,14 @@ impl Maker {
     fn instance(
         &self,
         place: &str,
+        home: Option<&std::path::Path>,
         config: &Map<String, Value>,
     ) -> Result<Arc<dyn SecretProvider>, String> {
         match self {
             Self::Own(registry, key) => instantiate(registry, key, config),
             Self::Guacara(offered) => {
                 let settings = to_guatiao(&Value::Object(config.clone()))?;
-                Ok(Arc::new(offered.open(place, &settings)?))
+                Ok(Arc::new(offered.open(place, home, &settings)?))
             }
         }
     }
@@ -352,7 +353,7 @@ impl Catalog {
         for offered in self.offered.iter().filter(own) {
             let asked = offered
                 .maker
-                .instance("", &Map::new())
+                .instance("", None, &Map::new())
                 .and_then(|provider| {
                     provider
                         .discover(spawner(), reach)
@@ -424,15 +425,16 @@ impl Catalog {
 
     /// An instance of provider `id` from `config`, its settings as an entry holds them with any other secret they name resolved.
     /// `place` names the entry in this program: what is unlocked in it stays so for the next instance with the same settings, and
-    /// other settings close it.
+    /// other settings close it. `home` is where what a server knows this installation by is kept.
     // typed-boundary: free-form the provider names its settings
     pub(crate) fn instance(
         &self,
         id: &str,
         place: &str,
+        home: Option<&std::path::Path>,
         config: &Map<String, Value>,
     ) -> Result<Arc<dyn SecretProvider>, String> {
-        self.maker(id)?.instance(place, config)
+        self.maker(id)?.instance(place, home, config)
     }
 
     /// Whether provider `id` takes `config`, which opens nothing and leaves what is open as it is.
@@ -482,6 +484,18 @@ impl Catalog {
         let (setting, value) = self.guacara(id)?.settled(home)?;
         Some((setting.to_owned(), value))
     }
+
+    /// What the machine named in `config`, the settings of an entry of provider `id`, knows this program by, with its key in `home`.
+    // typed-boundary: free-form the provider names its settings
+    pub(crate) fn known_as(
+        &self,
+        id: &str,
+        home: &std::path::Path,
+        config: &Map<String, Value>,
+    ) -> Option<Result<String, String>> {
+        let settings = to_guatiao(&Value::Object(config.clone())).ok()?;
+        self.guacara(id)?.known_as(home, &settings)
+    }
 }
 
 #[cfg(test)]
@@ -513,11 +527,11 @@ mod tests {
     #[test]
     fn an_instance_takes_the_settings_its_schema_declares_and_no_other() {
         let catalog = Catalog::built_in();
-        assert!(catalog.instance("system", "t", &Map::new()).is_ok());
+        assert!(catalog.instance("system", "t", None, &Map::new()).is_ok());
         let mut surprise = Map::new();
         surprise.insert("surprise".to_owned(), json!(1));
-        assert!(catalog.instance("system", "t", &surprise).is_err());
+        assert!(catalog.instance("system", "t", None, &surprise).is_err());
         assert!(catalog.check("form", &surprise).is_err());
-        assert!(catalog.instance("ghost", "t", &Map::new()).is_err());
+        assert!(catalog.instance("ghost", "t", None, &Map::new()).is_err());
     }
 }

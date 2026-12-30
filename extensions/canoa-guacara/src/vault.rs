@@ -3,6 +3,7 @@
 
 use alloc::borrow::Cow;
 use core::time::Duration;
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use canoa::brand::PROGRAM;
@@ -24,6 +25,8 @@ use guatiao::library::Registry;
 use guatiao::schema::SchemaRef;
 use guatiao::{Map, Secret, ToValue, Value};
 
+use crate::lent::Lent;
+
 /// How long the system's own window for a vault is waited for.
 const WINDOW: Duration = Duration::from_secs(120);
 /// The field a secret Canoa keeps is in.
@@ -38,6 +41,8 @@ const MAX_PAGES: usize = 1000;
 
 /// How many vaults stay ready; past it the one used longest ago is let go, and locked with that.
 const MOST_KEPT: usize = 32;
+/// The file in the host's home with the id a server knows this installation by, which is no secret.
+const INSTALLATION: &str = "guacara-installation";
 /// The name of the one instance each library has.
 const VAULT: &str = "vault";
 /// The action a vault that is not made yet offers, by the name every provider of the kind gives it.
@@ -80,21 +85,26 @@ fn gone(error: &Error) -> ProviderError {
     unavailable(said(error))
 }
 
-/// A library over one instance. Says what is wrong with the settings now, and opens nothing.
+/// A library over one instance. Says what is wrong with the settings now, and opens nothing. In `home` it keeps the id a server knows
+/// this installation by, where the provider asks for one and the settings have none.
 pub(crate) fn made(
     registry: &Arc<Registry>,
     instance: InstanceSettings,
+    home: Option<&Path>,
 ) -> Result<Guacara, String> {
     let mut settings = Settings::default();
     // How long a value is kept is the entry's to say.
     settings.cache.enabled = false;
     settings.instances.insert(VAULT.to_owned(), instance);
-    let library = Guacara::builder()
+    let mut library = Guacara::builder()
         .lends(Arc::clone(registry))
+        .host(Lent)
         .settings(settings)
-        .waits_for_window(WINDOW, |_| {})
-        .build()
-        .map_err(|error| said(&error))?;
+        .waits_for_window(WINDOW, |_| {});
+    if let Some(home) = home {
+        library = library.installation(home.join(INSTALLATION));
+    }
+    let library = library.build().map_err(|error| said(&error))?;
     library
         .describe(VAULT, &caller(false))
         .map_err(|error| said(&error))?;
@@ -106,6 +116,7 @@ fn library(
     place: &str,
     registry: &Arc<Registry>,
     instance: InstanceSettings,
+    home: Option<&Path>,
 ) -> Result<Guacara, String> {
     let held = |kept: &mut Vec<Kept>| {
         let held = take(kept, place)?;
@@ -121,7 +132,7 @@ fn library(
         return Ok(library);
     }
     // Made outside the lock, so that no other vault waits for it.
-    let library = made(registry, instance.clone())?;
+    let library = made(registry, instance.clone(), home)?;
     let mut now = kept();
     if before.is_none() {
         // Another call may have made it meanwhile.
@@ -285,11 +296,12 @@ impl GuacaraSecrets {
         place: &str,
         registry: &Arc<Registry>,
         instance: InstanceSettings,
+        home: Option<&Path>,
         info: &ProviderInfo,
         lets: Lets,
     ) -> Result<Self, String> {
         Ok(Self {
-            library: library(place, registry, instance)?,
+            library: library(place, registry, instance, home)?,
             info: info.clone(),
             lets,
         })

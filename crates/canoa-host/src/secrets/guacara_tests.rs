@@ -97,6 +97,29 @@ fn a_command_an_agent_started_asks_no_other_program_for_its_vaults() {
     assert_ne!(read(true, "mine"), Err(WHY.to_owned()));
 }
 
+#[test]
+fn what_a_machine_knows_this_program_by_is_shown_and_no_key_is_made_for_an_agent() {
+    let dir = Dir::new("known");
+    let peer = format!("sha256:{}", "0".repeat(64));
+    let section = json!({"providers": {
+        "far": {"provider": "guacara-remote", "address": "tcp://127.0.0.1:1", "peer": peer},
+        "near": {"provider": "guacara-remote"},
+        "words": {"provider": "file"},
+    }});
+    assert!(vault(&dir, &section, true).known_as().is_empty());
+    assert!(!dir.0.join("guacara-identity.pem").exists());
+    let known = vault(&dir, &section, false).known_as();
+    assert_eq!(known.keys().collect::<Vec<_>>(), ["far"]);
+    assert!(known["far"].starts_with("sha256:") && known["far"] != peer);
+}
+
+#[test]
+fn why_an_agent_reads_no_vault_is_said_in_spanish_too() {
+    let texts = crate::words::all();
+    let table = texts.get("es").expect("Spanish");
+    assert!(table.contains_key(WHY));
+}
+
 /// A vault over settings the test can change, with its home in `dir`.
 fn changing(dir: &Dir, section: Value) -> (Arc<Vault>, Arc<Mutex<Value>>) {
     let section = Arc::new(Mutex::new(section));

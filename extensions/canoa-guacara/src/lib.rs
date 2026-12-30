@@ -12,6 +12,7 @@
 
 extern crate alloc;
 
+mod lent;
 mod offered;
 mod texts;
 mod vault;

@@ -242,7 +242,7 @@ fn provider(home: &Home, settings: &Value) -> Arc<dyn SecretProvider> {
     let catalog = Catalog::built_in_in(&home.0);
     let config: Map<String, Value> = settings.as_object().cloned().unwrap_or_default();
     catalog
-        .instance("bitwarden", "test", &config)
+        .instance("bitwarden", "test", None, &config)
         .unwrap_or_else(|why| panic!("the provider is made: {why}"))
 }
 

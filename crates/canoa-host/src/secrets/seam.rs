@@ -104,13 +104,9 @@ impl VaultSeam for Seam {
 
     fn list(&self) -> Value {
         let listing = self.vault.listing();
-        let unread = listing
-            .unread
-            .iter()
-            .map(|each| json!({"provider": each.provider, "why": each.why}));
         json!({
             "secrets": listing.rows.iter().map(Row::json).collect::<Vec<_>>(),
-            "unread": unread.collect::<Vec<_>>(),
+            "unread": listing.unread,
             "keeps": self.vault.keeps().into_iter().map(|keep| json!({"id": keep.id(), "label": keep.label()})).collect::<Vec<_>>(),
         })
     }
@@ -160,11 +156,13 @@ impl VaultSeam for Seam {
                 })
         };
         let locks = vault.locks();
+        let known_as = vault.known_as();
         let mut entries: Vec<Value> = vault.entries().into_iter().filter(|(_, entry)| !off(&entry.provider)).map(|(name, entry)| json!({
             "name": name, "kind": "secret_provider", "origin": "configured", "capabilities": abilities(&entry.provider),
             "provider": entry.provider, "keep": entry.keep.id(),
             "settings": shown(&entry),
             "lock": locks.get(&name).map(EntryLock::json),
+            "known_as": known_as.get(&name),
             "unlock_with": entry.unlock_with.as_ref().map(|taken| format!("{}:{}", taken.entry, taken.name)),
             "from": entry.from.iter().map(|(setting, taken)| (
                 setting.clone(), json!({"entry": taken.entry, "name": taken.name}),

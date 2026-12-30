@@ -5,9 +5,14 @@
     reason = "files are std's"
 )]
 
+use core::time::Duration;
+use std::io::{Read, Write};
+use std::net::TcpListener;
 use std::path::Path;
+use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, LazyLock};
 
+use canoa::network::{Network, NetworkSettings, ProxyChoice};
 use canoa::reach::NoReach;
 use canoa::secret_provider::{Keeping, LockState, Named, SecretProvider, Unlocking};
 use canoa_guacara::{GuacaraSecrets, Offered, SWITCHES, built_in, offered};
@@ -52,7 +57,7 @@ fn open_with(name: &str, password: Option<&str>, on: &[&str]) -> GuacaraSecrets 
     for switch in on {
         table[*switch] = true.into();
     }
-    let vault = provider("guacara-guacara_secrets_memory").open(name, &settings(&table));
+    let vault = provider("guacara-guacara_secrets_memory").open(name, None, &settings(&table));
     vault.expect("opens")
 }
 
@@ -314,8 +319,11 @@ impl Dir {
 
     fn vault(&self, place: &str, file: &str) -> GuacaraSecrets {
         let path = self.0.join(file).to_string_lossy().into_owned();
-        let vault =
-            provider("guacara-file").open(place, &settings(&json!({"path": path, "create": true})));
+        let vault = provider("guacara-file").open(
+            place,
+            None,
+            &settings(&json!({"path": path, "create": true})),
+        );
         vault.expect("opens")
     }
 }
@@ -370,4 +378,118 @@ fn an_entry_whose_settings_change_lets_go_of_the_vault_it_had_open() {
     );
     assert_eq!(state(&open("mine", "two.sealed")), LockState::Locked);
     assert_eq!(state(&open("mine", "one.sealed")), LockState::Locked);
+}
+
+/// A proxy that says what it was asked, and answers that the sign-in is refused.
+fn proxy() -> (String, Receiver<String>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
+    let address = format!("http://{}", listener.local_addr().expect("bound"));
+    let (told, asked) = channel();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+            let mut seen = String::new();
+            let mut part = [0_u8; 4096];
+            loop {
+                let count = stream.read(&mut part).unwrap_or(0);
+                seen.push_str(&String::from_utf8_lossy(&part[..count]));
+                if count == 0 || seen.contains("deviceIdentifier=") {
+                    break;
+                }
+                if seen.starts_with("CONNECT") && seen.ends_with("\r\n\r\n") {
+                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n");
+                }
+            }
+            let _ = stream.write_all(
+                b"HTTP/1.1 400 Bad Request\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}",
+            );
+            let _ = told.send(seen);
+        }
+    });
+    (address, asked)
+}
+
+#[test]
+fn a_server_is_reached_through_the_network_of_whoever_asks_and_sees_one_device() {
+    let dir = Dir::new("device");
+    let (address, asked) = proxy();
+    let mut through = NetworkSettings::default();
+    through.proxy = ProxyChoice::Proxy(address);
+    through.no_proxy = Some(Vec::new());
+    let network = Arc::new(Network::new(&through).expect("a network"));
+    let entry = settings(&json!({
+        "server": "http://vault.example.test", "allow_http": true, "email": "ana@example.test",
+        "password": MARKER, "client_id": "user.1", "client_secret": "key",
+    }));
+    let bitwarden = provider("guacara-bitwarden");
+    bitwarden.check(&entry).expect("good settings");
+    let file = dir.0.join("guacara-installation");
+    assert!(!file.exists(), "a check keeps nothing");
+    let device = |place: &str| {
+        let vault = bitwarden.open(place, Some(&dir.0), &entry).expect("opens");
+        let refused = Network::within(Arc::clone(&network), || vault.names(spawner(), &NoReach));
+        let why = refused.expect_err("the sign-in is refused");
+        assert!(!why.message().contains(MARKER), "{}", why.message());
+        let seen = asked.recv_timeout(Duration::from_secs(10)).expect("asked");
+        assert!(seen.contains("vault.example.test"), "{seen}");
+        let (_, after) = seen.split_once("deviceIdentifier=").expect("an id");
+        after.chars().take(36).collect::<String>()
+    };
+    let first = device("one");
+    let kept = std::fs::read_to_string(&file).expect("kept");
+    assert_eq!(first, kept.trim());
+    assert_eq!(first, device("two"), "another start of the program");
+}
+
+#[test]
+fn an_entry_that_names_a_machine_says_what_this_program_is_known_as_there() {
+    let dir = Dir::new("known");
+    let far = provider("guacara-remote");
+    let known = |entry: serde_json::Value| far.known_as(&dir.0, &settings(&entry));
+    assert_eq!(
+        known(json!({})),
+        None,
+        "on this computer the system says who asks"
+    );
+    assert!(!dir.0.join("guacara-identity.pem").exists());
+    let there =
+        json!({"address": "tcp://127.0.0.1:1", "peer": format!("sha256:{}", "0".repeat(64))});
+    let id = known(there.clone()).expect("a machine").expect("a key");
+    assert!(id.starts_with("sha256:"), "{id}");
+    assert_eq!(known(there.clone()), Some(Ok(id.clone())), "it stays");
+    let mut own = there;
+    own["identity"] = dir.0.join("own.pem").to_string_lossy().into();
+    assert_ne!(
+        known(own),
+        Some(Ok(id)),
+        "a key the entry names is the one it shows"
+    );
+    assert!(
+        provider("guacara-file")
+            .known_as(&dir.0, &settings(&json!({})))
+            .is_none()
+    );
+}
+
+/// Each text a person can be shown has a Spanish word: a text with a value in it is looked up by its key.
+#[test]
+fn what_the_settings_say_is_said_in_spanish_too() {
+    let texts = canoa::texts::in_language("es", canoa_guacara::SPANISH);
+    let table = canoa::texts::table(&texts, "es").expect("Spanish");
+    let mut missing = Vec::new();
+    for vaults in offered(&BUILT_IN) {
+        if vaults.id().ends_with("_memory") {
+            continue;
+        }
+        let info = vaults.info();
+        let help = info.description.as_deref();
+        let shown = canoa::texts::of_description(&info.title, help, vaults.schema(), None);
+        missing.extend(shown.into_iter().filter(|text| {
+            !table.contains_key(text) && !canoa::texts::is_literal(text) && text != "Bitwarden"
+        }));
+    }
+    assert!(missing.is_empty(), "no Spanish for {missing:#?}");
+    let not = "the setting use_sessions is true or false";
+    assert!(canoa::texts::said(table, not).is_some_and(|said| said.contains("use_sessions")));
 }

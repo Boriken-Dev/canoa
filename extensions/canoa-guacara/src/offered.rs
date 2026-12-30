@@ -8,6 +8,7 @@ use canoa::brand::PROGRAM;
 use canoa::secret_provider::ProviderInfo;
 use guacara::InstanceSettings;
 use guacara::guacara_api::{SecretProvider, SettingUse};
+use guacara_link::Identity;
 use guatiao::library::Registry;
 use guatiao::library::kind::Offer;
 use guatiao::schema::{SchemaRef, inline_refs};
@@ -79,6 +80,8 @@ pub struct Offered {
     info: ProviderInfo,
     schema: Option<Value>,
     identity: Option<String>,
+    /// The setting with the id of the machine it asks.
+    machine: Option<String>,
     reaches_out: bool,
     /// Which of [`SWITCHES`] an entry of it has.
     switches: Vec<&'static str>,
@@ -147,6 +150,7 @@ impl Offered {
                 .map(|schema| shown(schema, identity.as_deref(), &switches)),
             switches: switches.iter().map(|each| each.name).collect(),
             identity,
+            machine: setting(SettingUse::MachineId),
             provider: offer.id().to_owned(),
             registry,
         }
@@ -217,17 +221,45 @@ impl Offered {
         Some((setting, file.to_string_lossy().into_owned()))
     }
 
+    /// What the machine that `settings` names knows this program by, `sha256:...`, which is what it is let in by there. The key it
+    /// stands for is made when it is not there, in `home` where the settings name no file. `None` where no machine is named.
+    ///
+    /// # Errors
+    ///
+    /// Why the key could not be read or made.
+    // typed-boundary: free-form the provider names its settings
+    pub fn known_as(&self, home: &Path, settings: &Value) -> Option<Result<String, String>> {
+        let settings = TryAsRef::<Map>::try_as_ref(settings)?;
+        let text = |name: &str| {
+            let said = settings.get(name).map(String::from_value)?;
+            said.ok().filter(|said| !said.is_empty())
+        };
+        text(self.machine.as_deref()?)?;
+        let (setting, file) = self.settled(home)?;
+        let file = text(setting).unwrap_or(file);
+        let key = Identity::open_or_create(Path::new(&file));
+        Some(match key {
+            Ok(key) => Ok(key.peer_id().to_string()),
+            Err(error) => Err(error.to_string()),
+        })
+    }
+
     /// The vault that `settings`, a map as an entry holds them, open. It is one for the whole program under `place`, which says whose
     /// entry it is: what is unlocked in it stays so for the next call with the same settings, and other settings or [`close`](crate::close)
-    /// lock it.
+    /// lock it. A server that knows its clients by an id is given one kept in `home`; with no `home` it is another each time.
     ///
     /// # Errors
     ///
     /// Why the settings are refused, without a value of theirs.
     // typed-boundary: free-form the provider names its settings
-    pub fn open(&self, place: &str, settings: &Value) -> Result<GuacaraSecrets, String> {
+    pub fn open(
+        &self,
+        place: &str,
+        home: Option<&Path>,
+        settings: &Value,
+    ) -> Result<GuacaraSecrets, String> {
         let (instance, lets) = self.read(settings)?;
-        GuacaraSecrets::open(place, &self.registry, instance, &self.info, lets)
+        GuacaraSecrets::open(place, &self.registry, instance, home, &self.info, lets)
     }
 
     /// Whether an entry can have these `settings`. Opens nothing and keeps nothing.
@@ -238,7 +270,7 @@ impl Offered {
     // typed-boundary: free-form the provider names its settings
     pub fn check(&self, settings: &Value) -> Result<(), String> {
         let (instance, _) = self.read(settings)?;
-        crate::vault::made(&self.registry, instance).map(drop)
+        crate::vault::made(&self.registry, instance, None).map(drop)
     }
 
     // typed-boundary: free-form the provider names its settings

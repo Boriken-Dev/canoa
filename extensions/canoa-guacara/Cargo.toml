@@ -14,18 +14,20 @@ exclude = [".*", "*.local.*"]
 publish = false
 
 [dependencies]
-canoa = { workspace = true, features = ["secret"] }
+canoa = { workspace = true, features = ["network", "secret"] }
 coqui-acp-api.workspace = true
 guatiao.workspace = true
 guacara.workspace = true
+guacara-link.workspace = true
 guacara-providers.workspace = true
+ureq.workspace = true
 
 [lints]
 workspace = true
 
 [dev-dependencies]
 # Every network a test makes leaves through the guard that refuses all but loopback.
-canoa = { workspace = true, features = ["test-guard"] }
+canoa = { workspace = true, features = ["settings-section", "test-guard"] }
 coqui-acp-harness.workspace = true
 guatiao-serde.workspace = true
 serde_json.workspace = true

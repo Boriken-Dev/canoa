@@ -13,7 +13,7 @@
 
 use canoa::brand::CONFIG_FILE;
 use core::time::Duration;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -104,7 +104,7 @@ impl Row {
 }
 
 /// An entry whose names could not be read, and why, in words that hold no value.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub(crate) struct Unread {
     pub(crate) provider: String,
     pub(crate) why: String,
@@ -501,7 +501,9 @@ impl Vault {
             config.insert(setting.clone(), Value::String(held.value.to_string()));
         }
         lock(&self.opened).insert(entry_name.to_owned());
-        catalog.instance(&entry.provider, &self.place(entry_name), &config)
+        let home = lock(&self.home).clone();
+        let place = self.place(entry_name);
+        catalog.instance(&entry.provider, &place, home.as_deref(), &config)
     }
 
     /// What the vault an entry opens is kept under in this program: the host's home and the entry, so that an entry has one at a time.
@@ -825,6 +827,30 @@ impl Vault {
     /// The entries the settings hold, as the table names them.
     pub(crate) fn entries(&self) -> Vec<(String, Entry)> {
         self.settings().entries.into_iter().collect()
+    }
+
+    /// What the machine an entry asks knows this program by, by the entry's name, for those that name a machine. Nothing in a program
+    /// an agent started, which makes no key.
+    pub(crate) fn known_as(&self) -> BTreeMap<String, String> {
+        let home = lock(&self.home).clone();
+        let Some(home) = home.filter(|_| !self.for_agent) else {
+            return BTreeMap::new();
+        };
+        let catalog = self.catalog();
+        let mut known = BTreeMap::new();
+        for (name, entry) in self.settings().entries {
+            match catalog.known_as(&entry.provider, &home, &entry.config) {
+                Some(Ok(id)) => drop(known.insert(name, id)),
+                Some(Err(why)) => {
+                    tracing::warn!(
+                        entry = name,
+                        "the key of this program cannot be used: {why}"
+                    );
+                }
+                None => {}
+            }
+        }
+        known
     }
 
     /// What the person can see, without the entries that could not be read.

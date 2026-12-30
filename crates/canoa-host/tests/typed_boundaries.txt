@@ -306,7 +306,7 @@ crates/canoa-host/src/scope.rs key_read 7
 crates/canoa-host/src/secrets/ask.rs value_sig 2
 crates/canoa-host/src/secrets/builtin.rs json_parse 1
 crates/canoa-host/src/secrets/catalog.rs json_macro 1
-crates/canoa-host/src/secrets/catalog.rs value_sig 5
+crates/canoa-host/src/secrets/catalog.rs value_sig 4
 crates/canoa-host/src/secrets/safe.rs json_parse 1
 crates/canoa-host/src/secrets/seam.rs json_macro 8
 crates/canoa-host/src/secrets/seam.rs value_sig 3
