@@ -459,8 +459,11 @@ fn the_programs_of_an_account_with_no_route_leave_by_the_hosts_network_in_force(
     assert_eq!(given.len(), 4);
     for printed in given {
         let printed = printed.expect("it ran");
+        // Windows takes both spellings for one variable, so either may be the one the program sees.
         assert!(
-            printed.contains("HTTPS_PROXY=http://carol:pw@127.0.0.1:9"),
+            printed
+                .to_ascii_lowercase()
+                .contains("https_proxy=http://carol:pw@127.0.0.1:9"),
             "{printed:?}"
         );
     }
