@@ -4370,9 +4370,10 @@
     "dropped": {
       "counts": {
         ".github": 3,
-        "docs": 8,
-        "example": 144,
-        "test": 542
+        "benchmark": 3,
+        "docs": 9,
+        "example": 150,
+        "test": 679
       },
       "deletedFlaggedFiles": [],
       "directories": [
@@ -4392,42 +4393,42 @@
         "mode": "checkout",
         "package": "cabuya",
         "path": "bindings/dart/cabuya",
-        "ref": "8ae5fbe8c9e9ef1893b1d691393b61ede06858d9",
+        "ref": "958a0b4f9a3c65eb849e90abfbd1a59344fa03fa",
         "url": "https://github.com/Boriken-Dev/cabuya.git"
       },
       {
         "mode": "checkout",
         "package": "caney",
         "path": ".",
-        "ref": "64fa3b873308356298830c9fa69218dcf8c1cb58",
+        "ref": "8e13f6e284658a5e6f1dff39ea167a767c3f72a8",
         "url": "https://github.com/Boriken-Dev/caney.git"
       },
       {
         "mode": "checkout",
         "package": "caney_core",
         "path": "packages/caney_core",
-        "ref": "64fa3b873308356298830c9fa69218dcf8c1cb58",
+        "ref": "8e13f6e284658a5e6f1dff39ea167a767c3f72a8",
         "url": "https://github.com/Boriken-Dev/caney.git"
       },
       {
         "mode": "checkout",
         "package": "coqui_acp",
         "path": "bindings/dart/coqui_acp",
-        "ref": "d2ec9189d8e6694b88dd7bd009a452a3f2f53d4e",
+        "ref": "8cd352d706d36459e53a15457f80bdd68068e890",
         "url": "https://github.com/Boriken-Dev/coqui-acp.git"
       },
       {
         "mode": "checkout",
         "package": "coqui_acp_chat",
         "path": "bindings/dart/coqui_acp_chat",
-        "ref": "d2ec9189d8e6694b88dd7bd009a452a3f2f53d4e",
+        "ref": "8cd352d706d36459e53a15457f80bdd68068e890",
         "url": "https://github.com/Boriken-Dev/coqui-acp.git"
       },
       {
         "mode": "checkout",
         "package": "coqui_acp_chat_ui",
         "path": "bindings/dart/coqui_acp_chat_ui",
-        "ref": "d2ec9189d8e6694b88dd7bd009a452a3f2f53d4e",
+        "ref": "8cd352d706d36459e53a15457f80bdd68068e890",
         "url": "https://github.com/Boriken-Dev/coqui-acp.git"
       },
       {
@@ -4529,7 +4530,6 @@
       "file_testing-3.1.0",
       "fixnum-1.1.1",
       "flutter_lints-6.0.0",
-      "flutter_markdown_plus-1.0.12",
       "flutter_svg-2.6.0",
       "flutter_template_images-5.0.0",
       "frontend_server_client-4.2.0",
@@ -4553,7 +4553,7 @@
       "lints-6.1.0",
       "listen-1.0.1",
       "logging-1.3.0",
-      "markdown-7.3.1",
+      "markdown-7.4.0",
       "matcher-0.12.20",
       "material_color_utilities-0.13.0",
       "material_ui-1.11.1",
@@ -4644,7 +4644,7 @@
     "require": [],
     "systemPackages": []
   },
-  "sourceCommit": "993833243cc165b241c40db32ff7bfd42c1f1703",
+  "sourceCommit": "29c981fc9465c106827b54f2ddc591e09f779004",
   "trees": {
     "office-js": {
       "commit": "498e88261bc578243d40dd79083953d86f84e7f6",

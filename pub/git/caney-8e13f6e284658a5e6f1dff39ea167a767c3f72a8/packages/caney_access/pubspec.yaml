@@ -1,0 +1,30 @@
+name: caney_access
+description: "caney's sign-in flow over a host built on coqui-access."
+version: 0.0.0-alpha.0
+repository: https://github.com/Boriken-Dev/caney
+publish_to: none
+
+# Flutter main, at the commit caney's tool/flutter.lock names.
+environment:
+  sdk: ">=3.15.0-173.0.dev <4.0.0"
+  flutter: ">=3.52.0-1.0.pre-438"
+
+dependencies:
+  # An app names caney and this package by the same git url and ref, and this path is then caney's in that checkout.
+  caney:
+    path: ../..
+  # The host's side of the replies. An app that depends on coqui_access itself names this same ref.
+  coqui_access:
+    git:
+      url: https://github.com/Boriken-Dev/coqui-access.git
+      path: bindings/dart/coqui_access
+      ref: 0b5a8d1f158f5b12e287941f40c72b8e8a90eb39
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  fake_async: ^1.3.3
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+  material_ui: ^1.11.1
