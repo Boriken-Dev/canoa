@@ -70,6 +70,15 @@ pub fn end_if_asked() {
     }
 }
 
+/// Ends the process as the request [`watch`] took would have, once `first` has run, leaving whatever else the process
+/// started to the request itself.
+pub(crate) fn end_after(first: impl FnOnce()) -> ! {
+    // Held from before `first`, so a command that returns meanwhile does not kill the rest through `end_if_asked`.
+    let _ending = ENDING.lock().unwrap_or_else(PoisonError::into_inner);
+    first();
+    die(ASKED.load(Ordering::SeqCst))
+}
+
 /// Kills what this process started and ends it, as a request to end does.
 pub fn end_now() -> ! {
     let _ending = ENDING.lock().unwrap_or_else(PoisonError::into_inner);

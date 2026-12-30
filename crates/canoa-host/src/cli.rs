@@ -182,12 +182,41 @@ pub(super) fn home_of(front: &dyn Front) -> Result<Home, Failed> {
     }
 }
 
+/// Ends the programs started by the `command` routes of the commands that run no host, for a front that ends its process
+/// while a command still runs. A host's and a run's routes are not among them.
+pub fn end_route_programs() {
+    crate::network::routes::end_command_programs();
+}
+
+/// Has a request to end this process end the route programs of `command` first: they are in groups of their own, which
+/// Ctrl+C does not reach. Only the commands that open routes and have no orderly stop of their own.
+fn end_route_programs_when_asked(command: &Command, front: &dyn Front) -> Result<(), Failed> {
+    if !matches!(
+        command,
+        Command::Accounts { .. }
+            | Command::Service(_)
+            | Command::Options(_)
+            | Command::Roles(_)
+            | Command::Pools(_)
+            | Command::McpTasks(_)
+    ) {
+        return Ok(());
+    }
+    front
+        .when_asked_to_end(Box::new(|| crate::signals::end_after(end_route_programs)))
+        .map_err(Failed::run)
+}
+
 /// Runs one command to its end.
 ///
 /// # Errors
 ///
 /// Why it failed, and the status it ends with.
 pub fn run(cli: Cli, front: &dyn Front) -> Result<(), Failed> {
+    // Ends what the command's routes started as it returns. `serve` ends its own as its host stops, and is not waited for.
+    let _running =
+        (!matches!(cli.command, Command::Serve(_))).then(crate::network::routes::CommandRun::begin);
+    end_route_programs_when_asked(&cli.command, front)?;
     match cli.command {
         #[cfg(all(unix, feature = "portal"))]
         Command::Portal(args) => portal::portal(&args, front),

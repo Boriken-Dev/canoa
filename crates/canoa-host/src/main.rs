@@ -47,6 +47,8 @@ impl Front for Standard {
                     std::process::exit(i32::from(status));
                 });
                 then();
+                // The command may not have returned, so nothing else ends these.
+                cli::end_route_programs();
                 std::process::exit(i32::from(status));
             })
             .map(drop)

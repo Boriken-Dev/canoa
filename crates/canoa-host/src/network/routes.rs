@@ -15,7 +15,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::mpsc;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock, Weak};
 use std::time::Duration;
 
 use canoa::config_store::ConfigStore;
@@ -203,6 +203,57 @@ static HELD: Mutex<Option<HashMap<String, Weak<Held>>>> = Mutex::new(None);
 /// The shared leases nobody holds, kept for the idle time after the last holder let go: process-wide like `HELD`, whose leases
 /// they are.
 static KEPT: Mutex<Vec<Arc<Held>>> = Mutex::new(Vec::new());
+
+/// The commands running in this process, which an application may run several of.
+static COMMANDS: Mutex<Commands> = Mutex::new(Commands {
+    running: 0,
+    programs: None,
+});
+
+struct Commands {
+    running: usize,
+    /// The programs of the routes [`stand_alone`] installed last.
+    programs: Option<Arc<command::Programs>>,
+}
+
+impl Commands {
+    fn end_programs(&self) {
+        if let Some(programs) = &self.programs {
+            programs.end();
+        }
+    }
+}
+
+fn commands() -> MutexGuard<'static, Commands> {
+    COMMANDS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Held while a command runs. Nothing else ends what the routes of a command that runs no host have started, and the leases
+/// the process holds are never dropped, so the last command to return, also by a panic, ends it.
+pub(crate) struct CommandRun(());
+
+impl CommandRun {
+    pub(crate) fn begin() -> Self {
+        commands().running += 1;
+        Self(())
+    }
+}
+
+impl Drop for CommandRun {
+    fn drop(&mut self) {
+        let mut commands = commands();
+        commands.running -= 1;
+        if commands.running == 0 {
+            commands.end_programs();
+        }
+    }
+}
+
+/// Ends the programs started by the routes of the commands that run no host, and starts no more of them, for a process that
+/// ends while a command still runs. A host's routes are not among them.
+pub(crate) fn end_command_programs() {
+    commands().end_programs();
+}
 
 fn state() -> Option<Arc<State>> {
     STATE.read().unwrap_or_else(PoisonError::into_inner).clone()
@@ -558,14 +609,18 @@ pub(crate) fn install_following(
 
 /// The routes of a command that runs no host: what it asks of an account leaves by the route that account names, else by
 /// `[network] route`, each opened at its first use. `store` holds the configuration `config` was read from. A process that has
-/// routes already keeps them.
+/// routes already keeps them, unless they are an earlier command's whose programs were ended.
 pub(crate) fn stand_alone(config: &Config, store: Arc<dyn ConfigStore>) {
-    if state().is_some() {
+    let mut commands = commands();
+    if state().is_some_and(|now| !(now.standalone && now.startup.programs.ended())) {
         return;
     }
+    // A lease of those routes has no program left behind it.
+    *HELD.lock().unwrap_or_else(PoisonError::into_inner) = None;
     super::reader::install();
     let mut state = State::of(config);
     state.standalone = true;
+    commands.programs = Some(Arc::clone(&state.startup.programs));
     put(Arc::new(state));
     follow::follow(Some(store), None);
 }

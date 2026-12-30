@@ -160,7 +160,14 @@ pub(crate) struct Bound {
 
 impl Bound {
     /// Ends the serving and every agent it runs, and waits for it.
-    pub(crate) fn stop(mut self) {
+    pub(crate) fn stop(self) {
+        drop(self);
+    }
+}
+
+impl Drop for Bound {
+    /// Also as a runner panics: only the host's stop ends its agents and the programs its routes started.
+    fn drop(&mut self) {
         self.seat.stop_now();
         self.stopper.stop();
         if let Some(running) = self.running.take() {

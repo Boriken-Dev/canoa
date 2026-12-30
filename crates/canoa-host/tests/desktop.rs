@@ -8,13 +8,15 @@
 
 mod support;
 
-use std::io::{BufRead as _, BufReader};
-use std::process::Stdio;
+use std::io::{BufRead as _, BufReader, Write as _};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ExitStatus, Output, Stdio};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cabuya::auth::Identity;
 use cabuya::{auth, pairing};
+use canoa_host::cli::{self, Cli, Front, Program};
 use coqui_peer::storage::Folder;
 use coqui_peer_webcrypto::TrustStore;
 use coqui_peer_webcrypto::pair::{CodeAlphabet, Pin};
@@ -24,7 +26,8 @@ use coqui_transport_web::Kind;
 use coqui_transport_web::websocket::{self, Frames};
 use serde_json::{Value, json};
 use support::{
-    Host, Scratch, WAIT, example, host_command, max_message, quoted, running, with_link,
+    Host, Scratch, WAIT, antigravity_entry, example, host_binary, host_command, max_message,
+    quoted, running, with_link,
 };
 
 fn agent_entry() -> String {
@@ -177,39 +180,48 @@ fn killing_the_host_on_windows_ends_what_its_providers_started() {
     );
 }
 
-/// A host whose own route is a `command` one, and the pid of the program it started. The program listens only when told to
-/// `{listen}`, so without that the route never finishes opening.
-fn route_program_running(listens: bool) -> (Host, u32) {
-    let scratch = Scratch::new();
-    let file = scratch.0.join("route.pid");
+/// canoa.cfg's own route as a `command` one, waited for `open_seconds`, whose program writes its pid to `pid_file`. The
+/// program listens only when told to `{listen}`, so without that the route never finishes opening.
+fn command_route(pid_file: &Path, listens: bool, open_seconds: u64) -> String {
     let mut command = vec![
         quoted(&example("stdio_agent", false).to_string_lossy()),
         quoted("--linger"),
-        quoted(&file.to_string_lossy()),
+        quoted(&pid_file.to_string_lossy()),
     ];
     if listens {
         command.push(quoted("{listen}"));
     }
-    let config = format!(
-        "{}[network]\nroute = \"own\"\n[network.routes.own]\nprovider = \"command\"\n[network.routes.own.settings]\nstart_seconds = 60\ncommand = [{}]\n",
-        agent_entry(),
+    format!(
+        "[network]\nroute = \"own\"\nopen_seconds = {open_seconds}\n[network.routes.own]\nprovider = \"command\"\n[network.routes.own.settings]\nstart_seconds = 60\ncommand = [{}]\n",
         command.join(", ")
-    );
-    let host = Host::start_in_with(scratch, &config, 1, &["--until-stdin-closes"], &[]);
-    let deadline = std::time::Instant::now() + WAIT;
-    let pid = loop {
-        if let Some(pid) = std::fs::read_to_string(&file)
+    )
+}
+
+/// The pid a route's program wrote to `file`, once it has.
+fn route_pid(file: &Path) -> u32 {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        if let Some(pid) = std::fs::read_to_string(file)
             .ok()
             .and_then(|text| text.parse().ok())
         {
-            break pid;
+            return pid;
         }
         assert!(
-            std::time::Instant::now() < deadline,
+            Instant::now() < deadline,
             "the route's program never started"
         );
         std::thread::sleep(Duration::from_millis(50));
-    };
+    }
+}
+
+/// A host whose own route is a `command` one, and the pid of the program it started.
+fn route_program_running(listens: bool) -> (Host, u32) {
+    let scratch = Scratch::new();
+    let file = scratch.0.join("route.pid");
+    let config = format!("{}{}", agent_entry(), command_route(&file, listens, 10));
+    let host = Host::start_in_with(scratch, &config, 1, &["--until-stdin-closes"], &[]);
+    let pid = route_pid(&file);
     assert!(running(pid), "the program runs while the host does");
     (host, pid)
 }
@@ -239,6 +251,305 @@ fn a_host_stopped_while_a_command_route_is_opening_ends_its_program() {
 #[test]
 fn a_host_stopped_after_a_command_route_opened_ends_its_program() {
     the_route_program_ends_with_the_host(true);
+}
+
+/// The code the stand-in for Claude Code takes.
+const CODE: &str = "123456#stand-in";
+
+/// A canoa.cfg of its own whose route is a `command` one, and a stand-in for Claude Code to sign in to: adding an account,
+/// which runs no host, opens that route before it signs in.
+struct SignIn {
+    scratch: Scratch,
+}
+
+impl SignIn {
+    fn new(listens: bool, open_seconds: u64) -> Self {
+        let scratch = Scratch::new();
+        let claude = scratch
+            .0
+            .join(format!("claude{}", std::env::consts::EXE_SUFFIX));
+        std::fs::copy(example("harness_standin", false), &claude).expect("the stand-in is copied");
+        let fixture = Self { scratch };
+        std::fs::write(
+            fixture.config(),
+            format!(
+                "[secrets]\naccounts = \"file\"\n\n[host.agents.Claude]\nharness = \"claude\"\nexecutable = {}\naccount_settings = {{ usage_endpoint = \"http://127.0.0.1:9\" }}\n{}\n{}",
+                quoted(&claude.to_string_lossy()),
+                antigravity_entry(&fixture.scratch.0, &claude),
+                command_route(&fixture.pid_file(), listens, open_seconds)
+            ),
+        )
+        .expect("canoa.cfg is written");
+        fixture
+    }
+
+    fn config(&self) -> PathBuf {
+        self.scratch.0.join("canoa.cfg")
+    }
+
+    fn pid_file(&self) -> PathBuf {
+        self.scratch.0.join("route.pid")
+    }
+
+    fn home(&self) -> PathBuf {
+        self.scratch.0.join("home")
+    }
+
+    /// The command line that adds the account `name`.
+    fn adding(&self, name: &str) -> Vec<String> {
+        let config = self.config().to_string_lossy().into_owned();
+        [
+            "accounts",
+            "add",
+            name,
+            "--provider",
+            "claude_accounts",
+            "--method",
+            "subscription",
+            "--config",
+            &config,
+        ]
+        .map(str::to_owned)
+        .to_vec()
+    }
+
+    /// `canoa accounts add NAME`, with `more` arguments, its standard streams the test's.
+    fn spawn(&self, name: &str, more: &[&str]) -> Child {
+        host_command()
+            .args(self.adding(name))
+            .args(more)
+            .env("AGENTIC_PEER_HOME", self.home())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("canoa runs")
+    }
+
+    /// As [`SignIn::spawn`], given the code, to its end.
+    fn add(&self, name: &str) -> Output {
+        let mut child = self.spawn(name, &[]);
+        let mut input = child.stdin.take().expect("its input");
+        // A command its route refuses ends without reading this.
+        let _ = writeln!(input, "{CODE}");
+        drop(input);
+        child.wait_with_output().expect("canoa ends")
+    }
+}
+
+fn ended_within(child: &mut Child, limit: Duration) -> ExitStatus {
+    let deadline = Instant::now() + limit;
+    loop {
+        if let Some(status) = child.try_wait().expect("its status") {
+            return status;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            panic!("still running after {limit:?}");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn a_command_that_returns_ends_its_command_routes_program_and_no_hosts() {
+    let (mut host, hosts) = route_program_running(true);
+    let sign_in = SignIn::new(true, 30);
+    let output = sign_in.add("work");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let pid = route_pid(&sign_in.pid_file());
+    assert!(
+        ends_within_five_seconds(pid),
+        "the route's program ended with the command"
+    );
+    assert!(running(hosts), "the host beside keeps its own");
+    host.close_input();
+    assert!(host.ended_within(Duration::from_secs(10)).is_some());
+}
+
+#[test]
+fn a_command_refused_while_its_command_route_opens_ends_its_program() {
+    let sign_in = SignIn::new(false, 2);
+    let output = sign_in.add("work");
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{said}");
+    assert!(said.contains("did not open"), "{said}");
+    let pid = route_pid(&sign_in.pid_file());
+    assert!(
+        ends_within_five_seconds(pid),
+        "the route's program ended with the command"
+    );
+}
+
+#[test]
+fn a_command_ended_as_its_input_closes_ends_its_command_routes_program() {
+    let sign_in = SignIn::new(false, 60);
+    let mut child = sign_in.spawn("work", &["--until-stdin-closes"]);
+    let pid = route_pid(&sign_in.pid_file());
+    drop(child.stdin.take());
+    let status = ended_within(&mut child, Duration::from_secs(10));
+    assert_eq!(status.code(), Some(1), "{status:?}");
+    assert!(
+        ends_within_five_seconds(pid),
+        "the route's program ended with the command"
+    );
+}
+
+/// The system's request to end a command that waits for its route, sent to the command alone, as Ctrl+C reaches it: the
+/// route's program is in a group of its own.
+#[cfg(unix)]
+fn a_command_ended_by(signal: i32) {
+    use std::os::unix::process::ExitStatusExt as _;
+
+    let sign_in = SignIn::new(false, 60);
+    let mut child = sign_in.spawn("work", &[]);
+    let pid = route_pid(&sign_in.pid_file());
+    let sent = std::process::Command::new("kill")
+        .arg(format!("-{signal}"))
+        .arg(child.id().to_string())
+        .status()
+        .expect("kill runs");
+    assert!(sent.success(), "{sent:?}");
+    let status = ended_within(&mut child, Duration::from_secs(10));
+    assert_eq!(status.signal(), Some(signal), "{status:?}");
+    assert!(
+        ends_within_five_seconds(pid),
+        "the route's program ended with the command"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_command_interrupted_ends_its_command_routes_program() {
+    a_command_ended_by(2);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_command_terminated_ends_its_command_routes_program() {
+    a_command_ended_by(15);
+}
+
+/// An application that runs commands in its own process, whose output panics when `panics`.
+struct Application {
+    home: PathBuf,
+    panics: bool,
+}
+
+impl Front for Application {
+    fn print(&self, _line: &str) -> std::io::Result<()> {
+        assert!(!self.panics, "an application that panics");
+        Ok(())
+    }
+
+    fn say(&self, _line: &str) {}
+
+    fn when_input_closes(
+        &self,
+        _status: u8,
+        _then: Box<dyn FnOnce() + Send>,
+    ) -> std::io::Result<()> {
+        Err(std::io::Error::other("it waits on no input"))
+    }
+
+    fn program(&self) -> std::io::Result<Program> {
+        Ok(Program::new(PathBuf::from(host_binary()), Vec::new()))
+    }
+
+    fn home(&self) -> Option<PathBuf> {
+        Some(self.home.clone())
+    }
+
+    fn holder(&self) -> &str {
+        "a test"
+    }
+
+    fn ask(&self, _prompt: &str, _secret: bool) -> std::io::Result<Option<String>> {
+        Ok(Some(CODE.to_owned()))
+    }
+}
+
+/// The process goes on after a command, so what a command's route started is ended by the command, also one that panics,
+/// and the next one starts its own.
+#[test]
+fn each_command_of_one_process_ends_the_route_program_it_started() {
+    let sign_in = SignIn::new(true, 30);
+    for (name, panics) in [("first", false), ("second", false), ("third", true)] {
+        let _ = std::fs::remove_file(sign_in.pid_file());
+        let front = Application {
+            home: sign_in.home(),
+            panics,
+        };
+        let line = std::iter::once("canoa".to_owned()).chain(sign_in.adding(name));
+        let parsed = Cli::try_parse_from(line).expect("parses");
+        match std::thread::spawn(move || cli::run(parsed, &front)).join() {
+            Ok(result) => {
+                assert!(!panics, "{name} was to panic");
+                result.expect(name);
+            }
+            Err(_) => assert!(panics, "{name} panicked"),
+        }
+        let pid = route_pid(&sign_in.pid_file());
+        assert!(
+            ends_within_five_seconds(pid),
+            "{name}: the route's program ended with the command"
+        );
+    }
+}
+
+/// A detached run holds its own route: its program stays after the command that started it returned, and ends with the run.
+#[cfg(unix)]
+#[test]
+fn a_detached_run_keeps_its_command_routes_program_until_it_ends() {
+    let scratch = Scratch::new();
+    let file = scratch.0.join("route.pid");
+    let config = scratch.0.join("canoa.cfg");
+    let brief = scratch.0.join("brief.txt");
+    std::fs::write(
+        &config,
+        format!(
+            "[secrets]\naccounts = \"file\"\n\n{}{}\n{}",
+            agent_entry(),
+            antigravity_entry(&scratch.0, &example("stdio_agent", false)),
+            command_route(&file, true, 30)
+        ),
+    )
+    .expect("canoa.cfg is written");
+    // The agent asks before it answers, so the run waits and goes on running.
+    std::fs::write(&brief, "ask and wait").expect("written");
+    let canoa = |args: &[&str]| {
+        let output = host_command()
+            .args(args)
+            .env("AGENTIC_PEER_HOME", scratch.0.join("home"))
+            .env(canoa::brand::CONFIG, &config)
+            .env_remove(canoa::brand::RUN_DEPTH)
+            .stdin(Stdio::null())
+            .output()
+            .expect("canoa runs");
+        assert!(
+            output.status.success() || args.contains(&"--wait"),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).trim().to_owned()
+    };
+    let folder = scratch.0.to_string_lossy().into_owned();
+    let brief = brief.to_string_lossy().into_owned();
+    let id = canoa(&[
+        "run", "--agent", "fixture", "--cwd", &folder, "--brief", &brief, "--detach",
+    ]);
+    canoa(&["task", &id, "--wait"]);
+    let pid = route_pid(&file);
+    assert!(running(pid), "the run's program outlives the command");
+    canoa(&["task", &id, "--stop"]);
+    assert!(
+        ends_within_five_seconds(pid),
+        "the route's program ended with the run"
+    );
 }
 
 /// `canoa pair` on a home of its own: what it printed first, and the process.

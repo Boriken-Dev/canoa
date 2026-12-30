@@ -98,6 +98,8 @@ const ALLOWED: &[(&str, &str)] = &[
     ("network/routes.rs", "static STATE:"),
     ("network/routes.rs", "static HELD:"),
     ("network/routes.rs", "static KEPT:"),
+    // The commands running in the process, and the programs of the routes of those that run no host
+    ("network/routes.rs", "static COMMANDS:"),
     // The programs of the host whose route the thread is opening, set for the life of that thread
     ("network/routes/command.rs", "std::thread_local! {"),
     ("network/routes/command.rs", "static OPENING:"),

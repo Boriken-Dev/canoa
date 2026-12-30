@@ -1,5 +1,5 @@
 //! The `command` route: a program of the person's that listens as a proxy, started when the route opens and stopped when it ends,
-//! and with the host, which a lease the process's routes hold does not outlive by itself.
+//! and with the host or the command that runs none, since a lease the process's routes hold is never dropped by itself.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
@@ -116,13 +116,13 @@ impl Drop for Holding {
     }
 }
 
-/// The programs the routes of one host have started.
+/// The programs the routes of one host, or of the commands that run none, have started.
 #[derive(Debug, Default)]
 pub(super) struct Programs(Mutex<Kept>);
 
 #[derive(Default)]
 struct Kept {
-    /// The host stopped: no more are started.
+    /// The host stopped, or the commands returned: no more are started.
     ended: bool,
     running: Vec<Weak<Running>>,
 }
@@ -145,6 +145,11 @@ impl Programs {
     /// Has what this thread opens from now on start its programs among these.
     pub(super) fn keep_what_this_thread_starts(self: &Arc<Self>) {
         OPENING.with(|opening| *opening.borrow_mut() = Some(Arc::clone(self)));
+    }
+
+    /// Whether [`Programs::end`] was called.
+    pub(super) fn ended(&self) -> bool {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).ended
     }
 
     /// Ends every program of these, one still waited for among them, and starts no more.
@@ -223,8 +228,7 @@ impl NetworkRoute for CommandRoute {
             .stdout(crate::spawn::Stdio::Null)
             .stderr(crate::spawn::Stdio::Null)
             .own_group();
-        let stopped =
-            || canoa::status::internal(format!("the host stopped before {program} listened"));
+        let stopped = || canoa::status::internal(format!("{program} was ended before it listened"));
         let started_as = match OPENING.with(|opening| opening.borrow().clone()) {
             Some(programs) => programs.start(&mut command),
             None => Running::start(&mut command).map(|running| Some(Arc::new(running))),
