@@ -35,7 +35,19 @@ const RETRY_SECONDS: i64 = 30;
 /// The longest a process waits for another's reading of the same login.
 const LOCK_WAIT: Duration = Duration::from_secs(30);
 
-/// Only host-authored diagnostics are kept, since a provider's error may contain credentials.
+/// The first line of `said`, each address in it without its query, where a credential can be.
+fn without_queries(said: &str) -> String {
+    let line = said.trim().lines().next().unwrap_or_default();
+    line.split(' ')
+        .map(|word| match word.split_once('?') {
+            Some((address, _)) if address.contains("://") => address,
+            _ => word,
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Why a reading failed, in the provider's own words where it gave any.
 struct Failure {
     reason: String,
     /// Whether the provider refused for asking too often: only then is the next reading held off.
@@ -54,18 +66,11 @@ impl Failure {
             let status = status.get(..3)?.parse::<u16>().ok()?;
             (400..600).contains(&status).then_some(status)
         });
-        let reason = match status {
-            Some(429) => "the provider asked for fewer requests (HTTP 429)".to_owned(),
-            Some(status) => format!("the provider answered HTTP {status}"),
-            None if reason
-                .is_some_and(|text| text.ends_with("the server could not be reached")) =>
-            {
-                "the server could not be reached".to_owned()
-            }
-            None if reason.is_some_and(|text| text.ends_with("was not the expected document")) => {
-                "the server's answer was not the expected document".to_owned()
-            }
-            None => "the provider could not read the account's usage".to_owned(),
+        let reason = match (status, reason) {
+            (Some(429), _) => "the provider asked for fewer requests (HTTP 429)".to_owned(),
+            (_, Some(said)) if !said.trim().is_empty() => without_queries(said),
+            (Some(status), _) => format!("the provider answered HTTP {status}"),
+            _ => "the provider could not read the account's usage".to_owned(),
         };
         Self {
             reason,

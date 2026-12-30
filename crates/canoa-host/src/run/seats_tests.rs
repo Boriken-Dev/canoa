@@ -462,8 +462,8 @@ fn a_reading_one_process_kept_warns_once_per_login_and_reason_with_safe_text() {
     });
     let log = String::from_utf8(bytes.lock().expect("log").clone()).expect("text");
     assert_eq!(log.matches("WARN").count(), 3, "{log}");
-    assert_eq!(log.matches("HTTP 503").count(), 2, "{log}");
-    assert_eq!(log.matches("HTTP 502").count(), 1, "{log}");
+    assert_eq!(log.matches("status 503").count(), 2, "{log}");
+    assert_eq!(log.matches("status 502").count(), 1, "{log}");
     assert!(!log.contains("sample-secret"), "{log}");
-    assert!(!log.contains("https://"), "{log}");
+    assert!(log.contains("https://example.invalid/"), "{log}");
 }
