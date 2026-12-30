@@ -160,7 +160,8 @@ impl Said {
     /// limit that was read from the words, each line of the last part that names it.
     fn without(&mut self, hit: &LimitHit, phrases: Option<&[String]>) {
         let mut named = false;
-        for part in &mut self.parts {
+        let parts = self.parts.len();
+        for (place, part) in self.parts.iter_mut().enumerate() {
             let mut from = 0;
             let mut kept = String::new();
             for (at, message, length) in &part.chunks {
@@ -176,17 +177,15 @@ impl Said {
             }
             part.text = kept;
             part.chunks.clear();
+            // Whole lines first: with its phrase gone, the rest of a line no longer names the limit.
+            if place + 1 == parts && !named && hit.source == Source::Inferred {
+                part.text = without_limit_lines(&part.text, phrases);
+            }
             if let Some(words) = hit.text.as_deref().map(str::trim)
                 && !words.is_empty()
             {
                 part.text = part.text.replace(words, "");
             }
-        }
-        if !named
-            && hit.source == Source::Inferred
-            && let Some(part) = self.parts.last_mut()
-        {
-            part.text = without_limit_lines(&part.text, phrases);
         }
     }
 
@@ -3048,9 +3047,19 @@ impl Work<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Choice, chosen, ending_limit, initialize_params};
-    use coqui_acp_api::{LimitHit, LimitKind};
+    use super::{Choice, Said, chosen, ending_limit, initialize_params};
+    use coqui_acp_api::{DEFAULT_LIMIT_PHRASES, LimitHit, LimitKind, infer_limit};
     use serde_json::json;
+
+    #[test]
+    fn a_limit_read_from_a_refusals_words_leaves_no_piece_of_them() {
+        let words = "Claude AI usage limit reached, try again in 5 hours";
+        let mut said = Said::default();
+        said.hear(&format!("Half of it is done.\n{words}"), None, 4096);
+        let hit = infer_limit(words, DEFAULT_LIMIT_PHRASES).expect("a limit");
+        said.without(&hit, None);
+        assert_eq!(said.last(), "Half of it is done.");
+    }
 
     /// Whether a turn that said `text` and reported `limit` ended on a limit another member helps with.
     fn moves(text: &str, limit: Option<LimitHit>) -> bool {
