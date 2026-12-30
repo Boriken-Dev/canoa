@@ -169,7 +169,7 @@ impl Offered {
     }
 
     /// The schema of its settings with no reference in it. A secret among them is marked as one another entry gives, and the
-    /// setting [`Self::settle`] fills in is left out.
+    /// setting [`Self::settled`] fills in is left out.
     #[must_use]
     // typed-boundary: free-form the provider writes its schema
     pub fn schema(&self) -> Option<&Value> {
