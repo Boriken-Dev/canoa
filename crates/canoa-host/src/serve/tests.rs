@@ -600,8 +600,9 @@ fn stop_time(serving: crate::Serving, before: impl FnOnce()) -> core::time::Dura
     took
 }
 
-/// What a stop with nothing busy stays under, well below what it gives a part of the host that does not end.
-const IDLE_STOP: core::time::Duration = core::time::Duration::from_secs(4);
+/// What a stop with nothing busy stays under: one that something holds waits its whole limit out. No less than that, as a stop
+/// also ends the programs that other tests of this process keep ready.
+const IDLE_STOP: core::time::Duration = super::STOP_LIMIT;
 
 /// The way in that an application, or a part of the host, keeps holds none of the host's files.
 #[test]
