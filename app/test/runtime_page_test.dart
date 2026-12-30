@@ -1,6 +1,7 @@
 // A runtime's icon on its tile and its page, over a scripted host (test/fixtures/store_link.dart): the page lays out what the store
 // says, the version installed and the newest, where it is, where it downloads from, what uses it, and Install, Update and Remove
 // through the host's plan; and the pages and tiles are drawn at phone and desktop width.
+import 'dart:async';
 import 'dart:io';
 
 import 'package:canoa/acp/agent_commands.dart';
@@ -329,6 +330,107 @@ void main() {
     await _settle(tester);
     expect(find.textContaining('Installed version: none'), findsOneWidget);
     expect(host.calls.where((call) => call == 'store/apply python_store'), hasLength(2));
+  });
+
+  group('whether the download source answers', () {
+    Iterable<String> checks(FakeStoreHost host) => host.calls.where((call) => call.startsWith('store/source_check'));
+    Iterable<String> installs(FakeStoreHost host) => host.calls.where((call) => call.startsWith('store/apply'));
+
+    // Its file has a checksum, so a press of Install has nothing to ask about.
+    FakeStoreHost checkedHost() {
+      final host = _host();
+      host.store('python_store').plan = {
+        'install': planOf(
+          'install',
+          '3.13.1',
+          downloads: [
+            {'uri': 'https://github.com/astral-sh/python-build-standalone/releases/download/20251101/cpython-3.13.1.tar.gz', 'bytes': 40 * 1024 * 1024, 'check': {'kind': 'sha256', 'value': _digest}},
+          ],
+        ),
+      };
+      return host;
+    }
+
+    Future<void> picture(String name) => expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/runtime_source_$name.png'));
+
+    testWidgets('an opened offer says it does, asked once; the list asks nothing', (tester) async {
+      final host = _host()..sourceAnswer = (_) => {'state': 'reached', 'source': 'github.com'};
+      final extensions = StoreExtensions(control: () async => host.client(), open: () async => host.client());
+      addTearDown(extensions.dispose);
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(body: ExtensionBody(type: extensions.types.first, view: StoreView(programsTypeId), config: _config)),
+      ));
+      await tester.runAsync(extensions.ensure);
+      await _settle(tester);
+      expect(checks(host), isEmpty, reason: 'nothing is asked for a whole list');
+
+      final programs = await _load(tester, host);
+      await _page(tester, programs, 'python_store', size: const Size(1280, 800));
+      expect(find.text('The download source answers: github.com'), findsOneWidget);
+      expect(find.byKey(const Key('source-reach-still')), findsNothing);
+      await tester.runAsync(() => programs.refresh(latest: true));
+      await _settle(tester);
+      expect(checks(host), ['store/source_check python_store']);
+      expect(host.calls.where((call) => call.startsWith('store/plan')), isEmpty);
+      await picture('reached_desktop');
+    });
+
+    testWidgets('one that refuses is said so, and Install still installs at the press', (tester) async {
+      final host = checkedHost()..sourceAnswer = (_) => {'state': 'failed', 'source': 'github.com', 'detail': 'the publisher answered 403'};
+      final programs = await _load(tester, host);
+      await _page(tester, programs, 'python_store', size: const Size(390, 844));
+      await tester.scrollUntilVisible(find.byKey(const Key('source-reach-still')), 200, scrollable: find.byType(Scrollable).first);
+      await _settle(tester);
+      expect(find.text('github.com did not give the file: the publisher answered 403'), findsOneWidget);
+      expect(find.text('Install still tries.'), findsOneWidget);
+      await picture('failed_phone');
+      await tester.ensureVisible(find.byKey(const Key('runtime-install')));
+      await tester.tap(find.byKey(const Key('runtime-install')));
+      await _settle(tester);
+      expect(installs(host), ['store/apply python_store']);
+    });
+
+    testWidgets('a check that hangs holds nothing: Install starts while it waits, and the silence is said when it ends', (tester) async {
+      final gate = Completer<void>();
+      final host = checkedHost()
+        ..sourceGate = gate
+        ..sourceAnswer = (_) => {'state': 'no_answer', 'seconds': 5};
+      final programs = await _load(tester, host);
+      await _page(tester, programs, 'python_store', size: const Size(1280, 800));
+      expect(find.text('Checking the download source…'), findsOneWidget);
+      await picture('checking_desktop');
+      await tester.ensureVisible(find.byKey(const Key('runtime-install')));
+      await tester.tap(find.byKey(const Key('runtime-install')));
+      await _settle(tester);
+      expect(installs(host), ['store/apply python_store']);
+      expect(gate.isCompleted, isFalse);
+      await tester.tap(find.byKey(const Key('program-close')));
+      await _settle(tester);
+      gate.complete();
+      await _settle(tester);
+      expect(find.text('The download source did not answer within 5 seconds.'), findsOneWidget);
+      expect(find.text('Install still tries.'), findsOneWidget);
+      await picture('silent_desktop');
+    });
+
+    testWidgets('a program at its newest version asks nothing, and a host that cannot say leaves no line', (tester) async {
+      final host = _host()..sourceAnswer = (_) => {'state': 'reached', 'source': 'example.test'};
+      host.stores.first.copies = [copyOf('24.2.0', path: '/programs/node/24.2.0/bin/node')];
+      final programs = await _load(tester, host);
+      await _page(tester, programs, 'node_store');
+      expect(find.byKey(const Key('source-reach')), findsNothing);
+      expect(checks(host), isEmpty);
+
+      host.sourceAnswer = null;
+      await _page(tester, programs, 'python_store');
+      expect(find.byKey(const Key('runtime-install')), findsOneWidget);
+      expect(find.byKey(const Key('source-reach')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   testWidgets('a runtime the host stops listing leaves the page saying so', (tester) async {

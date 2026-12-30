@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../acp/link_secret.dart' show LinkSecretIdentity;
 import '../desktop/control_client.dart';
+import 'source_reach.dart';
 import 'store_jobs.dart';
 
 // The program Store as the host's control channel carries it: what each store's extension reports of its program (found, which
@@ -739,6 +740,12 @@ class ProgramStores extends ChangeNotifier {
       provider,
       await client.call('store/plan', {'provider': provider, 'action': action, 'version': ?version, 'channel': ?channel}),
     );
+  }
+
+  /// Whether what an install of [provider]'s program would fetch from answers; null when there is nothing to say of it.
+  Future<SourceReach?> sourceReach(String provider) async {
+    final client = await _control();
+    return SourceReach.parse(await client.call('store/source_check', {'provider': provider}, null, const Duration(seconds: 30)));
   }
 
   /// Carries [plan] out on a link of its own. The run reports as it goes; [ProgramRun.done] ends it. The statuses are read

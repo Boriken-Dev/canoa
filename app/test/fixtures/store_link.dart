@@ -228,6 +228,11 @@ final class FakeStoreHost {
   /// What `store/models` answers for a Store type's models, as the host words it (the library's rows and the type's settings).
   Map<String, Object?> Function(Map<String, Object?> given) modelsAnswer = _noModels;
 
+  /// What `store/source_check` answers, given its params; null is a host that has no such method. While [sourceGate] is set and
+  /// not completed, it does not answer.
+  Map<String, Object?> Function(Map<String, Object?> given)? sourceAnswer;
+  Completer<void>? sourceGate;
+
   /// What `store/model` does to the host's models, given its params; what `store/model_setting` answers, given its params.
   void Function(Map<String, Object?> given)? onModel;
   Map<String, Object?> Function(Map<String, Object?> given)? onSetting;
@@ -484,6 +489,7 @@ final class FakeStoreHost {
         ],
       };
     }
+    if (method == 'store/source_check' && sourceAnswer != null) return sourceAnswer!(given);
     final store = stores.where((each) => each.provider == provider).firstOrNull;
     if (method == 'store/jobs') return {'jobs': [for (final job in jobs) job.row]};
     if (method == 'store/job_cancel') {
@@ -581,6 +587,7 @@ final class _FakeLink implements HostLink, HostLinkBinding {
           result = {'jobs': [for (final job in _host.jobs) job.row], 'watching': true};
         } else {
           if (method == 'store/latest') await _host.stores.where((each) => each.provider == given['provider']).firstOrNull?.latestHolds?.future;
+          if (method == 'store/source_check') await _host.sourceGate?.future;
           result = _host._answer(method as String, given);
           if (method == 'store/plan' || method == 'extension/plan') await _host.planGate?.future;
         }

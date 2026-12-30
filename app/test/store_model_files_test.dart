@@ -141,6 +141,32 @@ Future<void> _host(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('an opened model with files to fetch says whether their source answers; an installed one asks nothing', (tester) async {
+    final world = _world(there: true);
+    world.installed.add('base');
+    world.host.sourceAnswer = (_) => {'state': 'reached', 'source': 'example.test'};
+    final shown = _models(world.host);
+    final type = modelsStoreType(models: [shown]);
+    await tester.runAsync(type.load!);
+
+    Future<void> openPage(String id) async {
+      await tester.pumpWidget(MaterialApp(key: ValueKey(id), home: ModelPage(models: shown, id: id)));
+      await _host(tester);
+    }
+
+    expect(world.host.params['store/source_check'], isNull, reason: 'listing the models asks nothing');
+    await openPage('tiny');
+    expect(find.text('The download source answers: example.test'), findsOneWidget);
+    expect(world.host.params['store/source_check'], [
+      {'type': _type, 'model': 'tiny'},
+    ]);
+
+    await openPage('base');
+    expect(find.byKey(const Key('source-reach')), findsNothing);
+    expect(world.host.params['store/source_check'], hasLength(1));
+    shown.dispose();
+  });
+
   testWidgets(
     'a model whose program is there installs after the one confirmation of its own, and is removed from its tile',
     (tester) async {

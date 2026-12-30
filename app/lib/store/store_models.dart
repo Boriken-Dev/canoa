@@ -9,6 +9,7 @@ import '../selectable.dart';
 import 'entry_details.dart';
 import 'programs.dart';
 import 'programs_view.dart';
+import 'source_reach.dart';
 import 'store_banner.dart' show StoreEngine;
 import 'store_extension.dart';
 
@@ -316,6 +317,12 @@ class TypeModels extends ChangeNotifier {
   ModelSettings? _settings;
   ModelProgram? _program;
   bool _speech = false;
+
+  /// Whether what an install of [model] would fetch from answers; null when there is nothing to say of it.
+  Future<SourceReach?> sourceReach(String model) async {
+    final client = await _control();
+    return SourceReach.parse(await client.call('store/source_check', {'type': type, 'model': model}, null, const Duration(seconds: 30)));
+  }
 
   /// Whether the host has answered yet.
   bool get loaded => _loaded;
@@ -752,6 +759,9 @@ class _ModelPageState extends State<ModelPage> {
           context.t('store.verified'): model.verified ?? context.t('store.verified_no'),
         },
         contents: false,
+        action: model.installAction?.steps.contains(fetchFilesStep) ?? false
+            ? SourceReachLine(key: Key('model-source-${model.id}'), ask: () => widget.models.sourceReach(model.id))
+            : null,
         sections: [
           if (speech != null && widget.models.speech) DetailSection(key: const Key('model-speech'), title: 'Speech to text', children: _speechChildren(widget.id, speech, '')),
           if (model.addActions.isNotEmpty)

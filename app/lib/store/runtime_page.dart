@@ -10,6 +10,7 @@ import 'overlay_page.dart' show oneLine;
 import 'programs.dart';
 import 'programs_view.dart';
 import 'runtime_mark.dart';
+import 'source_reach.dart';
 import 'split_action.dart';
 import 'store_runtimes.dart';
 
@@ -90,42 +91,47 @@ class RuntimePage extends StatelessWidget {
           ]),
           _DownloadFacts(key: Key('runtime-download-$provider'), programs: programs, item: item),
         ],
-        action: Wrap(spacing: 8, runSpacing: 8, children: [
-          if (!item.managed)
-            SplitButton(
-              key: const Key('runtime-install-split'),
-              buttonKey: const Key('runtime-install'),
-              name: item.name,
-              onPressed: () => unawaited(runProgramAction(context, programs, status, 'install')),
-              onReview: () => unawaited(runProgramAction(context, programs, status, 'install', review: true)),
-              label: Text(item.installed ? 'Install a copy for ${Brand.name}' : 'Install'),
+        action: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            if (!item.managed)
+              SplitButton(
+                key: const Key('runtime-install-split'),
+                buttonKey: const Key('runtime-install'),
+                name: item.name,
+                onPressed: () => unawaited(runProgramAction(context, programs, status, 'install')),
+                onReview: () => unawaited(runProgramAction(context, programs, status, 'install', review: true)),
+                label: Text(item.installed ? 'Install a copy for ${Brand.name}' : 'Install'),
+              ),
+            if (item.managed && item.updateAvailable)
+              SplitButton(
+                key: const Key('runtime-update-split'),
+                buttonKey: const Key('runtime-update'),
+                name: item.name,
+                onPressed: () => unawaited(runProgramAction(context, programs, status, 'update')),
+                onReview: () => unawaited(runProgramAction(context, programs, status, 'update', review: true)),
+                label: const Text('Update'),
+              ),
+            if (item.managed)
+              OutlinedButton(
+                key: const Key('runtime-rollback'),
+                onPressed: () => unawaited(rollBack(context, programs, status)),
+                child: const Text('Roll back'),
+              ),
+            if (item.managed)
+              OutlinedButton(
+                key: const Key('runtime-remove'),
+                onPressed: () => unawaited(runProgramAction(context, programs, status, 'uninstall')),
+                child: const Text('Remove…'),
+              ),
+            TextButton(
+              key: const Key('runtime-check'),
+              onPressed: programs.loading ? null : () => unawaited(programs.refresh(latest: true, force: true)),
+              child: const Text('Check for updates'),
             ),
-          if (item.managed && item.updateAvailable)
-            SplitButton(
-              key: const Key('runtime-update-split'),
-              buttonKey: const Key('runtime-update'),
-              name: item.name,
-              onPressed: () => unawaited(runProgramAction(context, programs, status, 'update')),
-              onReview: () => unawaited(runProgramAction(context, programs, status, 'update', review: true)),
-              label: const Text('Update'),
-            ),
-          if (item.managed)
-            OutlinedButton(
-              key: const Key('runtime-rollback'),
-              onPressed: () => unawaited(rollBack(context, programs, status)),
-              child: const Text('Roll back'),
-            ),
-          if (item.managed)
-            OutlinedButton(
-              key: const Key('runtime-remove'),
-              onPressed: () => unawaited(runProgramAction(context, programs, status, 'uninstall')),
-              child: const Text('Remove…'),
-            ),
-          TextButton(
-            key: const Key('runtime-check'),
-            onPressed: programs.loading ? null : () => unawaited(programs.refresh(latest: true, force: true)),
-            child: const Text('Check for updates'),
-          ),
+          ]),
+          // Only where there is something to fetch: an install, or an update to a newer version.
+          if (!item.managed || item.updateAvailable)
+            SourceReachLine(key: Key('runtime-source-$provider'), ask: () => programs.sourceReach(provider)),
         ]),
       );
     },
