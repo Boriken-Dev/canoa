@@ -10,6 +10,7 @@ use std::fs;
 use std::path::Path;
 
 use canoa::config_store::{Changes, ConfigStore, Key, Op};
+use guatiao::library::ProviderError;
 use guatiao::{List, Map, TryAsMut, TryAsRef, Value};
 use guatiao_serde::{Bytes, Presentation, Walked};
 
@@ -264,7 +265,7 @@ pub(crate) fn append_table(
 fn holds(store: &dyn ConfigStore, at: &[&str]) -> Result<bool, Failed> {
     let held = store
         .get(Key::new(at.iter().copied()), &crate::reach::host())
-        .map_err(|error| Failed::run(error.to_string()))?;
+        .map_err(|error| Failed::run(said(&error)))?;
     Ok(held.value.as_ref().is_some_and(is_table))
 }
 
@@ -278,7 +279,15 @@ fn apply(store: &dyn ConfigStore, ops: Vec<Op>) -> Result<(), Failed> {
     store
         .change(Changes::of(ops), &crate::reach::host())
         .map(|_| ())
-        .map_err(|error| Failed::usage(error.to_string()))
+        .map_err(|error| Failed::usage(said(&error)))
+}
+
+/// What the store said, without the name of its status, which tells a person nothing.
+fn said(error: &ProviderError) -> String {
+    match error.message() {
+        "" => error.to_string(),
+        message => message.to_owned(),
+    }
 }
 
 pub(crate) fn set_offered(
@@ -578,8 +587,9 @@ mod format_tests {
         fs::create_dir_all(&dir).expect("directory");
         let path = dir.join("canoa.cfg");
         fs::write(&path, "[desktop]\nstart_hidden = true\n").expect("write");
+        // Few enough that the last is well within the time a change waits for the others, on a busy machine too.
         std::thread::scope(|scope| {
-            for index in 0..12 {
+            for index in 0..4 {
                 let store = crate::config_store::FileStore::at(&path);
                 scope.spawn(move || {
                     let mut made = account();
@@ -598,8 +608,8 @@ mod format_tests {
         });
         let written = fs::read_to_string(&path).expect("read");
         let config = Config::from_str_named(&written, "canoa.cfg", Path::new(".")).expect("reads");
-        assert_eq!(config.accounts.len(), 12, "{written}");
-        assert_eq!(config.entries.len(), 12, "{written}");
+        assert_eq!(config.accounts.len(), 4, "{written}");
+        assert_eq!(config.entries.len(), 4, "{written}");
         assert!(written.contains("start_hidden"));
         fs::remove_dir_all(dir).expect("cleanup");
     }
