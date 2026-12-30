@@ -78,6 +78,27 @@ void main() {
     });
   }
 
+  for (final (markdown, shown) in [
+    ('[notes](\\\\server\\share\\a.txt)', r'\\server\share\a.txt'),
+    ('[notes](file://server/share/a%20b.txt)', r'\\server\share\a b.txt'),
+  ]) {
+    testWidgets('a link to a file of another computer asks before the host is asked anything: $markdown', (tester) async {
+      final host = _FileHost();
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: ChatTranscript(
+        entries: [ChatEntry(MessageRole.agent, markdown, at: DateTime(2026))],
+        renderers: filePathRenderers(root: r'C:\repo', onOpenFile: (path) { host.listFolders(path: path); }),
+      ))));
+      _pressSpan(tester, 'notes');
+      await tester.pumpAndSettle();
+      expect(host.calls, isEmpty);
+      expect(tester.widget<Text>(find.byKey(const Key('address'))).textSpan!.toPlainText(includeSemanticsLabels: false), shown);
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      expect(host.calls, [('list', shown)]);
+    });
+  }
+
   testWidgets("a share by Windows' own name for it needs confirmation too", (tester) async {
     const path = r'\??\UNC\server\share\a.txt';
     final opened = <String>[];

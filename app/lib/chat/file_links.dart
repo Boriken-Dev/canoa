@@ -181,6 +181,8 @@ ChatRenderers filePathRenderers({
       picture: webPicture,
       followsAlso: onOpenFile == null ? null : _isRelativeFileLink,
       onFile: handleFile,
+      // [openAgentFile] asks before anything looks at the other computer.
+      onNetworkFile: handleFile,
       onTapLink: handleLink,
     );
     return agentReply(
