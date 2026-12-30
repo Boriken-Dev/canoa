@@ -30,6 +30,8 @@ use super::{Conn, ConnInfo, Engine, Principal, Session, lock};
 pub(crate) const RAN_OUT: &str = "ranOut";
 /// The key of a run's task's metadata that names the members it left out, which its follow-ups leave out too.
 pub(crate) const LEFT_OUT: &str = "leftOut";
+/// The key of a run's task's metadata that names the word its last message ends with, which its follow-ups must too.
+pub(crate) const ENDS_WITH: &str = "endsWith";
 /// The key of a run's task's metadata that names the file its reply is written to, which its follow-ups write too.
 pub(crate) const OUT_FILE: &str = "out";
 /// The key of a task's metadata that is there when it failed with no agent ever sent it.
@@ -113,6 +115,8 @@ pub(crate) struct RunRule {
     pub(crate) depth: u32,
     /// The names of the agent entries and accounts whose members the run's role does not give it.
     pub(crate) left_out: Vec<String>,
+    /// The word the run's last message ends with for the run to be finished.
+    pub(crate) ends_with: Option<String>,
 }
 
 impl RunRule {
@@ -123,6 +127,7 @@ impl RunRule {
             limits: crate::config::RunLimits::default(),
             depth: 1,
             left_out: Vec::new(),
+            ends_with: None,
         }
     }
 
@@ -137,6 +142,13 @@ impl RunRule {
     #[must_use]
     pub(crate) fn with_left_out(mut self, left_out: Vec<String>) -> Self {
         self.left_out = left_out;
+        self
+    }
+
+    /// The rule of a run that is finished when its last message ends with `word`.
+    #[must_use]
+    pub(crate) fn with_ends_with(mut self, word: Option<String>) -> Self {
+        self.ends_with = word;
         self
     }
 
@@ -260,6 +272,10 @@ impl RunSeat {
         {
             let metadata = task.metadata.get_or_insert_with(Default::default);
             metadata.insert(LEFT_OUT.to_owned(), rule.left_out.clone().into());
+        }
+        if let Some(word) = self.session.run().and_then(|rule| rule.ends_with.clone()) {
+            let metadata = task.metadata.get_or_insert_with(Default::default);
+            metadata.insert(ENDS_WITH.to_owned(), word.into());
         }
         // The member that has the task now, which going on with another one changes, and why it ran out.
         if let Some(child) = self.session.child_of(id) {

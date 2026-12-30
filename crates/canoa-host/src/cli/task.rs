@@ -663,7 +663,11 @@ fn why_of(row: &Run, shown: &str, task: Option<&Task>) -> String {
     let why = match (row.why.as_deref(), &reason) {
         (Some(runs::NOT_STARTED_WHY), Some(reason)) => Some(format!("not started: {reason}")),
         // The status message begins with the row's words and says what happened.
-        (Some(runs::STOPPED_SHORT_WHY), Some(reason)) => Some(reason.clone()),
+        (Some(runs::STOPPED_SHORT_WHY), Some(reason)) => Some(format!(
+            "{reason}; `{} task {} --send \"go on\"` goes on with it",
+            canoa::brand::PROGRAM,
+            row.id
+        )),
         _ => row.why.clone(),
     };
     let said = why
@@ -2244,12 +2248,21 @@ fn follow_up(
         .get(crate::delegate::run::OUT_FILE)
         .and_then(Value::as_str)
         .map(PathBuf::from);
+    let ends_with = kept
+        .get(crate::delegate::run::ENDS_WITH)
+        .and_then(Value::as_str);
     super::run::begin(
         front,
         (home, rows),
         &follow_up,
         text,
-        (follow_up.config.as_deref(), true, &left_out, out.as_deref()),
+        (
+            follow_up.config.as_deref(),
+            true,
+            &left_out,
+            out.as_deref(),
+            ends_with,
+        ),
     )
 }
 

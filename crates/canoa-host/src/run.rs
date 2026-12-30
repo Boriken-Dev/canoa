@@ -80,7 +80,7 @@ pub(crate) const EXIT_CODES: &str = "Exit status:
   10  out of usage: the run ran out and no member of the role could go on (a run that never began for lack of room is 4)
   11  not started: the agent never took its task, so nothing was done and it may be begun again
   12  a wait could not read the runs for a minute (the runs go on)
-  13  stopped half way: the agent's turn ended after a tool call with no final message, so there is no reply";
+  13  stopped half way: the turn ended after a tool call with no final message, or the reply lacks the --ends-with word";
 
 /// What [`EXIT_CODES`] says `status` means, from its table.
 pub(crate) fn exit_meaning(status: i32) -> Option<&'static str> {

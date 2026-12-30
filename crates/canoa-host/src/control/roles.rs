@@ -183,6 +183,7 @@ impl Control {
                     crate::config::Handover::Ask => "ask",
                 },
                 resume_prompt: role.resume_prompt.clone(),
+                ends_with: role.ends_with.clone(),
                 retry_task: role.retry_task,
                 run_limits: role.run.changed(),
                 serving,

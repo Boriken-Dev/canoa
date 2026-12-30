@@ -134,6 +134,7 @@ final class RoleInfo {
     this.stick = true,
     this.handover = 'auto',
     this.resumePrompt,
+    this.endsWith,
     this.retryTask = true,
     this.runLimits = const {},
     this.serving,
@@ -151,6 +152,7 @@ final class RoleInfo {
       stick: json['stick'] != false,
       handover: _text(json['handover']) ?? 'auto',
       resumePrompt: _text(json['resume_prompt']),
+      endsWith: _text(json['ends_with']),
       retryTask: json['retry_task'] != false,
       runLimits: {
         if (json['run_limits'] is Map)
@@ -170,6 +172,9 @@ final class RoleInfo {
   final List<String> needs;
   final bool stick, retryTask;
   final String? resumePrompt;
+
+  /// The word a run's last message ends with for the run to be finished; [toTable] keeps it.
+  final String? endsWith;
 
   /// The limits of the role's runs that are not the host's defaults, by their key of `[host.roles.NAME]`; [toTable] writes them.
   final Map<String, int> runLimits;
@@ -195,6 +200,7 @@ final class RoleInfo {
     'stick': stick,
     'handover': handover,
     'resume_prompt': ?resumePrompt,
+    'ends_with': ?endsWith,
     if (!retryTask) 'retry_task': false,
     ...runLimits,
     'members': [for (final each in members) each.toTable()],
@@ -219,6 +225,7 @@ final class RoleInfo {
     stick: stick ?? this.stick,
     handover: handover ?? this.handover,
     resumePrompt: clearResumePrompt ? null : resumePrompt ?? this.resumePrompt,
+    endsWith: endsWith,
     retryTask: retryTask ?? this.retryTask,
     runLimits: runLimits ?? this.runLimits,
     serving: serving,

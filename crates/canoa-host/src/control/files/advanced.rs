@@ -646,6 +646,7 @@ pub(crate) const DEDICATED: &[(&str, &[&str])] = &[
             "handover",
             "resume_prompt",
             "retry_task",
+            "ends_with",
             "max_asks",
             "ask_minutes",
             "attach_bytes",

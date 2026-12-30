@@ -72,6 +72,10 @@ pub(super) struct RunArgs {
     /// more than once.
     #[arg(long = "not", value_name = "NAME", conflicts_with = "agent")]
     pub(super) left_out: Vec<String>,
+    /// The run is finished only when its last message ends with this word: one that does not is asked once to go on, and then
+    /// has stopped half way (status 13). The role's `ends_with` when left out.
+    #[arg(long, value_name = "WORD")]
+    pub(super) ends_with: Option<String>,
     /// Write the agent's reply to this file rather than standard output. The run writes it when it ends, also with --detach,
     /// and so do its follow-ups.
     #[arg(long)]
@@ -163,6 +167,8 @@ pub(super) struct Start<'a> {
     pub(super) strategy: Option<&'a str>,
     /// The names whose members the run leaves out of its role.
     pub(super) left_out: &'a [String],
+    /// The word the last message ends with, in place of the role's `ends_with`.
+    pub(super) ends_with: Option<&'a str>,
     /// canoa.cfg, as `--config` or `CANOA_CONFIG` names it.
     pub(super) config: Option<&'a str>,
 }
@@ -172,7 +178,12 @@ pub(super) fn run(args: &RunArgs, front: &dyn Front) -> Result<(), Failed> {
     if let Some(id) = &args.runner {
         return hold(
             id,
-            (args.config.as_deref(), &args.left_out, args.out.as_deref()),
+            (
+                args.config.as_deref(),
+                &args.left_out,
+                args.out.as_deref(),
+                args.ends_with.as_deref(),
+            ),
             front,
         );
     }
@@ -186,6 +197,7 @@ pub(super) fn run(args: &RunArgs, front: &dyn Front) -> Result<(), Failed> {
         project: args.project.as_deref(),
         strategy: args.strategy.as_deref(),
         left_out: &args.left_out,
+        ends_with: args.ends_with.as_deref(),
         config: args.config.as_deref(),
     };
     let (home, rows, row, brief) = prepare(
@@ -203,7 +215,12 @@ pub(super) fn run(args: &RunArgs, front: &dyn Front) -> Result<(), Failed> {
         (&home, &rows),
         &row,
         &brief,
-        (row.config.as_deref(), shown, &args.left_out),
+        (
+            row.config.as_deref(),
+            shown,
+            &args.left_out,
+            args.ends_with.as_deref(),
+        ),
     )
 }
 
@@ -216,6 +233,9 @@ pub(super) fn prepare(
 ) -> Result<(Home, Runs, Run, String), Failed> {
     if let Some(text) = start.strategy {
         strategies_of(text).map_err(|why| Failed::usage(format!("--strategy: {why}")))?;
+    }
+    if start.ends_with.is_some_and(|word| word.trim().is_empty()) {
+        return Err(Failed::usage("--ends-with takes a word"));
     }
     let folder = start
         .cwd
@@ -454,14 +474,14 @@ pub(super) fn launch(
     (home, rows): (&Home, &Runs),
     row: &Run,
     brief: &str,
-    (config, shown, left_out): (Option<&str>, Shown<'_>, &[String]),
+    (config, shown, left_out, ends_with): (Option<&str>, Shown<'_>, &[String], Option<&str>),
 ) -> Result<(), Failed> {
     let begun = begin(
         front,
         (home, rows),
         row,
         brief,
-        (config, shown.detach, left_out, shown.out),
+        (config, shown.detach, left_out, shown.out, ends_with),
     )?;
     after(front, (home, rows), begun, shown)
 }
@@ -509,7 +529,13 @@ pub(super) fn begin(
     (home, rows): (&Home, &Runs),
     row: &Run,
     brief: &str,
-    (config, detached, left_out, out): (Option<&str>, bool, &[String], Option<&Path>),
+    (config, detached, left_out, out, ends_with): (
+        Option<&str>,
+        bool,
+        &[String],
+        Option<&Path>,
+        Option<&str>,
+    ),
 ) -> Result<Begun, Failed> {
     // The runner is told the whole path: it does not work where this command does.
     let out = out
@@ -521,7 +547,7 @@ pub(super) fn begin(
     let mut child = start_runner(
         &id,
         (&dir, detached),
-        (config, left_out, out.as_deref()),
+        (config, left_out, out.as_deref(), ends_with),
         front,
     )?;
     // The brief goes to the runner over its standard input, never through a file another process could change meanwhile; a
@@ -616,7 +642,7 @@ pub(super) fn brief_of(text: String) -> Result<String, Failed> {
 fn start_runner(
     id: &str,
     (dir, detached): (&Path, bool),
-    (config, left_out, out): (Option<&str>, &[String], Option<&Path>),
+    (config, left_out, out, ends_with): (Option<&str>, &[String], Option<&Path>, Option<&str>),
     front: &dyn Front,
 ) -> Result<std::process::Child, Failed> {
     let program = front
@@ -640,6 +666,7 @@ fn start_runner(
             argument.push(out);
             argument
         }))
+        .args(ends_with.map(|word| format!("--ends-with={word}")))
         // A run started from a run's agent's shell hands its task's bearer to nothing it starts.
         .env_remove(canoa::brand::TASK_URL)
         .env_remove(canoa::brand::TASK_TOKEN)
@@ -695,7 +722,7 @@ pub(super) fn home_key(home: &Home) -> Result<cabuya::auth::Identity, String> {
 /// `canoa run --runner ID`: takes the run, then holds it to its end. A run another runner holds, or that ended, is refused.
 fn hold(
     id: &str,
-    (config, left_out, out): (Option<&str>, &[String], Option<&Path>),
+    (config, left_out, out, ends_with): (Option<&str>, &[String], Option<&Path>, Option<&str>),
     front: &dyn Front,
 ) -> Result<(), Failed> {
     if !runs::is_id(id) {
@@ -739,7 +766,7 @@ fn hold(
     match serve_run(
         id,
         &home,
-        (config, left_out, out),
+        (config, left_out, out, ends_with),
         front,
         (&keeper, &mut row),
         seats,
@@ -772,7 +799,7 @@ fn hold(
 fn serve_run(
     id: &str,
     home: &Home,
-    (config, left_out, out): (Option<&str>, &[String], Option<&Path>),
+    (config, left_out, out, ends_with): (Option<&str>, &[String], Option<&Path>, Option<&str>),
     front: &dyn Front,
     (keeper, row): (&runner::Keeper, &mut Run),
     seats: Option<std::sync::Arc<runs::seats::SeatBook>>,
@@ -792,6 +819,7 @@ fn serve_run(
         effort: row.effort.clone(),
         strategies: row.strategy.as_deref().map(strategies_of).transpose()?,
         left_out: left_out.to_vec(),
+        ends_with: ends_with.map(str::to_owned),
     };
     let profile = ask
         .agent
@@ -825,6 +853,7 @@ fn serve_run(
                     .and_then(|depth| u32::try_from(depth).ok())
                     .unwrap_or(1),
                 ask.left_out.clone(),
+                runner::ends_with_of(&served, &ask),
             ),
         ),
         seats,

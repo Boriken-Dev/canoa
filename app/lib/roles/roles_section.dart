@@ -429,6 +429,7 @@ class _RoleDialogState extends State<RoleDialog> {
         stick: _stick,
         handover: _handover,
         resumePrompt: resume.isEmpty ? null : resume,
+        endsWith: widget.role?.endsWith,
         retryTask: _retry,
         runLimits: limits,
         members: [for (final each in _members) each.member()],

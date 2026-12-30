@@ -1,7 +1,7 @@
 // Settings > Roles: the host's roles with their members in order and a chip for each (serving now, available, or why not), made,
 // edited, reordered and removed through the host's configuration store, with its refusal shown in its own words.
 import 'package:canoa_client/l10n/roles_text.dart';
-import 'package:canoa/roles/role_models.dart' show RunLimit;
+import 'package:canoa/roles/role_models.dart' show RoleInfo, RunLimit;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -468,6 +468,11 @@ void main() {
     expect(find.text('Preguntas que puede hacer'), findsOneWidget);
     expect(find.text('Añadir una estrategia para desempatar'), findsOneWidget);
     expect(find.text('Runs of this role'), findsNothing);
+  });
+
+  test('saving a role keeps the word its runs end with', () {
+    final role = RoleInfo.parse({'name': 'r', 'ends_with': 'DONE', 'members': const <Object>[]})!;
+    expect(role.copyWith(title: 'Renamed').toTable()['ends_with'], 'DONE');
   });
 
   test('English and Spanish have every key of roles, and Spanish has no more', () {

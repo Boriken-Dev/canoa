@@ -29,6 +29,7 @@ pub(super) struct RoleRow {
     pub handover: &'static str,
     pub resume_prompt: Option<String>,
     pub retry_task: bool,
+    pub ends_with: Option<String>,
     /// The limits of its runs that are not the default, by their key of `[host.roles.NAME]`.
     pub run_limits: BTreeMap<&'static str, u64>,
     pub serving: Option<String>,

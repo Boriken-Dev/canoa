@@ -28,6 +28,9 @@
 //! its first turn at a usage limit with the server left running. Asked what `background quiet` came to once it ended,
 //! it says `The build is done: all passed.`. Any later prompt is answered `Heard: <prompt>`.
 //!
+//! For Claude Code, a first prompt that starts with `unfinished` ends its turn with `Half of it.` and asks nothing; told
+//! that its message does not end with a word, `unfinished then done` answers `All of it. DONE` and the others `Still half.`.
+//!
 //! With `STANDIN_LIMIT_IN` set, only a Claude Code whose `CLAUDE_CONFIG_DIR` holds that text ends a `limit` prompt in the limit.
 //! With `STANDIN_DEFAULT_MODEL` set, Claude Code also lists the model `default`, which a session that chose none runs as.
 //! `STANDIN_MORE_MODELS` (`name=resolved,...`) lists more models in Claude Code (each resolving to the id after `=`) and in Codex (by
@@ -594,6 +597,7 @@ fn claude(args: &[String]) {
     let mut turn = 0_u32;
     let mut waiting: Option<(String, String)> = None;
     let mut background: Option<Background> = None;
+    let mut unfinished: Option<bool> = None;
     let reports_delivery =
         flag(args, "resume").is_some() && std::env::var_os("STANDIN_OWN_FIRST").is_some();
     let init = || {
@@ -685,6 +689,20 @@ fn claude(args: &[String]) {
                 }
                 if text.starts_with("background") {
                     background = Some(Background::begin(&session, &cwd, &text));
+                    continue;
+                }
+                if let Some(finishes) = unfinished {
+                    let said = if finishes && text.contains("does not end with") {
+                        "All of it. DONE"
+                    } else {
+                        "Still half."
+                    };
+                    turn_of(&session, said, None, false);
+                    continue;
+                }
+                if text.starts_with("unfinished") {
+                    unfinished = Some(text.starts_with("unfinished then done"));
+                    turn_of(&session, "Half of it.", None, false);
                     continue;
                 }
                 keep(

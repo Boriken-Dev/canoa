@@ -151,6 +151,14 @@ impl Said {
         self.chunks += 1;
     }
 
+    /// What [`Self::take`] would give as the reply.
+    fn reply(&self) -> &str {
+        if self.closed {
+            return "";
+        }
+        self.last()
+    }
+
     /// What was said last.
     fn last(&self) -> &str {
         self.parts.last().map_or("", |part| part.text.as_str())
@@ -512,8 +520,10 @@ pub(crate) struct Child {
     unresumed: AtomicBool,
     /// Set when the task failed with no agent ever sent it, so nothing was done.
     never_started: AtomicBool,
-    /// Whether a run's last turn ended with no message after its last tool call.
+    /// Whether a run's last turn ended with no message after its last tool call, or without its word.
     stopped_short: AtomicBool,
+    /// Set once a run was asked to go on, its reply not ending with its word.
+    asked_to_finish: AtomicBool,
     session: Mutex<Option<String>>,
     done: Mutex<bool>,
     ended: Condvar,
@@ -559,6 +569,7 @@ impl Child {
             unresumed: AtomicBool::new(false),
             never_started: AtomicBool::new(false),
             stopped_short: AtomicBool::new(false),
+            asked_to_finish: AtomicBool::new(false),
             session: Mutex::new(None),
             done: Mutex::new(false),
             ended: Condvar::new(),
@@ -1457,6 +1468,24 @@ fn ending_limit(
     reported.or_else(|| named_limit(said, own))
 }
 
+/// Whether `reply` ends with `word`, on its own, with at most closing punctuation after it.
+fn ends_with_word(reply: &str, word: &str) -> bool {
+    let reply = reply.trim_end();
+    let bare = reply.trim_end_matches(|c: char| c.is_whitespace() || ".!*_`\"')".contains(c));
+    [reply, bare].into_iter().any(|text| {
+        text.strip_suffix(word).is_some_and(|before| {
+            !word.starts_with(char::is_alphanumeric) || !before.ends_with(char::is_alphanumeric)
+        })
+    })
+}
+
+/// What the host tells a run whose reply does not end with its `word`.
+fn go_on(word: &str) -> String {
+    format!(
+        "Your last message does not end with {word}, which says the task is done. Go on with the task, and end your last message with {word} once it is done. If it cannot be done, say why."
+    )
+}
+
 /// `text` without the lines that name a limit.
 fn without_limit_lines(text: &str, own: Option<&[String]>) -> String {
     let kept: Vec<&str> = text
@@ -1981,6 +2010,11 @@ fn settle(
             ..
         } => {
             let text_was_empty = text.is_empty();
+            // A reply too long to keep whole says nothing of how it ended.
+            let lacks = session
+                .run()
+                .and_then(|rule| rule.ends_with.as_deref())
+                .filter(|word| !cut && !ends_with_word(&text, word));
             if text_was_empty && let Some(before) = all.take() {
                 keep_progress(store, task, before);
             }
@@ -2000,14 +2034,21 @@ fn settle(
                 said.push(format!("the reply was not kept: {why}"));
             }
             // A run is asked for a reply: a turn that called a tool and said nothing after it gave none.
-            let short = text_was_empty && session.run().is_some();
+            let short = lacks.is_some() || text_was_empty && session.run().is_some();
             let state = if short {
                 child.stopped_short.store(true, Ordering::SeqCst);
-                said.insert(
-                    0,
-                    "stopped half way: the agent's turn ended after a tool call, with no final message"
+                let asked = child.asked_to_finish.load(Ordering::SeqCst);
+                let why = match lacks {
+                    Some(word) if asked => format!(
+                        "stopped half way: the last message does not end with `{word}`, also after the agent was asked to go on"
+                    ),
+                    Some(word) if !text_was_empty => {
+                        format!("stopped half way: the last message does not end with `{word}`")
+                    }
+                    _ => "stopped half way: the agent's turn ended after a tool call, with no final message"
                         .to_owned(),
-                );
+                };
+                said.insert(0, why);
                 TaskState::Failed
             } else {
                 if text_was_empty {
@@ -2216,7 +2257,16 @@ fn attempt(
         .host()
         .and_then(|host| host.kind(&child.source()))
         .is_some_and(|kind| kind == CLAUDE_KIND);
-    let guide = task_tools::guide(given, waits);
+    let mut guide = task_tools::guide(given, waits);
+    if let Some(word) = session.run().and_then(|rule| rule.ends_with.as_deref()) {
+        let told = format!(
+            "End your last message with the word {word} once the whole task is done: a last message without it reads as work left unfinished."
+        );
+        guide = Some(match guide {
+            Some(guide) => format!("{guide}\n{told}"),
+            None => told,
+        });
+    }
     let outcome = match work.exchange(folder, (text, guide.as_deref()), goes_on) {
         Ok(outcome) => outcome,
         Err(outcome) => work.ended_by_error(outcome),
@@ -2529,26 +2579,24 @@ impl Work<'_> {
                     break (over.stop, over.limit);
                 }
                 // What was sent to the task as the wait ended follows as any other words do.
-                let Some(next) = self.child.next_prompt() else {
+                let Some(next) = self.follow_on(&over.stop) else {
                     break (over.stop, over.limit);
                 };
                 self.keep_earlier(&over.stop, heading);
-                heading = next.heading;
-                lock(&self.child.last_heading).clone_from(&heading);
+                heading = next.heading.clone();
                 mark = waiting::Mark::of(self.watch.as_deref());
-                turn = self.prompt(&id, &next.prompt, None)?;
+                turn = self.send_on(&id, &next)?;
                 continue;
             }
             // What a run's holder sent while the turn ran is the agent's next prompt, and so is what it did not take.
             self.child.turn_over(&self.session.store);
-            let Some(next) = self.child.next_prompt() else {
+            let Some(next) = self.follow_on(&stop) else {
                 break (stop, limit_meta(&turn));
             };
             self.keep_earlier(&stop, heading);
-            heading = next.heading;
-            lock(&self.child.last_heading).clone_from(&heading);
+            heading = next.heading.clone();
             mark = waiting::Mark::of(self.watch.as_deref());
-            turn = self.prompt(&id, &next.prompt, None)?;
+            turn = self.send_on(&id, &next)?;
         };
         self.leave_open();
         if stop == "refusal"
@@ -2563,7 +2611,9 @@ impl Work<'_> {
                 });
             }
         }
-        if stop != "refusal" && self.said.silent() {
+        // Asked to finish and answering nothing is work left half way, not a message never acted on.
+        let asked = self.child.asked_to_finish.load(Ordering::SeqCst);
+        if stop != "refusal" && self.said.silent() && !asked {
             return Ok(Outcome::Silent);
         }
         let (text, cut, all) = self.said.take();
@@ -2575,6 +2625,45 @@ impl Work<'_> {
             heading: Box::new(heading),
             limit,
         })
+    }
+
+    /// The agent's next prompt after a turn that ended with `stop`: what waits for it; else, once, the host's asking a run
+    /// whose reply does not end with its word to go on. `None` closes the task to more words.
+    fn follow_on(&mut self, stop: &str) -> Option<Queued> {
+        if let Some(words) = self.child.waiting_prompt() {
+            return Some(words);
+        }
+        if let Some(word) = self
+            .session
+            .run()
+            .and_then(|rule| rule.ends_with.as_deref())
+            && stop == "end_turn"
+            && !self.said.silent()
+            && !self.said.cut
+            && !ends_with_word(self.said.reply(), word)
+            && !self.child.asked_to_finish.swap(true, Ordering::SeqCst)
+        {
+            return Some(Queued {
+                prompt: go_on(word),
+                heading: Heading {
+                    gone_on: true,
+                    ..Heading::default()
+                },
+            });
+        }
+        self.child.next_prompt()
+    }
+
+    /// The turn of `next`. The host's own asking to finish is never what a start on another member asks.
+    fn send_on(&mut self, session: &str, next: &Queued) -> Result<Value, Outcome> {
+        if !next.heading.gone_on {
+            lock(&self.child.last_heading).clone_from(&next.heading);
+            return self.prompt(session, &next.prompt, None);
+        }
+        let last = lock(&self.child.last_prompt).clone();
+        let turn = self.prompt(session, &next.prompt, None);
+        *lock(&self.child.last_prompt) = last;
+        turn
     }
 
     /// Keeps what a turn that words follow replied, now, so that a later turn that fails takes nothing from it. One that

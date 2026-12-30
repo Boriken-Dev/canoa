@@ -85,6 +85,8 @@ struct RunTool {
     strategy: Option<String>,
     /// Members of the role to leave out of this run: those on the agent entries or accounts of these names.
     not: Option<Vec<String>>,
+    /// The run is finished only when its last message ends with this word; the role's `ends_with` when left out.
+    ends_with: Option<String>,
 }
 
 /// What `status` and `stop` take.
@@ -766,6 +768,7 @@ impl Server {
             project: args.project.as_deref(),
             strategy: args.strategy.as_deref(),
             left_out: args.not.as_deref().unwrap_or_default(),
+            ends_with: args.ends_with.as_deref(),
             config: self.config.as_deref(),
         };
         let (home, rows, row, brief) = starting::prepare(
@@ -778,7 +781,13 @@ impl Server {
             (&home, &rows),
             &row,
             &brief,
-            (row.config.as_deref(), true, start.left_out, None),
+            (
+                row.config.as_deref(),
+                true,
+                start.left_out,
+                None,
+                start.ends_with,
+            ),
         )?;
         begun_result(&home, &rows, begun)
     }

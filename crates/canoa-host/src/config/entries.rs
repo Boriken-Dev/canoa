@@ -294,6 +294,8 @@ pub struct RoleConfig {
     pub resume_prompt: Option<String>,
     /// Whether a delegated task that hit a limit starts again on the next member.
     pub retry_task: bool,
+    /// The word a run of the role ends its last message with when it is done; `None` asks for none.
+    pub ends_with: Option<String>,
     /// What a run of the role may do through its task tools, and how deep runs go.
     pub run: RunLimits,
     /// The members, in order.

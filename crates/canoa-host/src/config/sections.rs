@@ -452,6 +452,10 @@ pub(super) fn role_of(
         handover,
         resume_prompt: raw.resume_prompt.filter(|text| !text.trim().is_empty()),
         retry_task: raw.retry_task.unwrap_or(true),
+        ends_with: raw
+            .ends_with
+            .map(|word| word.trim().to_owned())
+            .filter(|word| !word.is_empty()),
         run,
         members,
     };

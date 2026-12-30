@@ -47,6 +47,8 @@ pub(crate) struct Ask {
     pub(crate) strategies: Option<coqui_acp_pool::Strategies>,
     /// The names whose members the run leaves out of its role.
     pub(crate) left_out: Vec<String>,
+    /// The word the run's last message ends with, in place of the role's `ends_with`.
+    pub(crate) ends_with: Option<String>,
 }
 
 /// canoa.cfg as a runner serves it: every entry inside this process only, no control channel and no web app, the delegation on
@@ -89,14 +91,26 @@ pub(crate) fn runner_config(config: &Config, ask: &Ask) -> Config {
 /// What the run `ask` names may do through its task tools, and how deep runs go: its role's settings, or the defaults for a run
 /// that names an agent.
 pub(crate) fn limits_of(served: &Config, ask: &Ask) -> crate::config::RunLimits {
+    role_of(served, ask)
+        .map(|role| role.run)
+        .unwrap_or_default()
+}
+
+/// The word the last message of the run `ask` names ends with: its own, else its role's.
+pub(crate) fn ends_with_of(served: &Config, ask: &Ask) -> Option<String> {
+    ask.ends_with
+        .clone()
+        .or_else(|| role_of(served, ask)?.ends_with.clone())
+}
+
+/// The role of the run `ask` names; none for a run that names an agent.
+fn role_of<'a>(served: &'a Config, ask: &Ask) -> Option<&'a RoleConfig> {
     let role = match (&ask.role, &ask.agent) {
         (Some(role), _) => Some(role.as_str()),
         (None, None) => Some(DEFAULT_ROLE),
         (None, Some(_)) => None,
     };
     role.and_then(|role| served.roles.get(role))
-        .map(|role| role.run)
-        .unwrap_or_default()
 }
 
 /// A role of every agent entry that can run a session, each account a harness entry offers a member of its own (the login the
@@ -131,6 +145,7 @@ fn every_account(config: &Config) -> RoleConfig {
         handover: crate::config::Handover::default(),
         resume_prompt: None,
         retry_task: true,
+        ends_with: None,
         run: crate::config::RunLimits::default(),
         members,
     }
@@ -176,6 +191,9 @@ impl Drop for Bound {
     }
 }
 
+/// What a run is held to: its role's limits, how deep it is, the members it leaves out and the word it ends with.
+pub(crate) type Terms = (crate::config::RunLimits, u32, Vec<String>, Option<String>);
+
 /// Binds `config` as a runner serves it, for the run `id` working in `folder`. `home` is where `[accounts]` are read from and
 /// nothing else; `runs` is the folder the host's bundled script files are kept in. `program` and `args` are this program, which
 /// a provider, a tool and the delegation's bridge are started as.
@@ -188,11 +206,7 @@ pub(crate) fn bind(
     config: &Config,
     identity: Identity,
     (program, args): (PathBuf, Vec<std::ffi::OsString>),
-    (id, folder, (limits, depth, left_out)): (
-        &str,
-        PathBuf,
-        (crate::config::RunLimits, u32, Vec<String>),
-    ),
+    (id, folder, (limits, depth, left_out, ends_with)): (&str, PathBuf, Terms),
     seats: Option<Arc<super::seats::SeatBook>>,
 ) -> Result<Bound, String> {
     crate::scripts::use_home(runs);
@@ -206,7 +220,8 @@ pub(crate) fn bind(
     let rule = RunRule::new(approvals(config))
         .with_limits(limits)
         .with_depth(depth)
-        .with_left_out(left_out);
+        .with_left_out(left_out)
+        .with_ends_with(ends_with);
     // A run opens one session: a process kept ahead for the next would be started for nothing.
     let mut config = config.clone();
     config.warm.ahead = 0;
@@ -312,6 +327,9 @@ pub(crate) struct Heading {
     /// The turn answered the host's question of whether the agent still waits for its background work.
     #[serde(default, skip_serializing_if = "core::ops::Not::not")]
     pub(crate) asked: bool,
+    /// The turn answered the host's asking a run to go on, its reply not ending with the run's word.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub(crate) gone_on: bool,
 }
 
 impl Heading {
@@ -322,6 +340,9 @@ impl Heading {
             (Some(words), None) => Some(format!("--- reply to: {words}")),
             (None, _) if self.asked => {
                 Some("--- reply to the host asking about its background work".to_owned())
+            }
+            (None, _) if self.gone_on => {
+                Some("--- reply to the host asking it to finish".to_owned())
             }
             (None, _) if self.after.is_some() => Some(match self.after.as_deref() {
                 Some("") | None => "--- reply of a turn the agent began by itself".to_owned(),

@@ -10,6 +10,8 @@
 mod background;
 #[path = "run/carried.rs"]
 mod carried;
+#[path = "run/ends_with.rs"]
+mod ends_with;
 #[path = "run/limits.rs"]
 mod limits;
 #[path = "run/mcp_tasks.rs"]
