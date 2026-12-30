@@ -1,13 +1,12 @@
-// Syntax highlighting: the lexer, and the three places a conversation shows code (a message's code block, an edit's diff, a tool's
-// output), in the light and the dark look, with the colours taken from the look and replaceable by a theme.
+// Syntax highlighting: the lines lexed as they are asked for, and the three places a conversation shows code (a message's code block, an edit's diff, a tool's
+// output), in the light and the dark look, with the colours taken from the look.
 @TestOn('vm')
 library;
 
 import 'dart:io';
 
-import 'package:caney/code.dart' show CodeKind, codeColours;
+import 'package:caney/code.dart' show CodeKind, codeColours, languageForInfo;
 import 'package:canoa/highlight/highlighted.dart';
-import 'package:canoa/highlight/syntax.dart';
 import 'package:canoa/theme/look.dart';
 import 'package:coqui_acp_chat/coqui_acp_chat.dart';
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
@@ -18,12 +17,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'fixtures/store_fixtures.dart' show PlatformTolerant;
 
 const _rust = 'fn main() {\n    let x = 42; // answer\n    println!("hi {x}");\n}';
-
-/// Every kind of text on [line] in [language], as `text:kind`.
-List<String> _kinds(String language, String line, [LexState state = 0]) {
-  final (spans, _) = lexLine(languageForInfo(language)!, line, state);
-  return [for (final span in spans) '${line.substring(span.start, span.end)}:${span.tok.name}'];
-}
 
 Widget _scene(Widget child, Brightness brightness, {ThemeData? over}) => MaterialApp(
   debugShowCheckedModeBanner: false,
@@ -51,60 +44,7 @@ Future<ChatLook> _look(WidgetTester tester) async => Theme.of(tester.element(fin
 void main() {
   setUpAll(() => goldenFileComparator = PlatformTolerant(Uri.file('${Directory.current.path}/test/syntax_highlight_test.dart')));
 
-  group('the lexer', () {
-    test('sorts a line into keywords, literals, numbers, strings, comments and types', () {
-      expect(_kinds('rust', 'let x: Option<u8> = None; // none'), [
-        'let:keyword', 'Option:type', 'u8:type', 'None:literal', '// none:comment',
-      ]);
-      expect(_kinds('dart', "final a = 'it\\'s' + 3.5;"), ["final:keyword", "'it\\'s':string", '3.5:number']);
-      expect(_kinds('python', '@app.route("/")'), ['@app:meta', '"/":string']);
-      expect(_kinds('json', '{"a": [1, true, null], "b": "c"}'), ['"a":type', '1:number', 'true:literal', 'null:literal', '"b":type', '"c":string']);
-      expect(_kinds('yaml', 'name: canoa # note'), ['name:type', '# note:comment']);
-      expect(_kinds('toml', 'port = 8080'), ['port:type', '8080:number']);
-      expect(_kinds('html', '<a href="x">'), ['a:keyword', '"x":string']);
-      expect(_kinds('sql', 'SELECT id FROM t'), ['SELECT:keyword', 'FROM:keyword']);
-    });
-
-    test('carries a block comment and a multiline string to the next line', () {
-      final c = languageForInfo('c')!;
-      final (first, open) = lexLine(c, 'int a; /* one', 0);
-      expect(first.last.tok, Tok.comment);
-      final (second, shut) = lexLine(c, 'two */ int b;', open);
-      expect(second.first.tok, Tok.comment);
-      expect(shut, 0);
-      expect(_kinds('c', 'two */ int b;', open), ['two */:comment', 'int:type']);
-
-      final python = languageForInfo('python')!;
-      final (_, inside) = lexLine(python, 'x = """start', 0);
-      expect(inside, isNot(0));
-      expect(lexLine(python, 'still inside', inside).$1.single.tok, Tok.string);
-      expect(lexLine(python, 'end""" + y', inside).$2, 0);
-    });
-
-    test('does not read a lifetime as a string, or a digit inside a name as a number', () {
-      expect(_kinds('rust', "fn f<'a>(x: &'a str)"), ['fn:keyword', 'str:type']);
-      expect(_kinds('dart', 'var x2 = 7;'), ['var:keyword', '7:number']);
-    });
-
-    test('names the language from a fence, a path or what the text starts with, and is plain otherwise', () {
-      expect(languageForInfo('rust')?.id, 'rust');
-      expect(languageForInfo('{.py}')?.id, 'python');
-      expect(languageForInfo('language-ts title="x"')?.id, 'typescript');
-      expect(languageForInfo('JSON')?.id, 'json');
-      expect(languageForInfo('klingon'), isNull);
-      expect(languageForInfo(''), isNull);
-      expect(languageForPath('/a/b/main.rs')?.id, 'rust');
-      expect(languageForPath('C:\\a\\Dockerfile')?.id, 'shell');
-      expect(languageForPath('notes.xyz'), isNull);
-      expect(languageForPath('.gitignore')?.id, 'shell');
-      expect(sniffLanguage('#!/usr/bin/env python3\nprint(1)')?.id, 'python');
-      expect(sniffLanguage('#!/bin/bash\nls')?.id, 'shell');
-      expect(sniffLanguage('{"a": 1}')?.id, 'json');
-      expect(sniffLanguage('<?xml version="1.0"?><a/>')?.id, 'xml');
-      expect(sniffLanguage('--- a/x\n+++ b/x\n@@ -1 +1 @@\n')?.id, 'diff');
-      expect(sniffLanguage('just some words'), isNull);
-    });
-
+  group('the lines of a long file', () {
     test('lexes only the lines asked for, from a checkpoint, and not at all past the limit', () {
       final lines = [for (var i = 0; i < 200000; i++) i % 50 == 0 ? '/* block $i' : 'let x$i = $i; */'];
       final lexed = HighlightedLines(lines, languageForInfo('rust'));

@@ -1,6 +1,9 @@
+import 'package:caney/markdown.dart' show MarkdownView;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../chat/web_picture.dart';
+import '../highlight/highlighted.dart' show markdownCode;
 import '../theme/look.dart';
 import '../files/viewers/text_viewer.dart' show visibleText;
 
@@ -138,7 +141,7 @@ ParsedMarkdownDocument parseMarkdownSections(String source) {
 }
 
 /// A Markdown document as its frontmatter, an outline and one card per section, opened on [initialSection] when it names one.
-/// Nothing here edits: it shows what the file says.
+/// Nothing here edits and nothing is fetched: the text of a card is drawn as Markdown, and the plain viewer shows its source.
 class MarkdownSectionViewer extends StatefulWidget {
   const MarkdownSectionViewer({super.key, required this.text, this.initialSection});
 
@@ -257,7 +260,7 @@ class _MarkdownSectionViewerState extends State<MarkdownSectionViewer> {
                   if (_doc.preamble.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 12),
-                      child: SelectableText(visibleText(_doc.preamble), key: const ValueKey('markdown preamble'), style: const TextStyle(fontFamily: monospaceFont, fontSize: 12)),
+                      child: MarkdownView(_doc.preamble, key: const ValueKey('markdown preamble'), code: markdownCode, picture: webPicture),
                     ),
                   for (final section in _doc.sections) _card(context, section),
                 ]),
@@ -331,7 +334,7 @@ class _MarkdownSectionViewerState extends State<MarkdownSectionViewer> {
           const Divider(height: 1),
           Padding(
             padding: const EdgeInsets.all(10),
-            child: SelectableText(visibleText(section.body), key: ValueKey('markdown body ${section.slug}'), style: const TextStyle(fontFamily: monospaceFont, fontSize: 12)),
+            child: MarkdownView(section.body, key: ValueKey('markdown body ${section.slug}'), code: markdownCode, picture: webPicture),
           ),
         ],
       ]),

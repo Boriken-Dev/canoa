@@ -8,14 +8,13 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:caney/code.dart' show languageForInfo;
 import 'package:canoa/files/viewers/diff_viewer.dart';
 import 'package:canoa/files/viewers/file_sample.dart';
 import 'package:canoa/files/viewers/file_viewer.dart';
 import 'package:canoa/files/viewers/standard_viewers.dart';
 import 'package:canoa/files/viewers/structured_viewer.dart';
 import 'package:canoa/files/viewers/text_viewer.dart' show TextLines;
-import 'package:canoa/highlight/syntax.dart' show languageForInfo;
-import 'package:canoa/highlight/syntax_theme.dart';
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show ChatLook;
 import 'package:canoa/served/host_files.dart';
 import 'package:canoa/surfaces/files_surface.dart';
@@ -469,18 +468,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(watch.elapsedMilliseconds, lessThan(5000));
       expect(colorOf(tester, 'let'), isNull);
-    });
-
-    testWidgets('a text past the theme\'s limit is shown plain', (tester) async {
-      await tester.binding.setSurfaceSize(const Size(560, 640));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      final themed = canoaLook.theme(Brightness.dark);
-      await tester.pumpWidget(MaterialApp(
-        theme: themed.copyWith(extensions: [...themed.extensions.values, const SyntaxTheme(maxChars: 20)]),
-        home: Scaffold(body: TextLines(text: rust, language: languageForInfo('rust'))),
-      ));
-      await tester.pumpAndSettle();
-      expect(colorOf(tester, 'fn'), isNull);
     });
 
     for (final (label, size) in [('desktop', const Size(560, 640)), ('phone', const Size(390, 780))]) {

@@ -1,9 +1,8 @@
+import 'package:caney/code.dart' show CodeLanguage, languageForPath, lexLine, sniffLanguage;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show ChatLookOf;
 import 'package:material_ui/material_ui.dart';
 
 import '../../highlight/highlighted.dart';
-import '../../highlight/syntax.dart';
-import '../../highlight/syntax_theme.dart';
 import '../../theme/look.dart';
 import 'file_viewer.dart';
 import 'file_sample.dart';
@@ -98,7 +97,7 @@ List<String> previewLines(String text) {
 const int lineLength = 400;
 
 /// The language of [sample]: by its file name, else by what it starts with; null for plain text.
-Language? languageOfSample(FileSample sample) =>
+CodeLanguage? languageOfSample(FileSample sample) =>
     sample.memo('language', () => languageForPath(sample.path) ?? (sample.isText ? sniffLanguage(sample.text ?? '') : null));
 
 /// [text] as read-only monospace lines, laid out as they scroll into view and, for a [language], coloured as they do: only the
@@ -107,7 +106,7 @@ class TextLines extends StatefulWidget {
   const TextLines({super.key, required this.text, this.language});
 
   final String text;
-  final Language? language;
+  final CodeLanguage? language;
 
   @override
   State<TextLines> createState() => _TextLinesState();
@@ -116,7 +115,6 @@ class TextLines extends StatefulWidget {
 class _TextLinesState extends State<TextLines> {
   late List<String> _lines = previewLines(widget.text);
   HighlightedLines? _lexed;
-  int _maxChars = SyntaxTheme.defaultMaxChars;
 
   @override
   void didUpdateWidget(TextLines old) {
@@ -128,14 +126,9 @@ class _TextLinesState extends State<TextLines> {
   @override
   Widget build(BuildContext context) {
     final look = context.chatLook;
-    final theme = SyntaxTheme.of(context);
-    if (theme.maxChars != _maxChars) {
-      _maxChars = theme.maxChars;
-      _lexed = null;
-    }
-    final lexed = _lexed ??= HighlightedLines(_lines, widget.language, maxChars: _maxChars);
+    final lexed = _lexed ??= HighlightedLines(_lines, widget.language);
     final base = TextStyle(fontFamily: monospaceFont, fontSize: 12, color: lexed.highlighted ? look.text : null);
-    final styles = theme.styles(look, base);
+    final styles = codeStyles(look, base);
     return ListView.builder(
       key: const ValueKey('files text'),
       padding: const EdgeInsets.all(16),

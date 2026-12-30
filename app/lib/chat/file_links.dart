@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/code.dart' show languageForPath;
 import 'package:caney/markdown.dart' show MarkdownFilePress, MarkdownLinkPress, MarkdownWords;
 import 'package:caney/shell.dart' show openAddressText;
 import 'package:coqui_acp_chat/coqui_acp_chat.dart';
@@ -7,7 +8,6 @@ import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../highlight/highlighted.dart';
-import '../highlight/syntax.dart' show languageForPath;
 import '../voice/reply_speaker.dart';
 import 'outputs.dart';
 import 'reply_voice.dart';

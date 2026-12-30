@@ -145,6 +145,15 @@ void main() {
       expect(_key('markdown body part-b'), findsNothing);
     });
 
+    testWidgets('a card is drawn as Markdown, with what cannot be seen written out and a web picture not fetched', (tester) async {
+      const text = '# A\n**bold** and hid\u202eden.\n\n![a chart](https://example.invalid/p.png)\n## B\n```rust\nfn main() {}\n```\n### C\n';
+      await _show(tester, const MarkdownSectionViewer(text: text));
+      expect(find.textContaining('bold and hid<U+202E>den.', findRichText: true), findsOneWidget);
+      expect(find.text('https://example.invalid/p.png'), findsOneWidget);
+      expect(find.byType(Image), findsNothing);
+      expect(find.byTooltip('Copy the code'), findsOneWidget);
+    });
+
     testWidgets('a plain Markdown file keeps its plain view until the person asks for sections, and can go back', (tester) async {
       final home = Directory.systemTemp.createTempSync('canoa-md-');
       addTearDown(() => home.deleteSync(recursive: true));

@@ -1,9 +1,8 @@
+import 'package:caney/code.dart' show CodeLanguage, languageForPath, lexLine;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../highlight/highlighted.dart' show lineSpan;
-import '../../highlight/syntax.dart';
-import '../../highlight/syntax_theme.dart';
+import '../../highlight/highlighted.dart' show codeStyles, lineSpan;
 import '../../theme/look.dart';
 import 'file_sample.dart';
 import 'file_viewer.dart';
@@ -46,9 +45,9 @@ List<(DiffRow, String)> classifyDiff(String text) {
 
 /// The language of each row of [rows]: that of the file whose `+++ ` header came last, by its name; null for a row before any header
 /// or of a file of no known language.
-List<Language?> diffLanguages(List<(DiffRow, String)> rows) {
-  Language? current;
-  final out = <Language?>[];
+List<CodeLanguage?> diffLanguages(List<(DiffRow, String)> rows) {
+  CodeLanguage? current;
+  final out = <CodeLanguage?>[];
   for (final (row, line) in rows) {
     if (row == DiffRow.meta && line.startsWith('+++ ')) {
       var path = line.substring(4).split('\t').first.trim();
@@ -86,7 +85,6 @@ class DiffViewer extends FileViewer {
     final rows = request.sample.memo('diff rows', () => classifyDiff(request.sample.text ?? ''));
     final languages = request.sample.memo('diff languages', () => diffLanguages(rows));
     final look = context.chatLook;
-    final theme = SyntaxTheme.of(context);
     return ListView.builder(
       key: const ValueKey('diff lines'),
       padding: const EdgeInsets.symmetric(vertical: 8),
@@ -109,7 +107,7 @@ class DiffViewer extends FileViewer {
             child: SelectableText.rich(
               TextSpan(style: base, children: [
                 TextSpan(text: line.substring(0, 1)),
-                lineSpan(code, lexLine(language, code).$1, theme.styles(look, base)),
+                lineSpan(code, lexLine(language, code).$1, codeStyles(look, base)),
               ]),
             ),
           );
