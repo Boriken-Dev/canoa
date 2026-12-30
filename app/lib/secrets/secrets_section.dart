@@ -161,7 +161,7 @@ class _SecretsPageState extends State<SecretsPage> {
           Text(context.t('secrets.lock.$word'), key: Key('secrets-lock-state ${entry.name} $word'), style: theme.textTheme.bodyMedium),
         ]),
         if (lock.locked) Text(context.t(lock.makesStore ? 'secrets.lock.make_note' : 'secrets.lock.locked_note'), style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
-        if (!lock.locked && lock.why != null) Text(lock.why!, key: Key('secrets-lock-why ${entry.name}'), style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
+        if (!lock.makesStore && lock.why != null) Text(lock.why!, key: Key('secrets-lock-why ${entry.name}'), style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
         if (unlockWith != null && unlockWith.length > 1)
           Text(context.t('secrets.lock.unlock_with', {'entry': unlockWith.first, 'name': unlockWith.skip(1).join(':')}), style: theme.textTheme.bodySmall),
         if (lock.locked)

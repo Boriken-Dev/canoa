@@ -555,6 +555,7 @@ void main() {
       await tester.pump();
       expect(find.byKey(const Key('secrets-lock-state system locked')), findsOneWidget);
       expect(find.text('Locked'), findsWidgets);
+      expect(find.descendant(of: find.byKey(const Key('secrets-lock system')), matching: find.text(locked.why!)), findsOneWidget);
       expect(find.byKey(const Key('secret-unlock system')), findsOneWidget);
       // A vault whose provider cannot be locked says nothing of locks.
       await tester.tap(find.byKey(const Key('secrets-index vault form')));
