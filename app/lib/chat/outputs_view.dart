@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../workspace/open_in.dart';
 import '../workspace/open_in_ui.dart';
+import 'file_links.dart' show openAgentFile;
 import 'outputs.dart';
 
 /// The files a session made or changed, newest first: a row opens the file in Files, and a menu offers the editor and the file
@@ -41,12 +42,15 @@ class _OutputsListState extends State<OutputsList> {
 
   Future<void> _choose(BuildContext context, SessionOutput output, String id) async {
     if (id == 'files') {
-      widget.onOpenInFiles?.call(output.path);
+      final openFiles = widget.onOpenInFiles;
+      if (openFiles != null) await openAgentFile(context, output.path, output.path, widget.root, () => openFiles(output.path));
       return;
     }
     final target = WorkspaceTarget(output.path, item: true);
     final action = _actions(output).where((each) => each.id == id).firstOrNull;
-    if (action != null) await runWorkspaceAction(context, action, target);
+    if (action != null) {
+      await openAgentFile(context, output.path, output.path, widget.root, () => runWorkspaceAction(context, action, target));
+    }
   }
 
   @override
@@ -77,7 +81,7 @@ class _OutputsListState extends State<OutputsList> {
     return InkWell(
       key: ValueKey('output ${output.path}'),
       borderRadius: BorderRadius.circular(look.radius / 2),
-      onTap: canFiles ? () => widget.onOpenInFiles!(output.path) : null,
+      onTap: canFiles ? () => unawaited(_choose(context, output, 'files')) : null,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 2),
         child: Row(children: [

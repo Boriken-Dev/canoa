@@ -5,7 +5,6 @@ import 'package:coqui_acp_chat/coqui_acp_chat.dart' show ChatMessage, MessageRol
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../highlight/highlighted.dart';
 import '../l10n/app_text.dart';
 import '../voice/reply_reader.dart';
 import '../voice/reply_speaker.dart';
@@ -18,29 +17,11 @@ String replyKey(DateTime at) => '${at.microsecondsSinceEpoch}';
 /// The registry entry that draws an agent's reply with Play beside Copy. Anything else is left to the chat's own drawing.
 ChatRenderers replyRenderers(ReplySpeaker reader) => ChatRenderers(
   entry: [
-    (context, entry) => entry.role == MessageRole.agent && reader.available ? ReplyMessage(entry: entry, reader: reader) : null,
+    (context, entry) => entry.role == MessageRole.agent && reader.available
+        ? agentReply(context, entry, play: PlayReplyButton(reader: reader, replyKey: replyKey(entry.at), text: entry.text))
+        : null,
   ],
 );
-
-/// An agent's reply as the chat draws it, with a button that reads it aloud beside the one that copies it.
-class ReplyMessage extends StatelessWidget {
-  const ReplyMessage({super.key, required this.entry, required this.reader});
-
-  final ChatEntryData entry;
-  final ReplySpeaker reader;
-
-  @override
-  Widget build(BuildContext context) {
-    final look = context.chatLook;
-    return Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
-      MessageBox(color: look.agent, inBubble: look.agentInBubble, child: AgentMarkdown(text: entry.text, code: markdownCode, picture: webPicture)),
-      Row(mainAxisSize: MainAxisSize.min, children: [
-        PlayReplyButton(reader: reader, replyKey: replyKey(entry.at), text: entry.text),
-        CopyButton(text: entry.text, tooltip: context.t('turn.copy')),
-      ]),
-    ]);
-  }
-}
 
 /// Reads the reply aloud, and while it is being read stops it. A failure is said in a message under the page.
 class PlayReplyButton extends StatefulWidget {

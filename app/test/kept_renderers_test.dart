@@ -17,7 +17,7 @@ import 'package:canoa/surfaces/files_surface.dart';
 import 'package:canoa/theme/look.dart';
 import 'package:canoa/voice/reply_reader.dart';
 import 'package:canoa/voice/speech_output.dart' show SpeakChoices;
-import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show ChatDensity;
+import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show AgentMarkdown, ChatDensity;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -213,6 +213,23 @@ void main() {
   });
 
   group('reading aloud', () {
+    testWidgets('a reply with Play still has the workspace file links', (tester) async {
+      final reader = ReplyReader(
+        voice: () async => (output: FakeOutput('stand-in', 'Stand-in'), choices: const SpeakChoices()),
+        player: FakePlayer(),
+      );
+      addTearDown(reader.dispose);
+      await _scene(tester, files: true, kit: ComposerKit(reader: reader), first: [
+        _asked('Find the guide'),
+        _said('See [guide](doc/guide.md) and `doc/guide.md`.'),
+      ]);
+      expect(find.byKey(const Key('reply-play')), findsOneWidget);
+      final reply = tester.widget<AgentMarkdown>(find.byType(AgentMarkdown));
+      expect(reply.onFile, isNotNull);
+      expect(reply.followsAlso!('doc/guide.md'), isTrue);
+      expect(reply.words, isNotEmpty);
+    });
+
     Future<(_Scene, FakeOutput, ReplyReader)> readable(WidgetTester tester, {bool Function()? offered}) async {
       final output = FakeOutput('stand-in', 'Stand-in', hold: true);
       final reader = ReplyReader(voice: () async => (output: output, choices: const SpeakChoices()), player: FakePlayer(), offered: offered);

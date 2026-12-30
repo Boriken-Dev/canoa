@@ -257,7 +257,6 @@ class _ConversationViewState extends State<ConversationView> {
       var renderers = highlightRenderers.merge(filePathRenderers(root: FilesSurface.workspaceOf(session), onOpenFile: openFile, reader: reader))
           .merge(delegationRenderers)
           .merge(terminalRenderers(offered: () => hasTerminal, run: (command) => unawaited(_runInTerminal(session, command))));
-      if (reader != null) renderers = renderers.merge(replyRenderers(reader));
       if (rewind) renderers = renderers.merge(turnRenderers(session, TurnActions(rewind: handle.rewind!, resend: handle.resend!)));
       _renderers = renderers.merge(widget.renderers);
       _renderersOf = made;

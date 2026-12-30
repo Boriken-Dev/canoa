@@ -1,10 +1,13 @@
 import 'dart:async';
 
-import 'package:caney/shell.dart' show ShellWords, openAddressText;
+import 'package:caney/shell.dart' as shell;
 import 'package:caney/text.dart' show showHidden;
 import 'package:coqui_acp_chat/coqui_acp_chat.dart' show MessageRole;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../highlight/highlighted.dart' show markdownCode;
+import '../l10n/app_text.dart';
 
 final RegExp _webAddress = RegExp(r'^\s*(?:https?:|//)', caseSensitive: false);
 
@@ -24,14 +27,19 @@ class WebPicture extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final look = context.chatLook;
-    final word = ShellWords.of(context).markdownPicture;
+    final word = shell.ShellWords.of(context).markdownPicture;
+    // The reader's enclosing link already handles presses on its picture.
+    final linked = context.findAncestorWidgetOfExactType<Semantics>()?.properties.link == true;
+    final shown = showHidden(address);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
       Text(alt.isEmpty ? word : '$word: $alt', style: TextStyle(color: look.muted)),
-      Semantics(
+      if (linked)
+        Text(shown, style: TextStyle(color: look.muted))
+      else Semantics(
         link: true,
         child: InkWell(
-          onTap: () => unawaited(openAddressText(context, address)),
-          child: Text(showHidden(address), style: TextStyle(color: look.accent, decoration: TextDecoration.underline, decorationColor: look.accent)),
+          onTap: () => unawaited(shell.openAddressText(context, address)),
+          child: Text(shown, style: TextStyle(color: look.accent, decoration: TextDecoration.underline, decorationColor: look.accent)),
         ),
       ),
     ]);
@@ -40,8 +48,32 @@ class WebPicture extends StatelessWidget {
 
 Widget? _drawAgent(BuildContext context, ChatEntryData entry) {
   if (entry.role != MessageRole.agent) return null;
+  return agentReply(context, entry);
+}
+
+/// The reply and its copy button, with a Play button where speech is available.
+Widget agentReply(BuildContext context, ChatEntryData entry, {AgentMarkdown? markdown, Widget? play}) {
   final look = context.chatLook;
-  return MessageBox(color: look.agent, inBubble: look.agentInBubble, copy: entry.text, child: AgentMarkdown(text: entry.text, picture: webPicture));
+  return Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
+    MessageBox(
+      color: look.agent,
+      inBubble: look.agentInBubble,
+      child: markdown ?? AgentMarkdown(text: entry.text, code: markdownCode, picture: webPicture),
+    ),
+    SelectionContainer.disabled(
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        ?play,
+        IconButton(
+          tooltip: context.t('turn.copy'),
+          iconSize: 15,
+          visualDensity: VisualDensity.compact,
+          color: look.muted,
+          onPressed: () => unawaited(shell.copyAndSay(context, entry.text)),
+          icon: const Icon(Icons.copy_rounded),
+        ),
+      ]),
+    ),
+  ]);
 }
 
 final ChatRenderers _agentMessages = ChatRenderers(entry: [_drawAgent]);

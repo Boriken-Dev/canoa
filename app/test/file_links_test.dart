@@ -1,12 +1,167 @@
 import 'package:canoa/chat/agent_events.dart';
 import 'package:canoa/chat/file_links.dart';
+import 'package:canoa/chat/web_picture.dart';
+import 'package:canoa/highlight/highlighted.dart';
+import 'package:canoa/l10n/app_text.dart';
+import 'package:canoa/served/host_files.dart';
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+final class _FileHost implements WorkspaceFiles {
+  final calls = <(String, String?)>[];
+
+  @override
+  Future<HostFolderListing> listFolders({String? path, bool hidden = false, bool files = false}) async {
+    calls.add(('list', path));
+    return HostFolderListing(path: path!, parent: null, entries: const [], more: false);
+  }
+
+  @override
+  Future<HostFileRead> readFile(String path, {int? maxBytes}) async {
+    calls.add(('read', path));
+    throw StateError('unexpected read');
+  }
+}
+
+void _pressSpan(WidgetTester tester, String label) {
+  for (final text in tester.widgetList<RichText>(find.bySubtype<RichText>())) {
+    TapGestureRecognizer? press;
+    text.text.visitChildren((span) {
+      if (span is TextSpan && span.toPlainText() == label && span.recognizer is TapGestureRecognizer) {
+        press = span.recognizer! as TapGestureRecognizer;
+        return false;
+      }
+      return true;
+    });
+    if (press != null) {
+      press!.onTap!();
+      return;
+    }
+  }
+  fail('missing link recognizer for $label');
+}
+
 void main() {
+  for (final (markdown, label, address) in [
+    (r'`\\server\share\a.txt`', r'\\server\share\a.txt', r'\\server\share\a.txt'),
+    ('`//server/share/a.txt`', '//server/share/a.txt', '//server/share/a.txt'),
+    ('`file://server/share/a.txt`', 'file://server/share/a.txt', 'file://server/share/a.txt'),
+    (r'`file://server\share\a.txt`', r'file://server\share\a.txt', r'file://server\share\a.txt'),
+    ('[share](//server/share/a.txt)', 'share', '//server/share/a.txt'),
+    ('[share](%2F%2Fserver/share/a.txt)', 'share', '//server/share/a.txt'),
+  ]) {
+    testWidgets('a share needs confirmation before a host call for $markdown', (tester) async {
+      final host = _FileHost();
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: ChatTranscript(
+        entries: [ChatEntry(MessageRole.agent, markdown, at: DateTime(2026))],
+        renderers: filePathRenderers(root: r'C:\repo', onOpenFile: (path) { host.listFolders(path: path); }),
+      ))));
+      _pressSpan(tester, label);
+      await tester.pumpAndSettle();
+      expect(host.calls, isEmpty);
+      final dialogAddress = find.byKey(const Key('address'));
+      expect(dialogAddress, findsOneWidget);
+      expect(tester.widget<Text>(dialogAddress).textSpan!.toPlainText(includeSemanticsLabels: false), address);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(host.calls, isEmpty);
+      _pressSpan(tester, label);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      expect(host.calls.single.$1, 'list');
+      expect(host.calls.single.$2!.replaceAll(r'\', '/'), '//server/share/a.txt');
+    });
+  }
+
+  testWidgets('relative Markdown file links are decoded exactly once', (tester) async {
+    final opened = <String>[];
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: ChatTranscript(
+      entries: [ChatEntry(MessageRole.agent, '[guide](docs/año%20new%2520.md) and `docs/literal%20.md`', at: DateTime(2026))],
+      renderers: filePathRenderers(root: '/repo', onOpenFile: opened.add),
+    ))));
+    _pressSpan(tester, 'guide');
+    _pressSpan(tester, 'docs/literal%20.md');
+    expect(opened, ['/repo/docs/año new%20.md', '/repo/docs/literal%20.md']);
+  });
+
+  testWidgets('tool locations and diffs on a share ask before opening', (tester) async {
+    const path = r'\\server\share\a.txt';
+    final host = _FileHost();
+    final tool = ToolCall('share-tool')
+      ..apply({
+        'title': 'Edit file',
+        'kind': 'edit',
+        'status': 'failed',
+        'locations': [{'path': path}],
+        'content': [{'type': 'diff', 'path': path, 'oldText': 'one', 'newText': 'two'}],
+      }, const ChatLimits());
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: ChatTranscript(
+      entries: [ChatEntry(MessageRole.tool, '', at: DateTime(2026), tool: tool)],
+      renderers: filePathRenderers(root: r'C:\repo', onOpenFile: (path) { host.listFolders(path: path); }),
+    ))));
+
+    for (final key in ['tool-open-file $path', 'tool-location-link $path', 'diff-file-link $path']) {
+      await tester.tap(find.byKey(ValueKey(key)));
+      await tester.pumpAndSettle();
+      expect(host.calls, isEmpty);
+      expect(tester.widget<Text>(find.byKey(const Key('address'))).textSpan!.toPlainText(), path);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+    }
+  });
+
+  testWidgets('files inside a workspace on a share still open directly', (tester) async {
+    const path = r'\\server\share\repo\a.txt';
+    const uri = 'file://server/share/repo/a.txt';
+    final host = _FileHost();
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: ChatTranscript(
+      entries: [ChatEntry(MessageRole.agent, '`$path` `$uri` [inside](//server/share/repo/a.txt)', at: DateTime(2026))],
+      renderers: filePathRenderers(root: '//server/share/repo', onOpenFile: (path) { host.listFolders(path: path); }),
+    ))));
+    for (final label in [path, uri, 'inside']) {
+      _pressSpan(tester, label);
+    }
+    await tester.pumpAndSettle();
+    expect(host.calls, [('list', path), ('list', path), ('list', '//server/share/repo/a.txt')]);
+    expect(find.byKey(const Key('address')), findsNothing);
+  });
+
+  testWidgets('a refused reply copy offers the original text in Spanish', (tester) async {
+    const reply = 'Texto para copiar';
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') throw PlatformException(code: 'denied');
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+
+    await tester.pumpWidget(MaterialApp(
+      builder: (_, child) => AppTextHost(language: 'es', child: child!),
+      home: Scaffold(body: ChatTranscript(
+        entries: [ChatEntry(MessageRole.agent, reply, at: DateTime(2026))],
+        renderers: filePathRenderers(onOpenFile: null),
+      )),
+    ));
+    await tester.tap(find.byTooltip(AppText(language: 'es')('turn.copy')));
+    await tester.pumpAndSettle();
+    expect(find.text('No se copió'), findsOneWidget);
+    expect(find.textContaining('No se pudo copiar. Selecciónalo'), findsOneWidget);
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, reply);
+  });
+
+  testWidgets('a reply without the Files renderer still colours code', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: ChatTranscript(
+      entries: [ChatEntry(MessageRole.agent, '```dart\nfinal one = 1;\n```', at: DateTime(2026))],
+      renderers: withWebPictures(ChatRenderers.none),
+    ))));
+    expect(tester.widget<AgentMarkdown>(find.byType(AgentMarkdown)).code, same(markdownCode));
+  });
+
   test('resolveFileLink and looksLikeFilePath distinguish paths from web links and prose', () {
     expect(resolveFileLink('src/calc.js', root: '/work/proj'), '/work/proj/src/calc.js');
     expect(resolveFileLink('src/calc.js:42:7', root: '/work/proj'), '/work/proj/src/calc.js');
@@ -105,7 +260,7 @@ void main() {
     expect(opened.length, 4);
   });
 
-  testWidgets('file links handle file:///, drive letters, backslashes, relative paths, line numbers, and refuse unsafe targets', (tester) async {
+  testWidgets('file links handle local paths and show unsupported addresses without touching Files', (tester) async {
     final opened = <String>[];
     final entries = [
       ChatEntry(
@@ -119,6 +274,7 @@ void main() {
         '[range](src/six.dart#L10-L20), '
         '[unc](\\\\server\\share\\secret.txt), '
         '[remote file](file://evil.example/share/secret.txt), '
+        '[encoded unc](%5C%5Cserver%5Cshare%5Csecret.txt), '
         '[script](javascript:alert(1)).',
         at: DateTime(2026, 11, 22, 10, 0),
       ),
@@ -165,9 +321,10 @@ void main() {
       'C:\\repo\\src\\six.dart',
     ]);
 
-    for (final bad in ['unc', 'remote file', 'script']) {
+    for (final bad in ['unc', 'remote file', 'encoded unc', 'script']) {
       await tapLink(bad);
       expect(opened, hasLength(6), reason: '$bad must never open as a file');
+      expect(find.byKey(const Key('address')), findsOneWidget);
       if (find.text('Cancel').evaluate().isNotEmpty) {
         await tester.tap(find.text('Cancel'));
         await tester.pumpAndSettle();

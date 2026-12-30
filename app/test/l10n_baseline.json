@@ -16,7 +16,7 @@
   "lib/chat/delegate_dialog.dart": 29,
   "lib/chat/delegation_row.dart": 5,
   "lib/chat/delegation_setup_dialog.dart": 13,
-  "lib/chat/file_links.dart": 5,
+  "lib/chat/file_links.dart": 4,
   "lib/chat/git_changes_pane.dart": 8,
   "lib/chat/host_picker.dart": 5,
   "lib/chat/inspector.dart": 23,
