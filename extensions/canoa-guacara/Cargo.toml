@@ -14,7 +14,6 @@ exclude = [".*", "*.local.*"]
 publish = false
 
 [dependencies]
-batey.workspace = true
 canoa = { workspace = true, features = ["network", "secret"] }
 coqui-acp-api.workspace = true
 guatiao.workspace = true

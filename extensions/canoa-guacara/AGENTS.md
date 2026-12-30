@@ -2,7 +2,7 @@
 
 Header-file-style reference for `canoa-guacara`: every provider of Guácara's kind `guacara_secrets` as a `secret_provider`, so it can be used without reading its source. It ships inside the package and is self-contained. Development documentation lives with the source at <https://github.com/Boriken-Dev/canoa>.
 
-MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published (`publish = false`). No Cargo features. `#![forbid(unsafe_code)]`. Depends on `canoa` (features `network`, `secret`), `coqui-acp-api`, `guatiao`, `ureq`, `batey` (feature `near`), `guacara` (features `http`, `installation`), `guacara-link` (`web`, `serial`) and `guacara-providers` (`file`, `system`, `bitwarden`, `remote`).
+MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published (`publish = false`). No Cargo features. `#![forbid(unsafe_code)]`. Depends on `canoa` (features `network`, `secret`), `coqui-acp-api`, `guatiao`, `ureq`, `guacara` (features `http`, `installation`, `near`), `guacara-link` (`web`, `serial`) and `guacara-providers` (`file`, `system`, `bitwarden`, `remote`).
 
 ## Exports
 

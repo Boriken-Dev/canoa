@@ -5,10 +5,8 @@ use core::net::{IpAddr, SocketAddr};
 use core::time::Duration;
 use std::time::Instant;
 
-use batey::near::{Change, Look, Near, Network};
+use guacara::near::{Change, Look, Near, Network, look};
 
-/// The service that machines which share vaults announce.
-const SERVICE: &str = "_guacara._tcp";
 /// The longest name that is shown of a machine, in characters.
 const MAX_NAME: usize = 64;
 /// How long one wait for something new lasts at most.
@@ -85,7 +83,7 @@ const fn hides(c: char) -> bool {
 /// Why the network could not be listened to.
 pub fn nearby(wait: Duration) -> Result<Vec<Nearby>, String> {
     let until = Instant::now() + wait;
-    let mut heard = Look::start(SERVICE, &Network::default()).map_err(|error| error.to_string())?;
+    let mut heard = look(&Network::default()).map_err(|error| error.to_string())?;
     gather(|| {
         let left = until.saturating_duration_since(Instant::now());
         (!left.is_zero()).then(|| Look::next(&mut heard, left.min(STEP)))
