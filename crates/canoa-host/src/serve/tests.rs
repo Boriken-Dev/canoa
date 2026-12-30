@@ -603,13 +603,19 @@ fn stop_time(serving: crate::Serving, before: impl FnOnce()) -> core::time::Dura
     took
 }
 
-/// What a stop with nothing busy stays under: one that something holds waits its whole limit out. No less than that, as a stop
-/// also ends the programs that other tests of this process keep ready.
+/// What a stop with nothing busy stays under: one that something holds waits its whole limit out. A stop also ends the programs
+/// this process keeps ready, so a test that times one has a process of its own.
 const IDLE_STOP: core::time::Duration = super::STOP_LIMIT;
 
 /// The way in that an application, or a part of the host, keeps holds none of the host's files.
 #[test]
 fn a_way_in_that_is_kept_holds_none_of_the_hosts_files() {
+    if !crate::own_process_tests::in_a_process_of_its_own(
+        module_path!(),
+        "a_way_in_that_is_kept_holds_none_of_the_hosts_files",
+    ) {
+        return;
+    }
     let (dir, serving) = echo_host("canoa-kept-local");
     let local = serving.local();
     let took = stop_time(serving, || {});
@@ -624,6 +630,12 @@ fn a_way_in_that_is_kept_holds_none_of_the_hosts_files() {
 fn a_stop_does_not_wait_for_a_client_that_says_nothing() {
     use std::io::{Read as _, Write as _};
 
+    if !crate::own_process_tests::in_a_process_of_its_own(
+        module_path!(),
+        "a_stop_does_not_wait_for_a_client_that_says_nothing",
+    ) {
+        return;
+    }
     let (dir, serving) = echo_host("canoa-silent-client");
     let address = serving.listening()[0]
         .url

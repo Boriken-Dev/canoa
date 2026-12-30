@@ -297,30 +297,6 @@ fn a_cancel_reaches_a_recording_whose_finish_waits_and_ends_its_program() {
     let _ = std::fs::remove_file(&beat);
 }
 
-/// Whether this is a process the test `name` has to itself, where the process's CPU time is that test's work and nothing else's. In
-/// any other process, runs the test again in one and checks that it passed there.
-fn in_a_process_of_its_own(name: &str) -> bool {
-    const OWN: &str = "CANOA_TEST_OWN_PROCESS";
-    if std::env::var_os(OWN).is_some_and(|own| own == name) {
-        return true;
-    }
-    let module = module_path!()
-        .split_once("::")
-        .map_or("", |(_, within)| within);
-    let ran = std::process::Command::new(std::env::current_exe().expect("this test's program"))
-        .args(["--exact", &format!("{module}::{name}"), "--nocapture"])
-        .env(OWN, name)
-        .output()
-        .expect("the test runs again");
-    let said = String::from_utf8_lossy(&ran.stdout);
-    assert!(
-        ran.status.success() && said.contains("test result: ok. 1 passed"),
-        "{said}\n{}",
-        String::from_utf8_lossy(&ran.stderr)
-    );
-    false
-}
-
 /// What the recording of `command` answers, held to the work reading it may cost. The script engine runs one call at a time, so
 /// reading a long answer holds every other speech call: the engine's own decoding of 4 MiB takes well under a second of CPU, a
 /// script's, a byte at a time, 4 s and more.
@@ -337,7 +313,10 @@ fn answered_cheaply(mode: &str) -> canoa::speech::Transcript {
 
 #[test]
 fn a_command_s_output_is_kept_only_up_to_a_bound() {
-    if !in_a_process_of_its_own("a_command_s_output_is_kept_only_up_to_a_bound") {
+    if !crate::own_process_tests::in_a_process_of_its_own(
+        module_path!(),
+        "a_command_s_output_is_kept_only_up_to_a_bound",
+    ) {
         return;
     }
     let answer = answered_cheaply("flood");
@@ -347,8 +326,10 @@ fn a_command_s_output_is_kept_only_up_to_a_bound() {
 
 #[test]
 fn a_command_s_long_text_that_is_not_ascii_is_read_with_little_work() {
-    if !in_a_process_of_its_own("a_command_s_long_text_that_is_not_ascii_is_read_with_little_work")
-    {
+    if !crate::own_process_tests::in_a_process_of_its_own(
+        module_path!(),
+        "a_command_s_long_text_that_is_not_ascii_is_read_with_little_work",
+    ) {
         return;
     }
     let answer = answered_cheaply("flood_utf8");

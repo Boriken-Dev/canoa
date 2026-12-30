@@ -67,6 +67,8 @@ pub mod office_addin;
 pub mod options;
 mod overlay_extensions;
 pub mod own;
+#[cfg(test)]
+mod own_process_tests;
 mod pair_run;
 mod panel_tabs;
 pub mod peers;
