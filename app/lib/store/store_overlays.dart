@@ -382,7 +382,7 @@ class _OverlaysBodyState extends State<OverlaysBody> with AutomaticKeepAliveClie
     if (!await confirmRemoval(
       context,
       title: 'Remove $name?',
-      action: 'Remove',
+      action: context.t('common.remove'),
       body: 'Its files, its fetched history and its entry in ${Brand.configFile} go; agents started after this start without it.',
       keep: 'Cancel',
     )) {

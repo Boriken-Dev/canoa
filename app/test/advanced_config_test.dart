@@ -115,6 +115,16 @@ void main() {
     expect(find.textContaining('Defined in the system file'), findsOneWidget);
   });
 
+  testForm('the removal button follows the Spanish words', (tester) async {
+    final host = ScriptedAdvanced();
+    await openSettings(tester, section: 'advanced', advancedConfig: AdvancedConfig(host.call), language: 'es');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('advanced-host.web-table-remove')));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: removalDialog, matching: find.text('Quitar')), findsOneWidget);
+    expect(host.sets(), isEmpty);
+  });
+
   testForm('a table of settings is changed with its form as one call, and taken out after asking', (tester) async {
     final host = await open(tester);
     await tester.tap(find.byKey(const Key('advanced-host.web-table-edit')));

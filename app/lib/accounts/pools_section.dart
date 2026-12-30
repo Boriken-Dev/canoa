@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../brand.dart';
 import '../desktop/control_client.dart' show hostWords;
 import '../forms/form_dialog.dart';
+import '../l10n/app_text.dart';
 import '../settings/settings_row.dart';
 import 'account_models.dart';
 import 'accounts_controller.dart';
@@ -33,7 +34,7 @@ class _PoolsGroupState extends State<PoolsGroup> {
     if (!await confirmRemoval(
       context,
       title: 'Remove ${pool.name}?',
-      action: 'Remove',
+      action: context.t('common.remove'),
       body: 'The accounts in it stay as they are; only the set goes, and the sources that offered it stop offering it.',
     )) {
       return;

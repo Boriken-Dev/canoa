@@ -283,7 +283,7 @@ class _SkillsBodyState extends State<SkillsBody> with AutomaticKeepAliveClientMi
     if (!await confirmRemoval(
       context,
       title: 'Stop reading $label?',
-      action: 'Remove',
+      action: context.t('common.remove'),
       body: 'It is taken out of ${Brand.configFile}. The skills installed from it stay installed, and adding it again reads it once more.',
     )) {
       return;

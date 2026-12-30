@@ -367,7 +367,7 @@ class ExtensionCatalogs extends ChangeNotifier {
     if (!await confirmRemoval(
       context,
       title: 'Remove $name',
-      action: 'Remove',
+      action: context.t('common.remove'),
       body: 'The extension goes out of the host\'s ${Brand.configFile}, and its files out of the folder the host kept them in. Its types leave the Store at once, or '
           'when the host restarts, for a native library.',
       keep: 'Cancel',

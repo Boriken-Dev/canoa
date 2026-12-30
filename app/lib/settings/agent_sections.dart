@@ -158,7 +158,7 @@ class _SourcesSectionState extends State<SourcesSection> {
           if (!await confirmRemoval(
             context,
             title: text('cfg.remove_title', {'name': agent.label}),
-            action: 'Remove',
+            action: context.t('common.remove'),
             body: under == null ? text('cfg.remove_source') : text('cfg.remove_source_over', {'layer': under}),
           )) {
             return;

@@ -264,7 +264,7 @@ class _HostingPanelState extends State<HostingPanel> {
         const SizedBox(height: 12),
         Text(key.accepted ? 'Its links end within a second, and it has to be paired again.' : 'It stops waiting here.'),
       ],
-      action: 'Remove',
+      action: context.t('common.remove'),
     );
     if (sure) {
       await _run(() => widget.supervisor.revoke(key.id));

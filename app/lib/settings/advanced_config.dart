@@ -296,7 +296,7 @@ class _TableEditorState extends State<_TableEditor> {
     if (!await confirmRemoval(
       context,
       title: text('cfg.remove_title', {'name': what}),
-      action: 'Remove',
+      action: context.t('common.remove'),
       body: text('cfg.advanced_remove_body'),
     )) {
       return;

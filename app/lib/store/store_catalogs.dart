@@ -23,7 +23,7 @@ import 'store_settings.dart';
 Future<bool> confirmCatalogRemoval(BuildContext context, String label) => confirmRemoval(
   context,
   title: 'Stop reading $label?',
-  action: 'Remove',
+  action: context.t('common.remove'),
   body: 'It is taken out of ${Brand.configFile}. What was installed from it stays installed, and adding it again reads it once more.',
 );
 

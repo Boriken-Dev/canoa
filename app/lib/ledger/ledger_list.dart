@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
+import '../l10n/app_text.dart';
 import '../listenable.dart';
 import '../session_store.dart';
 import 'running_sessions.dart';
@@ -93,7 +94,7 @@ class _LedgerListState extends State<LedgerList> {
     if (await confirmRemoval(
       context,
       title: 'Remove from ${Brand.name}\'s list?',
-      action: 'Remove',
+      action: context.t('common.remove'),
       body: '"$title" leaves this list only. This does not delete the session itself: ${entry.harness} still has it.',
       keep: 'Cancel',
     )) {

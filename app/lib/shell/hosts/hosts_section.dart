@@ -543,7 +543,7 @@ class HostsOverview extends StatelessWidget {
     if (await confirmRemoval(
       context,
       title: 'Remove ${connection.name}?',
-      action: 'Remove',
+      action: context.t('common.remove'),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
         const Text('Only this app\'s record of it goes. Nothing is stopped on the other end, and its key stays paired there.'),
         const SizedBox(height: 12),

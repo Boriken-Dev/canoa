@@ -134,7 +134,7 @@ class _AccountsSectionState extends State<AccountsSection> {
     if (!await confirmRemoval(
       context,
       title: 'Remove ${account.name}?',
-      action: 'Remove',
+      action: context.t('common.remove'),
       body:
           '${Brand.name} forgets the login it stored for ${account.name} on this computer'
           '${offered.isEmpty ? '' : ' and stops offering it in ${offered.join(', ')}'}. '

@@ -41,7 +41,7 @@ class _HostProvidersGroupState extends State<HostProvidersGroup> {
     if (!await confirmRemoval(
       context,
       title: context.t('voice.host.remove_title', {'name': name}),
-      action: 'Remove',
+      action: context.t('common.remove'),
       body: context.t('voice.host.remove_body'),
     )) {
       return;

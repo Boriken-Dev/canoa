@@ -48,7 +48,7 @@ class _McpsBodyState extends State<McpsBody> with AutomaticKeepAliveClientMixin 
     if (!await confirmRemoval(
       context,
       title: 'Remove $name?',
-      action: 'Remove',
+      action: context.t('common.remove'),
       body: 'Its entry is taken out of ${Brand.configFile}, with which agents may start it. The program and files it runs are not touched, and adding it again installs it once more.',
     )) {
       return;
@@ -61,7 +61,7 @@ class _McpsBodyState extends State<McpsBody> with AutomaticKeepAliveClientMixin 
     if (!await confirmRemoval(
       context,
       title: 'Stop reading ${registryShown(address)}?',
-      action: 'Remove',
+      action: context.t('common.remove'),
       body: 'It is taken out of ${Brand.configFile}. The servers installed from it stay installed, and adding it again reads it once more.',
     )) {
       return;

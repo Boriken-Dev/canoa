@@ -6,6 +6,7 @@ import 'package:coqui_aos/coqui_aos.dart' as aos;
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
+import '../l10n/app_text.dart';
 import '../config/canoa_config.dart';
 import '../surfaces/a2ui/overlay_views.dart' show OpenOverlayView;
 import '../profile/overlay_layer.dart';
@@ -195,7 +196,7 @@ class OverlayPageState extends State<OverlayPage> {
     if (!await confirmRemoval(
       context,
       title: 'Remove ${namedAs(config, name) ?? name}?',
-      action: 'Remove',
+      action: context.t('common.remove'),
       body: 'Its files, its fetched history and its entry in ${Brand.configFile} go; agents started after this start without it.',
       keep: 'Cancel',
     )) {
