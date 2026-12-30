@@ -29,6 +29,10 @@ pub const SPANISH: &[(&str, &str)] = &[
         "no respondió en {seconds} segundos",
     ),
     (
+        "it did not answer within {seconds} seconds: it may be waiting for your answer there",
+        "no respondió en {seconds} segundos: quizá espera tu respuesta allí",
+    ),
+    (
         "the setting {setting} is not one that is taken from another secret",
         "el ajuste {setting} no es de los que se toman de otro secreto",
     ),

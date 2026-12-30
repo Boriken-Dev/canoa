@@ -420,6 +420,35 @@ fn rig(section: Value) -> Rig {
 }
 
 #[test]
+fn an_entry_that_never_answered_is_asked_anew_once_its_settings_are_others() {
+    let section = |tag: &str, waits: bool| {
+        let values = json!({"token": VALUE}).to_string();
+        let entry = json!({"provider": "reader", "tag": tag, "values": values, "waits": waits});
+        json!({"providers": {"corrected": entry}})
+    };
+    let now = Arc::new(Mutex::new(section("typo", true)));
+    let read = Arc::clone(&now);
+    let source = move || Ok(Some(lock(&read).clone()));
+    let mut vault = Vault::with_clock(catalog(), Arc::new(source), Arc::new(|| 1_000));
+    Arc::get_mut(&mut vault).expect("nobody else's").patience = Duration::from_secs(3);
+    let why = |vault: &Arc<Vault>| {
+        let mut unread = vault.listing().unread.into_iter();
+        let found = unread.find(|each| each.provider == "corrected");
+        found.map(|each| each.why)
+    };
+    assert!(why(&vault).is_some_and(|why| why.contains("did not answer")));
+    *lock(&now) = section("right", false);
+    assert_eq!(
+        why(&vault),
+        None,
+        "the question it hangs on is of the old settings"
+    );
+    *lock(&now) = section("typo", true);
+    assert!(vault.is_late("names", &vault.settings(), "corrected"));
+    answer("typo");
+}
+
+#[test]
 fn an_entry_that_does_not_answer_in_time_says_so_holds_up_no_other_and_is_not_asked_twice_at_once()
 {
     let reader = |tag: &str, waits: bool| {
@@ -460,7 +489,8 @@ fn an_entry_that_does_not_answer_in_time_says_so_holds_up_no_other_and_is_not_as
         assert!(std::time::Instant::now() < until, "the question never ends");
         std::thread::sleep(Duration::from_millis(20));
     }
-    assert!(!rig.vault.is_late("names", "slow"));
+    let settings = rig.vault.settings();
+    assert!(!rig.vault.is_late("names", &settings, "slow"));
     Arc::get_mut(&mut rig.vault)
         .expect("nobody else's")
         .patience = Duration::from_secs(60);

@@ -912,7 +912,7 @@ impl Vault {
                 .info(&entry.provider)
                 .is_some_and(|info| info.can_store);
             let answer = answers.remove(entry_name);
-            let names = match answer.unwrap_or_else(|| Err(self.no_answer())) {
+            let names = match answer.unwrap_or_else(|| Err(self.no_answer(&entry.provider))) {
                 Ok(names) => names,
                 Err(why) => {
                     unread.push(Unread {

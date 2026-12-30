@@ -120,6 +120,7 @@ fn why_a_vault_is_not_read_is_said_in_spanish_too() {
     assert!(table.contains_key(WHY));
     for why in [
         "it did not answer within 10 seconds",
+        "it did not answer within 10 seconds: it may be waiting for your answer there",
         "the setting email is not one that is taken from another secret",
         "the setting password names a secret through too many vaults",
         "the setting password is the secret master of keys, which is not held",
@@ -127,6 +128,18 @@ fn why_a_vault_is_not_read_is_said_in_spanish_too() {
         let said = canoa::texts::said(table, why);
         assert!(said.is_some_and(|said| !said.contains('{')), "{why}");
     }
+}
+
+#[test]
+fn a_vault_of_another_machine_that_does_not_answer_may_be_waiting_for_the_person_there() {
+    let dir = Dir::new("waiting");
+    let vault = vault(&dir, &json!({}), false);
+    let far = vault.no_answer("guacara-remote");
+    assert!(
+        far.ends_with("seconds: it may be waiting for your answer there"),
+        "{far}"
+    );
+    assert!(vault.no_answer("guacara-bitwarden").ends_with("seconds"));
 }
 
 /// A vault over settings the test can change, with its home in `dir`.

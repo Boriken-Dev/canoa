@@ -142,7 +142,10 @@ impl Vault {
         for name in lockable {
             let lock = answers.remove(&name).unwrap_or_else(|| {
                 let entry = settings.entries.get(&name)?;
-                Some(EntryLock::of(Lock::unavailable(self.no_answer()), entry))
+                Some(EntryLock::of(
+                    Lock::unavailable(self.no_answer(&entry.provider)),
+                    entry,
+                ))
             });
             if let Some(lock) = lock {
                 locks.insert(name, lock);

@@ -39,10 +39,13 @@ class SecretsController extends ChangeNotifier {
     loading = true;
     notifyListeners();
     try {
-      final listing = await host.list();
-      final entries = await host.entries();
-      providers = await host.providers();
-      shares = await host.shares();
+      // Asked together: a vault that does not answer holds each question up as long.
+      final asked = (host.list(), host.entries(), host.providers(), host.shares());
+      await Future.wait<Object?>([asked.$1, asked.$2, asked.$3, asked.$4]);
+      final listing = await asked.$1;
+      final entries = await asked.$2;
+      providers = await asked.$3;
+      shares = await asked.$4;
       rows = listing.rows;
       keeps = listing.keeps;
       unread = listing.unread;
