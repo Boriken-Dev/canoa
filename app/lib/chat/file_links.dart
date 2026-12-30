@@ -19,7 +19,8 @@ final RegExp _trailingLineCol = RegExp(r':\d+(?::\d+)?$');
 final RegExp _windowsDrive = RegExp(r'^[A-Za-z]:[\\/]');
 final RegExp _scheme = RegExp(r'^[A-Za-z][A-Za-z0-9+.-]*:');
 final RegExp _fileWithExt = RegExp(r'^[\p{L}\p{N}\p{M}_. -]+\.[A-Za-z0-9]{1,12}$', unicode: true);
-final RegExp _shareStart = RegExp(r'^[\\/]{2}');
+// \??\ is Windows' name for its object namespace, by which a share can be named too.
+final RegExp _shareStart = RegExp(r'^(?:[\\/]{2}|[\\/]\?\?[\\/])');
 final RegExp _driveUri = RegExp(r'^/[A-Za-z]:/');
 const _inlinePathScheme = 'inline-path:';
 

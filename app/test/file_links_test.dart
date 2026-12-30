@@ -78,6 +78,19 @@ void main() {
     });
   }
 
+  testWidgets("a share by Windows' own name for it needs confirmation too", (tester) async {
+    const path = r'\??\UNC\server\share\a.txt';
+    final opened = <String>[];
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: ChatTranscript(
+      entries: [ChatEntry(MessageRole.agent, '`$path`', at: DateTime(2026))],
+      renderers: filePathRenderers(root: r'C:\repo', onOpenFile: opened.add),
+    ))));
+    _pressSpan(tester, path);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('address')), findsOneWidget);
+    expect(opened, isEmpty);
+  });
+
   testWidgets('relative Markdown file links are decoded exactly once', (tester) async {
     final opened = <String>[];
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: ChatTranscript(
