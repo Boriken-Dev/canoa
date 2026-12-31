@@ -273,6 +273,9 @@ final class FakeAccountsHost implements AccountsHost {
   final offers = <(String, List<String>)>[];
   final offerHarness = <String, String?>{};
   int cancelled = 0;
+
+  /// When set, a sign-in keeps running after its screen closes, and [underWay] lists the ones still running.
+  bool keepRuns = false;
   String? removeRefusal;
 
   /// The pools the host lists, and what it was asked to make or remove; a refusal is what [setPool] and [removePool] throw.
@@ -423,6 +426,12 @@ final class FakeAccountsHost implements AccountsHost {
 
   @override
   Future<void> free(String name, String holder) async => freed.add((name, holder));
+
+  @override
+  Future<List<SignIn>> underWay() async => [if (keepRuns) for (final run in signIns) if (run.running) run];
+
+  @override
+  bool get keepsSignIns => keepRuns;
 
   @override
   SignIn begin({required String provider, required String name, String? method, Map<String, Object?> inputs = const {}, bool again = false, String? key}) {

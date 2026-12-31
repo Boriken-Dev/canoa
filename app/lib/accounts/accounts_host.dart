@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:coqui_acp/secret.dart';
 import 'package:coqui_acp_chat_ui/accounts.dart';
@@ -80,12 +81,15 @@ abstract interface class AccountsHost {
   Future<AccountMove> moveSession({required String entry, required String session, required String cwd, String? from, required String to});
 
   /// Signs in by [method] and makes the account [name], or signs in again to it when [again]. [key] is the caller's mark of the
-  /// account, which the sign-in carries.
+  /// account, which the sign-in carries. A sign-in already running for that name is that one, not a second.
   SignIn begin({required String provider, required String name, String? method, Map<String, Object?> inputs = const {}, bool again = false, String? key});
-}
 
-/// How long a sign-in may wait for the person: the host gives up on a question after four minutes.
-const Duration signInWait = Duration(minutes: 11);
+  /// The sign-ins this person has under way. Empty when none are kept to pick up.
+  Future<List<SignIn>> underWay();
+
+  /// Whether closing the screen that shows a sign-in leaves it running.
+  bool get keepsSignIns;
+}
 
 /// The host's accounts over its control channel: management is local, so only this process's own link asks.
 final class ControlAccountsHost implements AccountsHost {
@@ -93,6 +97,12 @@ final class ControlAccountsHost implements AccountsHost {
 
   final HostControl _control;
   final DateTime Function() _now;
+
+  /// A sign-in this process is following, by the account's name, so a second start is not sent.
+  final _byName = <String, _SignInRun>{};
+
+  /// By the host's id, once the run has one.
+  final _byId = <String, _SignInRun>{};
 
   Future<Object?> _call(String method, Map<String, Object?> params) async =>
       (await _control.ready(wait: false)).call(method, params);
@@ -241,61 +251,355 @@ final class ControlAccountsHost implements AccountsHost {
   }
 
   @override
-  SignIn begin({required String provider, required String name, String? method, Map<String, Object?> inputs = const {}, bool again = false, String? key}) {
-    ControlClient? client;
-    final run = SignIn(provider: provider, name: name, method: method, again: again, key: key, onCancel: () => unawaited(client?.close()));
-    unawaited(() async {
-      try {
-        // A link of its own: closing it is how the host is told to stop.
-        client = await _control.open(wait: false);
-        if (!run.running) return;
-        final secrets = await client!.linkSecrets();
-        final result = await client!.call(
-          again ? 'accounts/login' : 'accounts/add',
-          {'name': name, if (!again) 'provider': provider, 'method': ?method, if (inputs.isNotEmpty) 'inputs': inputs},
-          ControlListener(
-            onNotification: (method, params) => _heard(run, method, params),
-            onRequest: (method, params) => _asked(run, secrets, method, params),
-          ),
-          signInWait,
-        );
-        final made = result is Map && result['account'] is Map
-            ? AccountInfo.parse({...(result['account'] as Map).cast<String, Object?>(), 'state': 'signed in'})
-            : null;
-        if (made == null) {
-          run.fail('the host did not say which account it made');
-        } else {
-          run.done(made.name);
+  bool get keepsSignIns => true;
+
+  @override
+  Future<List<SignIn>> underWay() async {
+    final client = await _control.open(wait: false);
+    try {
+      final result = await client.call('accounts/sign_ins');
+      final running = <SignIn>[];
+      for (final row in _signInRows(result)) {
+        if (!_signInGoing(row['state'])) continue;
+        final id = row['id'];
+        final name = row['name'];
+        if (id is! String || name is! String) continue;
+        final known = _byId[id] ?? _byName[name];
+        if (known != null && known.run.running) {
+          running.add(known.run);
+          continue;
         }
-      } on ControlFailed catch (error) {
-        const missingAddress = ' showed no address to open';
-        final message = error.message;
-        run.fail(message.endsWith(missingAddress)
-            ? AppText.current('accounts.no_address', {'name': message.substring(0, message.length - missingAddress.length)})
-            : message);
-      } on Object catch (error) {
-        // A cancel closes the link, which ends the request with an error that is not news.
-        if (run.running) run.fail('$error');
-      } finally {
-        unawaited(client?.close());
+        final adopted = _SignInRun.adopted(this, row);
+        adopted.hold(row);
+        _byName[name] = adopted;
+        _byId[id] = adopted;
+        adopted.start();
+        running.add(adopted.run);
       }
-    }());
-    return run;
+      return running;
+    } finally {
+      await client.close();
+    }
   }
 
-  void _heard(SignIn run, String method, Map<String, Object?> params) {
-    if (method != 'accounts/progress') return;
-    if (params['say'] case final String text when text.isNotEmpty) run.say(text);
-    if (SignInPage.fromJson(params['open_url'], now: _now()) case final page?) run.showPage(page);
+  @override
+  SignIn begin({required String provider, required String name, String? method, Map<String, Object?> inputs = const {}, bool again = false, String? key}) {
+    final found = _byName[name];
+    if (found != null && found.run.running) return found.run;
+    final run = _SignInRun(this, provider: provider, name: name, method: method, inputs: inputs, again: again, key: key);
+    _byName[name] = run;
+    run.start();
+    return run.run;
   }
 
-  Future<Object?> _asked(SignIn run, LinkSecretIdentity? secrets, String method, Map<String, Object?> params) async {
-    if (method != acpSecretRequestMethod) throw StateError('the caller answers no $method');
-    final asked = await openSealedAsk(secrets, params, () => _now().millisecondsSinceEpoch ~/ 1000);
-    if (asked == null) return const AcpSecretCancelled().toJson();
-    // No reply means the sign-in no longer asks: it ended, or another form replaced this one.
-    return (await run.ask(asked) ?? const AcpSecretCancelled()).toJson();
+  Future<void> _cancel(String id) async {
+    final client = await _control.open(wait: false);
+    try {
+      await client.call('accounts/sign_in_cancel', {'id': id});
+    } on Object {
+      // The host ends it when its link is gone for long enough. A cancel that could not be sent changes nothing here.
+    } finally {
+      await client.close();
+    }
   }
+}
+
+/// One sign-in the host keeps. The link that follows it may end; the next one reads the row and does not start another.
+final class _SignInRun {
+  _SignInRun(
+    this._host, {
+    required this.provider,
+    required this.name,
+    required this.method,
+    required this.inputs,
+    required this.again,
+    required this.key,
+  }) {
+    run = SignIn(provider: provider, name: name, method: method, again: again, key: key, onCancel: _personCancelled);
+  }
+
+  _SignInRun.adopted(ControlAccountsHost host, Map<String, Object?> row)
+    : this(
+        host,
+        provider: row['provider'] is String ? row['provider'] as String : '',
+        name: row['name'] is String ? row['name'] as String : '',
+        method: row['method'] is String ? row['method'] as String : null,
+        inputs: const {},
+        again: row['again'] == true,
+        key: null,
+      );
+
+  final ControlAccountsHost _host;
+  final String provider, name;
+  final String? method, key;
+  final Map<String, Object?> inputs;
+  final bool again;
+  late final SignIn run;
+
+  String _id = '';
+  int _revision = -1;
+  String? _askedKey;
+  bool _started = false;
+  bool _hostEnded = false;
+  bool _sentCancel = false;
+  bool _pendingCancel = false;
+  ControlClient? _client;
+  Map<String, Object?>? _held;
+
+  void start() => unawaited(_loop());
+
+  void hold(Map<String, Object?> row) {
+    final id = row['id'];
+    if (id is String && id.isNotEmpty) _id = id;
+    _held = row;
+    _started = true;
+  }
+
+  void _personCancelled() {
+    if (_hostEnded || _sentCancel) return;
+    if (_id.isEmpty) {
+      _pendingCancel = true;
+      return;
+    }
+    _sentCancel = true;
+    unawaited(_host._cancel(_id));
+  }
+
+  Future<void> _loop() async {
+    while (run.running) {
+      final ControlClient client;
+      try {
+        client = await _host._control.open(wait: false);
+      } on Object {
+        if (!run.running) return;
+        run.lost();
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        continue;
+      }
+      _client = client;
+      // Before the watch is asked, so a row the host sends as the watch begins is heard.
+      final heard = client.pushes.listen(_pushed);
+      try {
+        if (!_started) await _begin(client);
+        if (!run.running) return;
+        _started = true;
+        final held = _held;
+        if (held != null) {
+          _held = null;
+          _show(held, snapshot: true);
+        }
+        final watched = await client.call('accounts/sign_ins', {'watch': true});
+        for (final row in _signInRows(watched)) {
+          if (_id.isEmpty && row['name'] == name && _signInGoing(row['state']) && row['id'] is String) {
+            _id = row['id'] as String;
+            _host._byId[_id] = this;
+          }
+          if (row['id'] == _id) _show(row, snapshot: true);
+        }
+        if (_pendingCancel && _id.isNotEmpty) {
+          _pendingCancel = false;
+          _sentCancel = true;
+          unawaited(_host._cancel(_id));
+        }
+        await client.ended;
+        if (run.running) run.lost();
+      } on ControlFailed catch (error) {
+        if (run.running) run.fail(_refusal(error));
+        return;
+      } on LinkEnded {
+        if (run.running) run.lost();
+      } finally {
+        await heard.cancel();
+        if (identical(_client, client)) _client = null;
+        await client.close();
+      }
+    }
+  }
+
+  Future<void> _begin(ControlClient client) async {
+    final listed = await client.call('accounts/sign_ins');
+    final match = _signInRows(listed).where((row) => row['name'] == name && _signInGoing(row['state'])).firstOrNull;
+    // Set before the start is sent: a link that dies as it is sent must not send a second one. The host returns the first row.
+    final Object? row;
+    if (match != null) {
+      _started = true;
+      row = match;
+    } else {
+      _started = true;
+      row = await client.call(again ? 'accounts/login' : 'accounts/add', {
+        'name': name,
+        if (!again) 'provider': provider,
+        'method': ?method,
+        if (inputs.isNotEmpty) 'inputs': inputs,
+      });
+    }
+    if (row is! Map || row['id'] is! String) {
+      run.fail('the host did not say which sign-in it started');
+      return;
+    }
+    final cast = row.cast<String, Object?>();
+    _id = cast['id'] as String;
+    _host._byId[_id] = this;
+    _show(cast, snapshot: true);
+  }
+
+  void _pushed(ControlPush push) {
+    if (push.method != 'accounts/sign_in') return;
+    final row = push.params['sign_in'];
+    if (row is! Map) return;
+    final cast = row.cast<String, Object?>();
+    if (_id.isEmpty || cast['id'] != _id) return;
+    _show(cast, snapshot: false);
+  }
+
+  /// [snapshot] is a list just read. The same revision is shown again when the link had dropped, and skipped when it had not.
+  void _show(Map<String, Object?> row, {required bool snapshot}) {
+    final revision = row['revision'] is int ? row['revision'] as int : null;
+    final newer = revision == null || revision > _revision;
+    final lines = _said(row['lines']);
+    final page = _page(row['page']);
+    final reseat = !run.linked || !_prefix(run.said, lines);
+    if (_terminal(row['state']) && run.running && (newer || snapshot)) {
+      if (revision != null && newer) _revision = revision;
+      _end(row);
+      return;
+    }
+    if (!newer && !(snapshot && reseat)) return;
+    if (revision != null && newer) _revision = revision;
+    if (reseat) {
+      _askedKey = null;
+      run.restore(said: lines, page: page);
+    } else if (newer) {
+      for (final line in lines.skip(run.said.length)) {
+        run.say(line);
+      }
+      if (page != null && !_samePage(run.page, page)) run.showPage(page);
+    }
+    _question(row['question']);
+  }
+
+  void _end(Map<String, Object?> row) {
+    final state = row['state'];
+    if (state == 'done') {
+      final outcome = row['outcome'];
+      final account = outcome is Map ? outcome['account'] : null;
+      final made = account is Map && account['name'] is String ? account['name'] as String : null;
+      run.done(made);
+    } else if (state == 'failed') {
+      run.fail(_why(row));
+    } else if (state == 'cancelled') {
+      _hostEnded = true;
+      run.cancel();
+    }
+  }
+
+  void _question(Object? question) {
+    if (!run.running) return;
+    if (question is! Map) {
+      _askedKey = null;
+      return;
+    }
+    final sealing = question['sealing'];
+    final key = sealing is Map ? 'sealed:${_sealKey(sealing)}' : 'plain:${question['title']}:${_sealKey(question['schema'])}';
+    if (key == _askedKey && run.asking != null) return;
+    _askedKey = key;
+    if (sealing is Map) {
+      unawaited(_askSealed(key, sealing.cast<String, Object?>()));
+    } else {
+      final title = question['title'];
+      final schema = question['schema'];
+      if (title is! String || schema is! Map) return;
+      unawaited(_askPlain(key, title, schema.cast<String, Object?>()));
+    }
+  }
+
+  Future<void> _askSealed(String key, Map<String, Object?> sealing) async {
+    final client = _client;
+    if (client == null || client.over) return;
+    final asked = await openSealedAsk(await client.linkSecrets(), sealing, () => _host._now().millisecondsSinceEpoch ~/ 1000);
+    if (asked == null || _askedKey != key || !run.running) return;
+    final reply = await run.ask(asked);
+    if (reply == null || _askedKey != key || !run.running) return;
+    await _answer(key, {'sealed': reply.toJson()});
+  }
+
+  Future<void> _askPlain(String key, String title, Map<String, Object?> schema) async {
+    final reply = await run.ask(SignInFormAsk(title: title, schema: schema));
+    if (reply == null || _askedKey != key || !run.running) return;
+    await _answer(key, {'values': reply});
+  }
+
+  Future<void> _answer(String key, Map<String, Object?> answer) async {
+    final client = _client;
+    if (client == null || client.over || _id.isEmpty) {
+      if (_askedKey == key) _askedKey = null;
+      return;
+    }
+    try {
+      await client.call('accounts/sign_in_answer', {'id': _id, 'answer': answer});
+    } on LinkEnded {
+      if (_askedKey == key) _askedKey = null;
+    } on ControlFailed catch (error) {
+      if (run.running) run.fail(_refusal(error));
+    }
+  }
+}
+
+bool _signInGoing(Object? state) => state == 'running' || state == 'waiting';
+
+bool _terminal(Object? state) => state == 'done' || state == 'failed' || state == 'cancelled';
+
+List<Map<String, Object?>> _signInRows(Object? result) {
+  final listed = result is Map ? result['sign_ins'] : null;
+  if (listed is! List) return const [];
+  return [for (final each in listed) if (each is Map) each.cast<String, Object?>()];
+}
+
+List<String> _said(Object? lines) => [if (lines is List) for (final each in lines) if (each is String) each];
+
+bool _prefix(List<String> had, List<String> next) {
+  if (next.length < had.length) return false;
+  for (var i = 0; i < had.length; i++) {
+    if (had[i] != next[i]) return false;
+  }
+  return true;
+}
+
+/// The page's end is the absolute time the host sent. Counting it again from now would extend a code that has not moved.
+SignInPage? _page(Object? json) {
+  if (json is! Map || json['url'] is! String) return null;
+  final code = json['user_code'];
+  final ends = json['ends'];
+  return SignInPage(
+    url: json['url'] as String,
+    userCode: code is String ? code : null,
+    expiresAt: ends is int ? DateTime.fromMillisecondsSinceEpoch(ends) : null,
+  );
+}
+
+bool _samePage(SignInPage? had, SignInPage next) =>
+    had != null && had.url == next.url && had.userCode == next.userCode && had.expiresAt == next.expiresAt;
+
+String _sealKey(Object? value) {
+  try {
+    return jsonEncode(value);
+  } on Object {
+    return '';
+  }
+}
+
+String _why(Map<String, Object?> row) {
+  final outcome = row['outcome'];
+  final error = outcome is Map ? outcome['error'] : null;
+  final message = error is Map ? error['message'] : null;
+  return message is String && message.isNotEmpty ? message : 'the sign-in failed';
+}
+
+String _refusal(ControlFailed error) {
+  const missingAddress = ' showed no address to open';
+  final message = error.message;
+  if (!message.endsWith(missingAddress)) return message;
+  return AppText.current('accounts.no_address', {'name': message.substring(0, message.length - missingAddress.length)});
 }
 
 /// Checks a form the host sealed to the key this link was proved by and readies the app's answer to it: what the person types is

@@ -167,8 +167,9 @@ final class ControlClient {
 
   /// What the host pushes under `terminal/`, `notify/` and `roles/`: a shell's output, a notice, or a move a role made; `asks/changed`,
   /// when an ask an agent left moved; `setup/changed`, when
-  /// what the host needs set up moved; `extensions/changed`, when the libraries it serves changed; and the
-  /// `store/job` of a link that watches the Store's jobs. It names no request (a terminal's `id` is a shell's), so it is not routed
+  /// what the host needs set up moved; `extensions/changed`, when the libraries it serves changed; the
+  /// `store/job` of a link that watches the Store's jobs; and the `accounts/sign_in` of a link that watches the sign-ins.
+  /// It names no request (a terminal's `id` is a shell's), so it is not routed
   /// to a request's listener. A broadcast stream: whoever listens hears what comes after.
   Stream<ControlPush> get pushes => _pushes.stream;
 
@@ -236,7 +237,8 @@ final class ControlClient {
           method == 'setup/changed' ||
           method == 'extensions/changed' ||
           method == 'asks/changed' ||
-          (method == 'store/job' && params['id'] is! int)) {
+          (method == 'store/job' && params['id'] is! int) ||
+          method == 'accounts/sign_in') {
         if (!_pushes.isClosed) _pushes.add(ControlPush(method, params));
         return;
       }

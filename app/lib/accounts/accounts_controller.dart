@@ -342,12 +342,12 @@ class AccountsController extends ChangeNotifier implements SignInHost {
     return run;
   }
 
-  /// A sign-in runs over a link of its own, which closing its screen ends, so there is none to pick up.
+  /// The sign-ins the host still has under way for this person, including one whose screen was closed.
   @override
-  Future<List<SignIn>> underWay() async => const [];
+  Future<List<SignIn>> underWay() => host.underWay();
 
   @override
-  bool get keepsSignIns => false;
+  bool get keepsSignIns => host.keepsSignIns;
 
   Future<void> _made(String name, String provider) async {
     try {

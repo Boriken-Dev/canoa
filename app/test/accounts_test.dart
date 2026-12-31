@@ -1253,4 +1253,25 @@ void main() {
       expect(find.byKey(const Key('account-dialog')), findsNothing);
     });
   }
+
+  testWidgets('Later leaves a sign-in running, and opening Add account finds it', (tester) async {
+    final host = FakeAccountsHost()..keepRuns = true;
+    await _show(tester, _controller(host));
+    await tester.tap(find.byKey(const Key('add-account-claude_accounts')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('account-name')), 'metered');
+    await tester.tap(find.byKey(const Key('login-method api-key')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('account-start')));
+    await tester.pump();
+    expect(find.byKey(const Key('account-later')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('account-later')));
+    await tester.pumpAndSettle();
+    expect(host.cancelled, 0);
+    expect(host.signIns.single.running, isTrue);
+    expect(find.byKey(const Key('account-dialog')), findsNothing);
+    await tester.tap(find.byKey(const Key('add-account-claude_accounts')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('under-way metered')), findsOneWidget);
+  });
 }
