@@ -406,10 +406,7 @@ pub(crate) fn fits(
     }
     // An account that names an address is a key for that address: a harness that takes the standard only at its vendor's own
     // would send the key there, and refuses.
-    if account
-        .settings
-        .as_ref()
-        .is_some_and(|settings| settings.as_map().contains_key(BASE_URL))
+    if super::standards::moved(info, account.settings.as_ref())
         && !moves_endpoint(catalog, &info.provides)
     {
         return Err(format!(
@@ -677,6 +674,32 @@ mod tests {
         )
         .expect_err("no gateway route");
         assert_eq!(why, "grok cannot be given a gateway");
+    }
+
+    #[test]
+    fn a_key_for_its_vendor_s_own_address_fits_a_harness_that_cannot_move_it() {
+        let info = crate::makers::Makers::default()
+            .for_kind("anthropic-api-key")
+            .and_then(|maker| maker.kind("anthropic-api-key").cloned())
+            .expect("the key kind");
+        let pi = catalog(&[standard::ANTHROPIC_API]);
+        let fitted = |address: &str| {
+            let mut key = account("anthropic-api-key");
+            key.settings = serde_json::json!({ "base_url": address })
+                .as_object()
+                .cloned()
+                .map(crate::config::Settings::literal);
+            fits(&Makers::default(), &pi, "pi", &key, &info)
+        };
+        assert_eq!(fitted("https://api.anthropic.com"), Ok(()));
+        assert_eq!(fitted("https://API.anthropic.com/"), Ok(()));
+        assert_eq!(fitted(""), Ok(()), "an empty address is none");
+        for elsewhere in [
+            "https://gateway.example",
+            "https://api.anthropic.com.example",
+        ] {
+            assert!(fitted(elsewhere).is_err(), "{elsewhere}");
+        }
     }
 
     #[test]

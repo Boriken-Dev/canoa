@@ -773,7 +773,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- **Every model Antigravity offers can be chosen.** Antigravity lists a model once for each effort and offers it once in a session, so a session on an account kept only the few without an effort: its Claude models and most of Gemini's were missing from the choices, and a run or role that named one was refused.
 
+- **A key for its provider's own address works with every agent that takes it.** An Anthropic or OpenAI key account whose Address held the provider's own address, such as `https://api.anthropic.com`, was refused for OpenCode and Pi as if it were a gateway's. It counts as no address now.
 - **Account usage figures survive a failed reading.** Account and role listings show when the figures were read and why the latest attempt failed. Member selection still counts windows that have yet to reset, and commands sharing a home honor the provider's retry time.
 
 - **A usage limit's line leaves no pieces behind.** A limit read from a refusal's words could leave the rest of its line, such as `reached, try again in 5 hours`, in a run's `progress`.

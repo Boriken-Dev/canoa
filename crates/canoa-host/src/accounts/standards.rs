@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use coqui_acp_api::guatiao::Value;
+use coqui_acp_api::guatiao::{TryAsRef, Value};
 use coqui_acp_api::{AccountKindInfo, AccountStandards, StandardSettings};
 
 use crate::config::Settings;
@@ -33,6 +33,31 @@ fn address_key(info: &AccountKindInfo) -> String {
         .find(|slot| slot.purpose == coqui_acp_api::MODEL_API)
         .and_then(|slot| slot.key.clone())
         .unwrap_or_else(|| crate::accounts::matching::BASE_URL.to_owned())
+}
+
+/// Whether the account's settings name an address for the model API other than the one its kind sends to when they name none.
+pub(crate) fn moved(info: &AccountKindInfo, settings: Option<&Settings>) -> bool {
+    let Some(named) = settings.and_then(|settings| settings.as_map().get(&address_key(info)))
+    else {
+        return false;
+    };
+    let own = info
+        .endpoints
+        .iter()
+        .find(|slot| slot.purpose == coqui_acp_api::MODEL_API)
+        .and_then(|slot| slot.default.as_deref());
+    let named = TryAsRef::<str>::try_as_ref(named).filter(|named| !named.trim().is_empty());
+    let Some(named) = named else {
+        return false;
+    };
+    let Some(own) = own else {
+        return true;
+    };
+    let read = |text: &str| url::Url::parse(text.trim().trim_end_matches('/')).ok();
+    match (read(named), read(own)) {
+        (Some(named), Some(own)) => named != own,
+        _ => true,
+    }
 }
 
 /// The standards the account provides, from its kind and its settings.
@@ -83,6 +108,9 @@ pub(crate) fn for_harness(
     if borrowed && let Some((key, _)) = standards.by_value() {
         map.remove(key);
     }
+    if borrowed && !moved(info, Some(settings)) {
+        map.remove(&address_key(info));
+    }
     if let Some(address) = &applied.base_url {
         map.set(&address_key(info), address.as_str());
     }
@@ -132,6 +160,28 @@ mod tests {
 
     fn settings(value: serde_json::Value) -> Settings {
         Settings::literal(value.as_object().cloned().expect("a table"))
+    }
+
+    #[test]
+    fn a_harness_is_told_an_address_only_when_it_is_not_the_kind_s_own() {
+        let mut info = kind();
+        info.endpoints = vec![
+            coqui_acp_api::EndpointSlot::new(coqui_acp_api::MODEL_API)
+                .key("base_url")
+                .default_url("https://api.example/v1"),
+        ];
+        let told = |address: &str, borrowed: bool| {
+            let own = settings(json!({ "base_url": address }));
+            let given = for_harness(&info, Some(&own), &StandardSettings::default(), borrowed);
+            let given: Option<&coqui_acp_api::guatiao::Map> = given.try_as_ref();
+            given.is_some_and(|given| given.get("base_url").is_some())
+        };
+        assert!(!told("https://api.example/v1/", true));
+        assert!(told("https://api.example/v2", true));
+        assert!(
+            told("https://api.example/v1", false),
+            "its own kind reads it"
+        );
     }
 
     #[test]
