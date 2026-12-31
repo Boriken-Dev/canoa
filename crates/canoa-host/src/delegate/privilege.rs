@@ -142,6 +142,11 @@ pub(crate) fn remote_folder(roots: &[PathBuf], asked: Option<&str>) -> Result<Pa
     }
 }
 
+/// Whether `result` lists the session's config options.
+pub(crate) fn lists_options(result: &Value) -> bool {
+    result.get("configOptions").is_some()
+}
+
 /// The id of the select option of `category` in a `session/new` answer, when the agent lists one, and the values it lists.
 pub(crate) fn option_of<'a>(result: &'a Value, category: &str) -> Option<(&'a str, &'a Value)> {
     let option = result

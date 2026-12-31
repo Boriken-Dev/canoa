@@ -900,6 +900,38 @@ fn a_model_named_with_its_effort_sets_the_sessions_model_and_effort() {
 }
 
 #[test]
+fn an_effort_offered_only_once_the_model_is_set_is_taken_and_one_never_offered_is_refused() {
+    let place = Place::new("");
+    let state = place.scratch.0.join("agent.json");
+    let config = format!(
+        "[host.agents.ana]\nprogram = {}\nargs = [\"--scripted\", \"--modes=default,bypassPermissions\", \"--effort-with-model\", {}]\nlisten = \"127.0.0.1:0\"\n",
+        quoted(&example("stdio_agent", false).to_string_lossy()),
+        quoted(&format!("--state={}", state.display()))
+    );
+    std::fs::write(place.config(), config).expect("written");
+    let brief = place.scratch.0.join("brief.txt");
+    std::fs::write(&brief, "Say done").expect("written");
+    let work = place.work();
+    let ran = |effort: &str| {
+        let mut args = vec!["run", "--brief", brief.to_str().expect("text")];
+        args.extend_from_slice(&["--cwd", work.to_str().expect("text")]);
+        args.extend_from_slice(&["--agent", "ana", "--model", "fast", "--effort", effort]);
+        place.run(&args)
+    };
+    let taken = ran("high");
+    assert_eq!(taken.status.code(), Some(0), "{}", said(&taken));
+    let calls = std::fs::read_to_string(&state).expect("kept");
+    assert!(calls.contains("set effort=high\""), "{calls}");
+    let refused = ran("max");
+    assert_eq!(refused.status.code(), Some(2), "{}", said(&refused));
+    let why = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        why.contains("\"max\"") && why.contains("low, high"),
+        "{why}"
+    );
+}
+
+#[test]
 fn a_run_on_an_entry_with_a_login_dir_runs_there_with_full_access_and_no_key_of_the_shell() {
     let place = Place::new("");
     let program = claude_program(&place);

@@ -776,6 +776,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- **A model and an effort chosen together are both taken.** A run checks the effort against what the agent offers for the model just set, not for the one its session opened on. On an API key, role members naming both were refused (`effort "high" is not one ... offers`).
 - **Antigravity's allowance is read again.** Google refused the reading (403) because the host's HTTP client left out the name of the program that asked. A reading that fails now says why, for each address it asked.
 - **A run Antigravity stopped on its Claude allowance moves on.** Its message ("5-hour third-party usage limit reached") was taken for the reply, so the run read as completed. It is a usage limit now: the run goes to the next member with room, or ends saying so.
 - **A login that ran out in a run given to an agent by its name is left out by the roles too.** `canoa run --agent` told only its own run, so the next run of a role started on the same login and ran out again.

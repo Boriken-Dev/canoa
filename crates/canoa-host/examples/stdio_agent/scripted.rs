@@ -11,7 +11,8 @@
 //! request and prompt in order in its state, under the session's `calls`. With `--usage` it also speaks the usage extension: a
 //! prompt `quota N` sets its five-hour window to N thousandths used (exhausted at 1000) and tells a client that asked;
 //! `--usage-claims=ID` makes it report under that account instead of the one it was given. `--name=` and `--version=` are what
-//! it says of itself, and `--no-reopen` leaves out session/load and session/list. A prompt `fail TEXT` is answered with a
+//! it says of itself, and `--no-reopen` leaves out session/load and session/list. With `--effort-with-model` its efforts are
+//! offered only once a model is set. A prompt `fail TEXT` is answered with a
 //! JSON-RPC error whose message is TEXT, `fail-data TEXT` with a plain message and TEXT in the error's data, `fail-turn JSON`
 //! with the error a harness answers a failed turn with (JSON is its `TurnFailure`), and `refuse TEXT`
 //! says TEXT and ends the turn `refusal`: how a limit reaches a client from an agent that reports no usage. `--limit=TEXT` answers every prompt
@@ -92,6 +93,8 @@ struct Shared {
     state: Mutex<Value>,
     agent_info: Option<Value>,
     reopens: bool,
+    /// Whether it offers efforts only once a model is set (`--effort-with-model`).
+    effort_with_model: bool,
     /// Whether it says it takes a system prompt.
     system_prompt: bool,
     /// Whether it says it closes a session (`--closeable`).
@@ -439,6 +442,14 @@ impl Shared {
                 .cloned()
                 .unwrap_or_else(|| json!(default))
         };
+        let model_set = chosen
+            .get(session)
+            .is_some_and(|now| now.contains_key("model"));
+        let efforts = if self.effort_with_model && !model_set {
+            json!([])
+        } else {
+            json!([{"value": "low", "name": "Low"}, {"value": "high", "name": "High"}])
+        };
         json!([
             {"id": "mode", "name": "Mode", "category": "mode", "type": "select",
              "currentValue": pick("mode", self.modes.first().map_or("ask", String::as_str)),
@@ -447,7 +458,7 @@ impl Shared {
              "options": [{"value": "default", "name": "Default model"}, {"value": "fast", "name": "Fast"},
                          {"value": "refuse-me", "name": "Refused"}]},
             {"id": "effort", "name": "Effort", "category": "thought_level", "type": "select", "currentValue": pick("effort", "low"),
-             "options": [{"value": "low", "name": "Low"}, {"value": "high", "name": "High"}]},
+             "options": efforts},
         ])
     }
 
@@ -1838,6 +1849,7 @@ pub fn run(args: &[String]) {
         state: Mutex::new(json!({})),
         agent_info,
         reopens: !args.iter().any(|arg| arg == "--no-reopen"),
+        effort_with_model: args.iter().any(|arg| arg == "--effort-with-model"),
         system_prompt: args.iter().any(|arg| arg == "--system-prompt"),
         closeable: args.iter().any(|arg| arg == "--closeable"),
         record: option_of(args, "record").map(PathBuf::from),

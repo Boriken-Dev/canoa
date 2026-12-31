@@ -2601,12 +2601,17 @@ impl Work<'_> {
             self.choice.effort.as_deref(),
         )
         .map_err(Outcome::Rejected)?;
+        // Setting the model may change what else is offered, as the answer to it then lists.
+        let mut offers = opened;
         for (category, wanted, what) in [
             ("model", &model, "model"),
             ("thought_level", &effort, "effort"),
         ] {
             if let Some(wanted) = wanted {
-                self.choose(&opened, &id, (category, what), wanted)?;
+                let answered = self.choose(&offers, &id, (category, what), wanted)?;
+                if privilege::lists_options(&answered) {
+                    offers = answered;
+                }
             }
         }
         // An attempt after one that replied says that its own reply is another's, unless it asks the same words again.
@@ -2819,15 +2824,15 @@ impl Work<'_> {
         self.call("session/prompt", params)
     }
 
-    /// Sets the model or effort the task was asked for, when the agent's session lists it; the task is refused, naming it, when the
-    /// agent does not, and never runs on another.
+    /// Sets the model or effort the task was asked for, when `opened` lists it, and gives the agent's answer; the task is refused,
+    /// naming it, when it is not listed, and never runs on another.
     fn choose(
         &mut self,
         opened: &Value,
         session: &str,
         (category, what): (&str, &str),
         wanted: &str,
-    ) -> Result<(), Outcome> {
+    ) -> Result<Value, Outcome> {
         let Some((id, option)) = privilege::option_of(opened, category) else {
             return Err(Outcome::Rejected(format!(
                 "{} lists no {what} to choose, so {what} {wanted:?} was not set",
@@ -2853,7 +2858,7 @@ impl Work<'_> {
             "session/set_config_option",
             json!({"sessionId": session, "configId": id, "value": offered}),
         ) {
-            Ok(_) => Ok(()),
+            Ok(answered) => Ok(answered),
             Err(Outcome::Failed(why)) => Err(Outcome::Rejected(format!(
                 "the agent would not take the {what} {wanted:?}: {why}"
             ))),
