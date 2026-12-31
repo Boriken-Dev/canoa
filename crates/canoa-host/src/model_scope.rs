@@ -38,10 +38,6 @@ use serde::{Deserialize, Serialize};
 /// JSON-RPC's "invalid params".
 const INVALID_PARAMS: i64 = -32602;
 
-/// ACP option metadata for the model id an agent's alias resolves to.
-#[cfg(test)]
-const RESOLVED_MODEL_META_KEY: &str = "dev.boriken.coqui.acp/resolved_model";
-
 /// The longest the first model option of a session waits for the account's listing once the agent's own answer is there: the
 /// listing was asked when the session was requested, so this is what is left of it after the agent's own start.
 pub(crate) const ANSWER_WAIT: Duration = Duration::from_secs(3);
@@ -890,6 +886,7 @@ impl<C: Channel + ?Sized> Channel for ModelScope<'_, C> {
 mod tests {
     use std::collections::VecDeque;
 
+    use coqui_acp_api::RESOLVED_MODEL_META_KEY;
     use serde_json::{Value, json};
 
     use super::*;

@@ -2438,7 +2438,6 @@ fn roles_lists_who_serves_why_not_and_the_windows_and_spent_sums_a_project() {
 }
 
 #[test]
-#[ignore = "needs a coqui-acp whose prompt results carry the turn's cost (usage.cost)"]
 fn claude_turn_cost_reaches_the_standalone_runs_spent_report() {
     let place = Place::new("");
     let program = claude_program(&place);
