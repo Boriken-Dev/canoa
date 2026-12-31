@@ -114,6 +114,35 @@ void main() {
       containsAllInOrder(['│ echo a<U+E00A>1  Allow once', '│ rm b']),
     );
   });
+  test('every file of an edit is named in the request, and how many are not', () {
+    final many = const ChatLimits().toolBlocks + 2;
+    session.askPermission(
+      visibleRequest(
+        AcpPermissionRequest(
+          sessionId: 's',
+          toolCallId: 't',
+          title: 'Edit the parts',
+          toolCall: {
+            'content': [
+              for (var i = 1; i <= many; i++)
+                {'type': 'diff', 'path': 'src/part$i.js', 'newText': '$i'},
+            ],
+          },
+          options: const [
+            AcpPermissionOption(optionId: 'a', name: 'yes', kind: 'allow_once'),
+          ],
+        ),
+      ),
+    );
+    chat.draw();
+    expect(
+      screen.lines,
+      containsAllInOrder([
+        for (var i = 1; i <= many - 2; i++) '│ src/part$i.js',
+        '2 more changes are not listed.',
+      ]),
+    );
+  });
   test('typing through a question preserves the draft', () async {
     ask();
     await key(Key.text, '1');

@@ -67,6 +67,7 @@ const words = {
   ),
   'plan': ('Plan', 'Plan'),
   'permission': ('Permission', 'Permiso'),
+  'left_out': ('% more changes are not listed.', 'Faltan % cambios en la lista.'),
   'choose': (
     'Choose a number, then {enter} · {stop_turn_esc} to stop',
     'Elige un número y pulsa {enter} · {stop_turn_esc} para detener',
@@ -321,6 +322,18 @@ class Conversation {
         ]);
         if (pending.detail case final detail?) {
           fixed.addAll(_barred(detail));
+        }
+        for (final change in pending.changes) {
+          final paths = switch (change) {
+            ToolDiff(:final path) => [path],
+            ToolPatch(:final paths) => paths,
+          };
+          for (final path in paths) {
+            if (path.isNotEmpty) fixed.addAll(_barred(path));
+          }
+        }
+        if (pending.changesLeftOut > 0) {
+          fixed.add([Span(tr('left_out').replaceFirst('%', '${pending.changesLeftOut}'))]);
         }
         if (pending.reason case final reason?) {
           fixed.addAll(_barred(reason));

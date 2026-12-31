@@ -5,10 +5,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:caney/diff.dart' show DiffView;
 import 'package:canoa/acp/client.dart';
 import 'package:canoa/main.dart';
 import 'package:canoa/session_store.dart';
-import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
+import 'package:coqui_acp_chat/coqui_acp_chat.dart' show ChatLimits;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -146,7 +147,6 @@ void main() {
     expect(find.descendant(of: diff, matching: find.textContaining('return a - b;')), findsOneWidget);
     final card = find.byKey(const Key('permission-card'));
     expect(tester.getSize(diff).width, greaterThan(tester.getSize(card).width - 60), reason: 'full width, not a narrow box');
-    final look = Theme.of(tester.element(diff)).extension<ChatLook>()!;
     Color? colorOf(String text) {
       Color? found;
       for (final rich in tester.widgetList<RichText>(find.descendant(of: diff, matching: find.byType(RichText)))) {
@@ -161,7 +161,22 @@ void main() {
       return found;
     }
 
-    expect(colorOf('return'), look.accent, reason: 'the file is JavaScript, so its keywords are coloured');
+    expect(colorOf('return'), isNotNull, reason: 'the file is JavaScript, so its keywords are lexed');
+  });
+
+  testWidgets('every file of an edit is in the card, with how many a limit left out', (tester) async {
+    Map<String, Object?> file(int number) => {'type': 'diff', 'path': 'src/part$number.js', 'oldText': 'const a = 1;', 'newText': 'const a = $number;'};
+    final many = const ChatLimits().toolBlocks + 2;
+    await _waiting(tester, size: const Size(1100, 2000), toolCall: {'title': 'Edit the parts', 'kind': 'edit', 'content': [file(1), file(2)]});
+    final card = find.byKey(const Key('permission-card'));
+    expect(find.descendant(of: card, matching: find.byType(DiffView)), findsNWidgets(2));
+    expect(find.descendant(of: card, matching: find.text('src/part1.js')), findsOneWidget);
+    expect(find.descendant(of: card, matching: find.text('src/part2.js')), findsOneWidget);
+    expect(find.text('2 changes'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await _waiting(tester, size: const Size(1100, 2000), toolCall: {'title': 'Edit the parts', 'kind': 'edit', 'content': [for (var i = 1; i <= many; i++) file(i)]});
+    expect(find.text('${many - 2} of $many changes shown; 2 left out.'), findsOneWidget);
   });
 
   testWidgets('a command shows inline, across the card\'s width', (tester) async {

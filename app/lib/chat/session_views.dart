@@ -60,8 +60,11 @@ PermissionWords permissionWords(AppText t) => PermissionWords(
   cancelRequest: t('permission.cancel_request'),
   bypassForPerson: t('permission.bypass_for_person'),
   bypassAllowOnly: t('permission.bypass_allow_only'),
-  added: t('permission.added'),
-  removed: t('permission.removed'),
+  proposedText: t('permission.proposed_text'),
+  emptyProposedText: t('permission.proposed_empty'),
+  changeCount: (shown, leftOut) => leftOut == 0
+      ? t('permission.changes', {'count': shown})
+      : t('permission.changes_shown', {'shown': shown, 'total': shown + leftOut, 'left': leftOut}),
 );
 
 /// Tells a card its answer was not taken.
@@ -154,7 +157,7 @@ class _SessionPermissionCardState extends State<SessionPermissionCard> {
     final subject = question.subject;
     final task = question.task;
     final agent = task == null ? session.agent : (shortLine(task.source) ?? session.agent);
-    final isPlan = question.forPerson && question.diff == null && (question.detail?.trim().isNotEmpty ?? false);
+    final isPlan = question.forPerson && question.changes.isEmpty && question.changesLeftOut == 0 && (question.detail?.trim().isNotEmpty ?? false);
     // The store answers what the session asks first now, which may be another request than the one drawn: one taken back in the moment
     // of the press is not answered through the one behind it.
     bool drawn() => session.pendingPermissions.firstOrNull?.id == question.id;
@@ -273,7 +276,8 @@ class _SessionPermissionCardState extends State<SessionPermissionCard> {
       title: question.title,
       reason: question.reason,
       detail: question.detail,
-      diff: question.diff,
+      changes: question.changes,
+      changesLeftOut: question.changesLeftOut,
       options: question.options,
       bypassPassed: question.bypassPassed,
       forPerson: question.forPerson,

@@ -35,7 +35,6 @@ export 'package:coqui_acp_chat/coqui_acp_chat.dart'
         UsageSpend,
         UsageSupport,
         UsageUnit,
-        describeToolDiff,
         describeToolInput,
         parseCommands,
         parseConfigOptions,
