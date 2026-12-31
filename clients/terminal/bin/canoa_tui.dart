@@ -2,22 +2,26 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:canoa_terminal/args.dart';
 import 'package:canoa_terminal/chat.dart';
+import 'package:canoa_terminal/host_run.dart';
 import 'package:caney_tui/caney_tui.dart';
 import 'package:coqui_acp/coqui_acp.dart';
 import 'package:coqui_acp_chat/coqui_acp_chat.dart';
 
 Future<void> main(List<String> args) async {
-  var plain = false;
-  if (args.isNotEmpty && args.first == '--plain') {
-    plain = true;
-    args = args.sublist(1);
-  }
-  if (args.isEmpty) {
+  final TuiArgs parsed;
+  try {
+    parsed = TuiArgs.parse(args);
+  } on FormatException catch (error) {
+    stderr.writeln(error.message);
     stderr.writeln(tr('usage'));
     exit(64);
   }
-  exit(await run(args, plain: plain));
+  if (parsed.opensHost) {
+    exit(await runHost(parsed));
+  }
+  exit(await run(parsed.program, plain: parsed.plain));
 }
 
 Future<int> run(List<String> args, {required bool plain}) async {
@@ -78,7 +82,8 @@ Future<int> run(List<String> args, {required bool plain}) async {
             ProcessException e => '${e.executable} · ${e.message}',
             _ when status != null && (cause == null || status != 0) => tr(
               'exit_status',
-            ).replaceFirst('{}', '$status'),
+              {'code': status},
+            ),
             _ => cause?.toString().split('\n').first ?? tr('closed'),
           };
     return [

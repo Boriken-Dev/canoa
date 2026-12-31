@@ -30,6 +30,18 @@ Enter. Esc stops the turn.
   stand-in agent `agent.py`, on a system with tmux and Python 3. They print what the terminal
   shows and use a tmux server of their own (`tmux -L canoatry`).
 
+With no program, it runs `canoa link` (`canoa` beside this executable, else on `PATH`;
+`--host PROGRAM` names another) and opens a session in the current folder. `--agent NAME`
+chooses the host's entry. One agent, or the one this folder last used in the host's own
+history, skips the list. `--resume` and `--resume ID` open an earlier session of this folder,
+newest first, by title and time. The id is the host's or the agent's. Plain mode prints a
+list once, as numbered lines. A number and Enter chooses. Esc, Ctrl+C and Ctrl+D leave.
+Closing the terminal closes the link. The host goes on.
+
+`lib/args.dart` reads the flags. `lib/host_session.dart` opens the link, the agents and the
+sessions. `lib/host_run.dart` is the list and the conversation.
+
 Run `dart pub get --offline`, `dart analyze` and `dart test -j 1`.
 Set `CANOA_TEST_AGENT` to the host's `stdio_agent` example for the process test.
 `CANOA_TEST_TUI` optionally names a compiled executable for the process tests.
+`CANOA_TEST_HOST` names a built `canoa` for the link tests, with `examples/stdio_agent` beside it.

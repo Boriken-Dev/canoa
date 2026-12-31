@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:canoa_client/brand.dart';
+import 'package:canoa_client/l10n/base_text.dart';
+import 'package:caney_core/caney_core.dart' show AppWords;
 import 'package:caney_tui/caney_tui.dart';
 import 'package:coqui_acp/coqui_acp.dart';
 import 'package:coqui_acp_chat/coqui_acp_chat.dart' hide Choice;
@@ -35,60 +38,6 @@ AcpPermissionRequest visibleRequest(AcpPermissionRequest q) =>
       options: q.options,
     );
 
-const words = {
-  'usage': (
-    'Usage: canoa_tui [--plain] PROGRAM [ARG ...]',
-    'Uso: canoa_tui [--plain] PROGRAMA [ARG ...]',
-  ),
-  'connecting': ('Connecting…', 'Conectando…'),
-  'ready': (
-    '{enter} send · {newline} new line · {exit} exit · {interrupt} clear or exit',
-    '{enter} enviar · {newline} otra línea · {exit} salir · {interrupt} borrar o salir',
-  ),
-  'working': (
-    'Working… {stop_turn_esc} to stop',
-    'En curso… {stop_turn_esc} para detener',
-  ),
-  'stopping': (
-    'Stopping… {interrupt} again to exit',
-    'Deteniendo… {interrupt} otra vez para salir',
-  ),
-  'small': (
-    'Window too small · {stop_turn_esc} to stop',
-    'Ventana demasiado pequeña · {stop_turn_esc} para detener',
-  ),
-  'stopped': ('Stopped', 'Se detuvo'),
-  'failed': ('The agent could not finish', 'El agente no pudo terminar'),
-  'exit_status': ('Exit code {}', 'Código de salida {}'),
-  'closed': ('The agent disconnected', 'El agente se desconectó'),
-  'error': (
-    'Could not talk to the agent',
-    'No se pudo comunicar con el agente',
-  ),
-  'plan': ('Plan', 'Plan'),
-  'permission': ('Permission', 'Permiso'),
-  'left_out': (
-    '% more changes are not listed.',
-    'Faltan % cambios en la lista.',
-  ),
-  'choose': (
-    'Choose a number, then {enter} · {stop_turn_esc} to stop',
-    'Elige un número y pulsa {enter} · {stop_turn_esc} para detener',
-  ),
-  'confirm': (
-    '{enter} to confirm · {stop_turn_esc} to stop',
-    '{enter} para confirmar · {stop_turn_esc} para detener',
-  ),
-  'allow_once': ('Allow once', 'Permitir una vez'),
-  'allow_always': ('Always allow', 'Permitir siempre'),
-  'reject_once': ('Reject once', 'Rechazar una vez'),
-  'reject_always': ('Always reject', 'Rechazar siempre'),
-  'question': (
-    'This agent needs a form. Press {stop_turn_esc} to stop.',
-    'El agente necesita un formulario. Pulsa {stop_turn_esc} para detener.',
-  ),
-};
-
 /// The keys the hints name. [Choice] and [InputLine] read the stroke themselves.
 final keyTable = KeyTable(const [
   KeySpec(id: 'enter', what: 'Send or confirm', keys: 'Enter'),
@@ -117,13 +66,17 @@ final keyTable = KeyTable(const [
   KeySpec(id: 'delete', what: 'Erase the next character', keys: 'Delete'),
 ]);
 
-final _spanish = Platform.localeName.toLowerCase().startsWith('es');
-String tr(String key) {
-  final pair = words[key]!;
-  return (_spanish ? pair.$2 : pair.$1).replaceAllMapped(
-    RegExp(r'\{(\w+)\}'),
-    (m) => keyTable.keys(m[1]!),
-  );
+/// `en`, or `es` when this program's locale is Spanish.
+String terminalLanguage() => Platform.localeName.toLowerCase().startsWith('es') ? 'es' : 'en';
+
+/// The sentence [key] names (`ready`, or `terminal.ready`), with this build's names and the keys filled in.
+String tr(String key, [Map<String, Object?> args = const {}]) {
+  final full = key.contains('.') ? key : 'terminal.$key';
+  final text = AppWords(terminalLanguage(), app: canoaWords, brand: canoaBrand)(full, args);
+  return text.replaceAllMapped(RegExp(r'\{(\w+)\}'), (match) {
+    final keys = keyTable.keys(match[1]!);
+    return keys.isEmpty ? match[0]! : keys;
+  });
 }
 
 final _inline = RegExp(
@@ -365,7 +318,7 @@ class Conversation {
         }
         if (pending.changesLeftOut > 0) {
           fixed.add([
-            Span(tr('left_out').replaceFirst('%', '${pending.changesLeftOut}')),
+            Span(tr('left_out', {'count': pending.changesLeftOut})),
           ]);
         }
         if (pending.reason case final reason?) {

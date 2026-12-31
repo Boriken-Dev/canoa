@@ -156,6 +156,7 @@ const AppBrand canoaBrand;  // caney_core's: {brand}, {short}, {cli}, {config_fi
 // l10n/base_text.dart, l10n/roles_text.dart: the app's words by language and key.
 const String baseLanguage;  const Map<String, Map<String, String>> baseStrings;
 const WordPack canoaWords;  // baseStrings as caney_core's pack
+// l10n/terminal_text.dart: the terminal client's sentences (`terminal.*`), spread into baseStrings.
 
 // The lookup is caney_core's, not this package's:
 //   AppWords('es', app: canoaWords, brand: canoaBrand)('nav.store')

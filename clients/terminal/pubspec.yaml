@@ -4,6 +4,13 @@ environment:
   sdk: ^3.11.0
 
 dependencies:
+  canoa_client:
+    path: ../dart/canoa_client
+  caney_core:
+    git:
+      url: https://github.com/Boriken-Dev/caney.git
+      path: packages/caney_core
+      ref: 5df8ffc85bee54719763da5502e32a188193abd0
   coqui_acp:
     git:
       url: https://github.com/Boriken-Dev/coqui-acp.git

@@ -41,8 +41,17 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.1.2"
+  cabuya:
+    dependency: transitive
+    description:
+      path: "bindings/dart/cabuya"
+      ref: "3a14c251fb7bb125a6e805ab30acce9545238caf"
+      resolved-ref: "3a14c251fb7bb125a6e805ab30acce9545238caf"
+      url: "https://github.com/Boriken-Dev/cabuya.git"
+    source: git
+    version: "0.0.0-alpha.0"
   caney_core:
-    dependency: "direct overridden"
+    dependency: "direct main"
     description:
       path: "packages/caney_core"
       ref: "5df8ffc85bee54719763da5502e32a188193abd0"
@@ -59,6 +68,13 @@ packages:
       url: "https://github.com/Boriken-Dev/caney.git"
     source: git
     version: "0.0.0-alpha.0"
+  canoa_client:
+    dependency: "direct main"
+    description:
+      path: "../dart/canoa_client"
+      relative: true
+    source: path
+    version: "0.0.1"
   characters:
     dependency: "direct dev"
     description:
@@ -123,6 +139,15 @@ packages:
       ref: "873d0bc5028a600d0bf368bcd02d7e6830498441"
       resolved-ref: "873d0bc5028a600d0bf368bcd02d7e6830498441"
       url: "https://github.com/Boriken-Dev/coqui-acp.git"
+    source: git
+    version: "0.0.0-alpha.0"
+  coqui_transport_web:
+    dependency: transitive
+    description:
+      path: "bindings/dart/coqui_transport_web"
+      ref: d29a684b99e2131c36bd650d2e6e1ced017d9a49
+      resolved-ref: d29a684b99e2131c36bd650d2e6e1ced017d9a49
+      url: "https://github.com/Boriken-Dev/coqui-transport-web.git"
     source: git
     version: "0.0.0-alpha.0"
   coverage:
@@ -462,4 +487,4 @@ packages:
     source: hosted
     version: "3.1.4"
 sdks:
-  dart: ">=3.13.0 <4.0.0"
+  dart: ">=3.15.0-173.0.dev <4.0.0"

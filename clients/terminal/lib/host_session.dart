@@ -1,0 +1,300 @@
+/// Opening the host's own sessions: the agents it offers, the ones it remembers for a folder, and one conversation.
+library;
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:caney_tui/caney_tui.dart' show disclose;
+import 'package:canoa_client/acp/answers.dart';
+import 'package:canoa_client/acp/hub_wire.dart';
+import 'package:canoa_client/brand.dart';
+import 'package:canoa_client/control/control_client.dart';
+import 'package:canoa_client/control/host_link.dart';
+import 'package:canoa_client/control/program_link.dart';
+import 'package:coqui_acp/coqui_acp.dart';
+import 'package:coqui_acp_chat/coqui_acp_chat.dart';
+
+import 'chat.dart';
+
+/// One agent the host's configuration offers.
+final class HostAgent {
+  const HostAgent(this.name, this.title);
+
+  final String name;
+  final String title;
+}
+
+/// One earlier session of a folder, as the host lists it.
+final class ListedSession {
+  const ListedSession({
+    required this.historyId,
+    required this.sessionId,
+    required this.entry,
+    required this.title,
+    required this.updated,
+    required this.cwd,
+  });
+
+  /// The host's id for the row.
+  final String historyId;
+
+  /// The id the agent gave the session.
+  final String sessionId;
+  final String entry;
+  final String title;
+  final DateTime updated;
+  final String cwd;
+
+  /// Whether [id] is this row, by the host's id or the agent's.
+  bool named(String id) => id == historyId || id == sessionId;
+}
+
+/// A conversation on a link, and the control stream beside it.
+final class LinkedChat {
+  LinkedChat(this.link, this.control, this.store, this.session, this.connection, this.hub, this._entry);
+
+  final ProgramLink link;
+  final ControlClient control;
+  final ChatStore store;
+  final ChatSession session;
+  final AcpChatConnection connection;
+  final HubWire hub;
+  final HostLink _entry;
+
+  Future<void> close() async {
+    hub.close();
+    await connection.close();
+    await _entry.close();
+    await control.close();
+    store.dispose();
+  }
+}
+
+/// [named], or the program beside [beside] (this executable's folder), or [Brand.program] on `PATH`.
+String hostProgram({String? named, String? beside}) {
+  if (named != null && named.isNotEmpty) return named;
+  final folder = beside ?? File(Platform.resolvedExecutable).parent.path;
+  final suffix = Platform.isWindows ? '.exe' : '';
+  final file = File('$folder${Platform.pathSeparator}${Brand.program}$suffix');
+  if (file.existsSync()) return file.path;
+  return Brand.program;
+}
+
+/// Whether [a] and [b] are the same folder. Windows ignores case and the separator.
+bool sameFolder(String a, String b) {
+  String plain(String path) {
+    final absolute = Directory(path).absolute.path;
+    final trimmed = absolute.endsWith(Platform.pathSeparator) && absolute.length > 1
+        ? absolute.substring(0, absolute.length - 1)
+        : absolute;
+    return Platform.isWindows ? trimmed.toLowerCase() : trimmed;
+  }
+
+  return plain(a) == plain(b);
+}
+
+/// The agent to open without a list: the named one, the only one, or the one this folder last used.
+///
+/// Null means the person chooses. A [named] agent that is not offered is also null: the caller tells them it is missing
+/// when [named] was set.
+HostAgent? agentToOpen(List<HostAgent> agents, {String? named, HostAgent? remembered}) {
+  if (named != null) {
+    for (final agent in agents) {
+      if (agent.name == named) return agent;
+    }
+    return null;
+  }
+  if (agents.length == 1) return agents.single;
+  return remembered;
+}
+
+/// The newest offered agent among [sessions], which are newest first.
+HostAgent? rememberedAgent(List<HostAgent> agents, List<ListedSession> sessions) {
+  for (final session in sessions) {
+    for (final agent in agents) {
+      if (agent.name == session.entry) return agent;
+    }
+  }
+  return null;
+}
+
+/// The agents `[host.agents]` names, from `config/get`.
+Future<List<HostAgent>> readAgents(ControlClient control) async {
+  final result = await control.call('config/get', {'section': 'host'});
+  if (result is! Map) return const [];
+  final value = result['value'];
+  if (value is! Map) return const [];
+  final agents = value['agents'];
+  if (agents is! Map) return const [];
+  final listed = <HostAgent>[];
+  for (final MapEntry(:key, :value) in agents.entries) {
+    if (key is! String || key.isEmpty) continue;
+    final title = value is Map && value['title'] is String && (value['title'] as String).trim().isNotEmpty
+        ? (value['title'] as String).trim()
+        : key;
+    listed.add(HostAgent(key, title));
+  }
+  listed.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+  return listed;
+}
+
+/// Earlier sessions whose folder is [cwd], newest first. The host's pages are filtered here: its text filter matches titles.
+Future<List<ListedSession>> readSessions(ControlClient control, String cwd) async {
+  final found = <ListedSession>[];
+  String? after;
+  for (var page = 0; page < 40; page++) {
+    final result = await control.call('history/sessions', {
+      'limit': 50,
+      if (after != null) 'after': after,
+    });
+    if (result is! Map) break;
+    final sessions = result['sessions'];
+    if (sessions is! List || sessions.isEmpty) break;
+    for (final row in sessions) {
+      if (row is! Map) continue;
+      final folder = row['cwd'];
+      final sessionId = row['session'];
+      final entry = row['entry'];
+      if (folder is! String || sessionId is! String || sessionId.isEmpty || entry is! String) continue;
+      if (!sameFolder(folder, cwd)) continue;
+      final updated = row['updated'];
+      final title = row['title'];
+      found.add(
+        ListedSession(
+          historyId: row['id'] is String ? row['id'] as String : sessionId,
+          sessionId: sessionId,
+          entry: entry,
+          title: title is String ? title : '',
+          updated: DateTime.fromMillisecondsSinceEpoch(updated is int ? updated : 0),
+          cwd: folder,
+        ),
+      );
+    }
+    final next = result['next'];
+    if (next is! String || next.isEmpty) break;
+    after = next;
+  }
+  return found;
+}
+
+/// A short local time, `2026-01-01 09:05`.
+String shortWhen(DateTime time) {
+  final local = time.toLocal();
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${local.year}-${two(local.month)}-${two(local.day)} ${two(local.hour)}:${two(local.minute)}';
+}
+
+/// One line of a session in the list: its title and when it was updated.
+String sessionLabel(ListedSession session) {
+  final title = session.title.trim().isEmpty ? tr('untitled') : disclose(session.title);
+  return '$title  ·  ${shortWhen(session.updated)}';
+}
+
+/// Starts [program] as `link` and opens `@control`.
+Future<({ProgramLink link, ControlClient control})> openControl(
+  String program, {
+  String? workingDirectory,
+  Map<String, String>? environment,
+  bool includeParentEnvironment = true,
+  List<String> arguments = const ['link'],
+  String? language,
+}) async {
+  final link = await ProgramLink.start(
+    program,
+    arguments: arguments,
+    workingDirectory: workingDirectory,
+    environment: environment,
+    includeParentEnvironment: includeParentEnvironment,
+    language: language,
+  );
+  try {
+    final stream = await link.open('@control');
+    return (link: link, control: ControlClient(stream, timeout: const Duration(seconds: 90), language: () => language ?? ''));
+  } on Object {
+    await link.close();
+    rethrow;
+  }
+}
+
+/// Opens [entry] on [link]: a new session in [cwd], or [resumeId] when one is given.
+Future<LinkedChat> openEntry({
+  required ProgramLink link,
+  required ControlClient control,
+  required String entry,
+  required String cwd,
+  String? resumeId,
+  String title = '',
+}) async {
+  final hub = HubWire(device: const AnswerDevice('app'));
+  final raw = await link.open(entry);
+  try {
+    return await _open(link, control, raw, hub, entry, cwd, resumeId, title);
+  } on Object {
+    await raw.close();
+    rethrow;
+  }
+}
+
+Future<LinkedChat> _open(
+  ProgramLink link,
+  ControlClient control,
+  HostLink raw,
+  HubWire hub,
+  String entry,
+  String cwd,
+  String? resumeId,
+  String title,
+) async {
+  final incoming = StreamController<String>();
+  raw.messages.listen(
+    (message) {
+      if (!incoming.isClosed) incoming.add(hub.incoming(message));
+    },
+    onError: (Object error, StackTrace stack) {
+      if (!incoming.isClosed) incoming.addError(error, stack);
+    },
+    onDone: () {
+      if (!incoming.isClosed) unawaited(incoming.close());
+    },
+  );
+  final store = ChatStore();
+  final connection = AcpChatConnection.routed(
+    store,
+    (decide, ask) => AcpClient(
+      incoming: incoming.stream,
+      send: (message) => raw.send(hub.outgoing(message)),
+      clientName: Brand.shortName,
+      requestTimeout: const Duration(seconds: 90),
+      decider: (request) => decide(visibleRequest(request)),
+      textFlush: 1,
+    ),
+  );
+  await connection.client.initialize();
+  final ChatSession session;
+  if (resumeId == null) {
+    final pending = <AcpSessionUpdate>[];
+    final heard = connection.client.updates.listen(pending.add);
+    final opened = await connection.client.openSession(cwd: cwd);
+    await heard.cancel();
+    session = store.add(title: title, agent: entry, sessionId: opened.id, cwd: cwd)
+      ..applyOpened(opened)
+      ..attach(connection);
+    for (final update in pending) {
+      if (update.sessionId == opened.id) session.apply(update);
+    }
+  } else {
+    session = store.add(title: title, agent: entry, sessionId: resumeId, cwd: cwd)..attach(connection);
+    await session.reopen(() async {
+      // The host offers resume, so the client asks for that. The hub replays the conversation as
+      // updates before the answer, which that request does not say. Asking to load replays from the start.
+      hub.arm(resumeId);
+      final opened = await connection.client.reopenSession(resumeId, cwd: cwd);
+      if (opened.replayed || session.messages.isNotEmpty) {
+        return AcpOpenedSession(opened.id, opened.raw, replayed: true);
+      }
+      return opened;
+    });
+  }
+  session.permissionMeta = (request, decision, by) => hub.answerMeta();
+  return LinkedChat(link, control, store, session, connection, hub, raw);
+}
