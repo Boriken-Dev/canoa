@@ -170,14 +170,17 @@ impl Rig {
     }
 
     fn begin(&self, holder: &str) -> Result<Held, Refusal> {
+        self.begin_as(&self.account, holder)
+    }
+
+    fn begin_as(&self, account: &AccountConfig, holder: &str) -> Result<Held, Refusal> {
         let mut info = AccountKindInfo::new("claude-login", "Claude");
         info.rotates = true;
         info.state_dir = true;
         info.takes_renewed = Some(TakesRenewed::ReadsFile);
         let mut runs = Runs::plain("claude");
         runs.provider = Some(&self.provider);
-        self.accounts
-            .begin("work", &self.account, &info, runs, holder)
+        self.accounts.begin("work", account, &info, runs, holder)
     }
 
     fn kept(&self) -> Record {
@@ -216,6 +219,43 @@ fn sessions_share_one_login_by_copies_that_cannot_renew_it() {
             .expose()
             .starts_with("first ")
     );
+}
+
+#[test]
+fn a_changed_place_is_taken_when_no_session_runs_on_the_login() {
+    let rig = Rig::new("moved", soon(3600), Standin::default());
+    let mut moved = rig.account.clone();
+    moved.keeping.item = Some("elsewhere".to_owned());
+    let one = rig.begin("one").expect("held");
+    let two = rig.begin_as(&moved, "two").expect("where it is still");
+    assert_eq!(given(&two), given(&one));
+    // What the running sessions need renewed is found and kept where they have it.
+    one.copies.as_ref().expect("copies").renew().expect("done");
+    assert!(
+        rig.kept().parts["credentials_file"]
+            .expose()
+            .starts_with("new-1 refresh ")
+    );
+    drop((one, two));
+    match rig.begin_as(&moved, "three") {
+        Err(Refusal::NoCredentials) => {}
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn turning_copies_off_refuses_a_session_while_copies_run() {
+    let rig = Rig::new("off", soon(3600), Standin::default());
+    let mut without = rig.account.clone();
+    without.keeping.session_copies = false;
+    let one = rig.begin("one").expect("held");
+    match rig.begin_as(&without, "two") {
+        Err(Refusal::InUse(who)) => assert!(who.contains("one"), "{who}"),
+        other => panic!("{other:?}"),
+    }
+    drop(one);
+    let two = rig.begin_as(&without, "two").expect("held");
+    assert!(given(&two).contains("refresh"), "{}", given(&two));
 }
 
 #[test]

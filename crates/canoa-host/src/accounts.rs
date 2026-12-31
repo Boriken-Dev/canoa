@@ -450,8 +450,12 @@ impl Accounts {
         }))
     }
 
-    /// Where the login of `account` is, as canoa.cfg says now.
+    /// Where the login of `account` is, as canoa.cfg says now. While a session here runs on it, it stays where that session has it:
+    /// what the session renews belongs there, and nowhere else.
     fn place_of(&self, account: &AccountConfig) -> Place {
+        if self.state().holds.contains_key(&account.id) {
+            return self.place(&account.id);
+        }
         let keeping = &account.keeping;
         let place = Place {
             vault: (self.vaults)(keeping.vault.as_deref().unwrap_or(&self.entry)),

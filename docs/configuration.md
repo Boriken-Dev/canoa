@@ -1233,7 +1233,7 @@ uses_at_once = 1          # how many may use the login at once; written on the i
 session_copies = false    # true: sessions get copies that cannot renew, and {{ name }} alone renews the login
 ```
 
-{{ name }} keeps no second copy. When that vault is locked or out of reach a new session on the account is refused, naming the vault, and what runs goes on. The vault can be any entry of Guácara's: `system`, `file`, `guacara-bitwarden`, `guacara-remote`; the form and vaults read through a script keep no logins. See [accounts](host.md#accounts) for who may use a login at once.
+{{ name }} keeps no second copy. When that vault is locked or out of reach a new session on the account is refused, naming the vault, and what runs goes on. A changed `vault` or `item` is taken once no session of the account runs in the host any more: until then its sessions, new ones too, use the login where it was. A changed `uses_at_once` or `session_copies` counts from the next session; when you turn copies off while sessions run on them, a session that would have the login itself is refused, naming who has it, until they end or `uses_at_once` leaves it room. The vault can be any entry of Guácara's: `system`, `file`, `guacara-bitwarden`, `guacara-remote`; the form and vaults read through a script keep no logins. See [accounts](host.md#accounts) for who may use a login at once.
 
 A value that comes with an end of its own (a token that expires) is kept no longer than that end, whatever you chose. Nothing is written to a log.
 
