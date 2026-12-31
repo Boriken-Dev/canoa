@@ -478,7 +478,20 @@ pub(crate) fn list(env: &Env<'_>, format: Format) -> Result<(), Failed> {
         })
         .collect();
     let listed = crate::options::account_listings(env.cfg().config, &accounts, &wanted);
-    for ((mut row, login), usage) in rows.into_iter().zip(logins).zip(readings) {
+    let catalogs = super::matching::Catalogs::new(env.cfg().config);
+    let recent = std::cell::OnceCell::new();
+    let now = crate::usage_splice::unix_now();
+    for ((mut row, login), mut usage) in rows.into_iter().zip(logins).zip(readings) {
+        if usage.as_ref().is_none_or(|usage| usage.windows.is_empty())
+            && let Some(account) = env.cfg().config.accounts.get(&row.name)
+            && catalogs.kind(account).is_some_and(|kind| kind.key)
+        {
+            usage.get_or_insert_with(Default::default).through_canoa = Some(
+                recent
+                    .get_or_init(|| crate::run::spending::Recent::read(env.cfg().home.dir(), now))
+                    .account(&account.usage_id()),
+            );
+        }
         let models = wanted
             .iter()
             .position(|(name, account)| {
@@ -512,7 +525,11 @@ pub(crate) fn list(env: &Env<'_>, format: Format) -> Result<(), Failed> {
                     None => line,
                 };
                 match &usage {
-                    Some(usage) if usage.age_seconds.is_some() || usage.failed.is_some() => {
+                    Some(usage)
+                        if usage.age_seconds.is_some()
+                            || usage.failed.is_some()
+                            || usage.through_canoa.is_some() =>
+                    {
                         format!("{line} {}", crate::run::standing::left_text(usage))
                     }
                     _ => line,

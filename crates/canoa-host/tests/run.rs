@@ -2437,6 +2437,31 @@ fn roles_lists_who_serves_why_not_and_the_windows_and_spent_sums_a_project() {
     assert_eq!(spent["spent"][0]["key"], "ana////", "{spent}");
 }
 
+#[test]
+#[ignore = "needs a coqui-acp whose prompt results carry the turn's cost (usage.cost)"]
+fn claude_turn_cost_reaches_the_standalone_runs_spent_report() {
+    let place = Place::new("");
+    let program = claude_program(&place);
+    let login = claude_login(
+        &place.scratch.0.join("logins"),
+        ".claude-ana",
+        "fixture-ana",
+    );
+    let config = format!(
+        "{NEVER_ASKS}{}[host.roles.r]\nmembers = [{{ agent = \"ana\" }}]\n",
+        claude_entry("ana", &program, &login, "http://127.0.0.1:9")
+    );
+    std::fs::write(place.config(), config).expect("written");
+    let output = place.start("Say hello").wait_with_output().expect("ended");
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let output = place.run(&["roles", "--spent", "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let spent: Value = serde_json::from_slice(&output.stdout).expect("JSON");
+    assert_eq!(spent["spent"][0]["priced"], 1, "{spent}");
+    assert_eq!(spent["spent"][0]["unreported"], 0, "{spent}");
+    assert_eq!(spent["spent"][0]["micro_usd"], 0, "{spent}");
+}
+
 /// Four members, three at one priority: with `priority, headroom` a run goes to the least used of the three, and to the fourth
 /// only once all three are out.
 #[test]

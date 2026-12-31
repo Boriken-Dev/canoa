@@ -914,6 +914,7 @@ pub(crate) fn drive(
                     .get_or_insert_with(Map::new)
                     .insert(UNANSWERED.to_owned(), listed);
             }
+            let spend = super::spending::record_run(task.metadata.as_mut(), config);
             let text = serde_json::to_string(&task).unwrap_or_default();
             if text != seen {
                 seen = text.clone();
@@ -963,6 +964,7 @@ pub(crate) fn drive(
                         row.why = Some(super::STOPPED_SHORT_WHY.to_owned());
                     }
                 }
+                row.spend = spend;
                 row.task = Some(text);
                 if task.status.state.is_terminal() {
                     return (row, Ended::Final);

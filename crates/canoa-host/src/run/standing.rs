@@ -52,6 +52,8 @@ pub(crate) struct Reading {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) unsupported_because: Option<String>,
     pub(crate) windows: Vec<Window>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) through_canoa: Option<super::spending::ThroughCanoa>,
 }
 
 /// One member of a role.
@@ -165,6 +167,7 @@ pub(crate) fn reading_of(last: Option<Last>) -> Reading {
         fresh: last.fresh(),
         failed: last.why.clone(),
         unsupported_because,
+        through_canoa: None,
         windows: last
             .report
             .iter()
@@ -180,6 +183,9 @@ pub(crate) fn kept_reading(book: &SeatBook, login: &str) -> Reading {
 
 /// A reading in a few words: the least left of its windows and how old it is, or why it is not known.
 pub(crate) fn left_text(usage: &Reading) -> String {
+    if let Some(spent) = usage.through_canoa {
+        return spent.text();
+    }
     let left = usage
         .windows
         .iter()
@@ -277,6 +283,22 @@ pub(crate) fn roles(
         .map(|(name, role, pool, gather)| role_row(config, book, (name, role), (pool, gather)))
         .collect();
     drop(listed);
+    let catalogs = crate::accounts::matching::Catalogs::new(config);
+    let now = crate::usage_splice::unix_now();
+    let recent = std::cell::OnceCell::new();
+    for member in rows.iter_mut().flat_map(|row| &mut row.members) {
+        let account = account_of(config, &member.agent, member.account.as_deref());
+        if member.usage.windows.is_empty()
+            && let Some((_, account)) = account
+            && catalogs.kind(&account).is_some_and(|kind| kind.key)
+        {
+            member.usage.through_canoa = Some(
+                recent
+                    .get_or_init(|| super::spending::Recent::read(home, now))
+                    .account(&account.usage_id()),
+            );
+        }
+    }
     name_models(config, &store, book, &mut rows);
     Ok(rows)
 }
@@ -287,13 +309,18 @@ fn account_of(
     agent: &str,
     account: Option<&str>,
 ) -> Option<(String, AccountConfig)> {
-    if let Some(name) = account {
-        return Some((name.to_owned(), config.accounts.get(name)?.clone()));
-    }
     let entry = config.entries.iter().find(|entry| entry.name == agent)?;
-    let EntryKind::Harness { harness, .. } = &entry.kind else {
+    let EntryKind::Harness {
+        harness, accounts, ..
+    } = &entry.kind
+    else {
         return None;
     };
+    if let Some(name) = account.or_else(|| accounts.first().map(String::as_str))
+        && name != coqui_acp_api::LOCAL_ACCOUNT
+    {
+        return Some((name.to_owned(), config.accounts.get(name)?.clone()));
+    }
     Some((
         coqui_acp_api::LOCAL_ACCOUNT.to_owned(),
         AccountConfig::local(harness),
@@ -545,6 +572,9 @@ fn when(seconds: i64) -> String {
 
 /// The lines of a reading, under a member or an account.
 fn reading_lines(usage: &Reading) -> Vec<String> {
+    if let Some(spent) = usage.through_canoa {
+        return vec![format!("      {}", spent.text())];
+    }
     let mut lines = Vec::new();
     let read = match (usage.read_at, usage.age_seconds) {
         (Some(at), Some(age)) => format!("{} ({})", age_text(age), when(at)),
@@ -683,6 +713,10 @@ pub(crate) struct Spent {
     pub(crate) priced: u32,
     /// What those spent, in millionths of a dollar.
     pub(crate) micro_usd: i64,
+    /// Reported tokens of turns without a price.
+    pub(crate) unpriced_tokens: u64,
+    /// Runs that reported neither a price nor a token count.
+    pub(crate) unreported: u32,
 }
 
 /// What `rows` spent, by `key` of each, of those in `project` (when named) created at or after `since` (Unix milliseconds).
@@ -704,10 +738,14 @@ pub(crate) fn spent(
             ..Spent::default()
         });
         sum.runs += 1;
+        let tokens = super::spending::unpriced_tokens(row);
         if let Some(spend) = row.spend {
             sum.priced += 1;
-            sum.micro_usd += spend;
+            sum.micro_usd = sum.micro_usd.saturating_add(spend);
+        } else if tokens.is_none() {
+            sum.unreported += 1;
         }
+        sum.unpriced_tokens = sum.unpriced_tokens.saturating_add(tokens.unwrap_or(0));
     }
     sums.into_values().collect()
 }
@@ -716,18 +754,22 @@ pub(crate) fn spent(
 pub(crate) fn spent_text(sums: &[Spent]) -> Vec<String> {
     sums.iter()
         .map(|sum| {
-            let dollars = format!(
-                "${}.{:06}",
-                sum.micro_usd / 1_000_000,
-                sum.micro_usd.rem_euclid(1_000_000)
-            );
-            let unpriced = sum.runs - sum.priced;
-            let note = if unpriced == 0 {
-                String::new()
-            } else {
-                format!(" ({unpriced} said nothing of what they spent)")
-            };
-            fit(&format!("{}  {} runs  {dollars}{note}", sum.key, sum.runs))
+            let mut figures = Vec::new();
+            if sum.priced > 0 {
+                figures.push(super::spending::dollars(
+                    u64::try_from(sum.micro_usd).unwrap_or(0),
+                ));
+            }
+            if sum.unpriced_tokens > 0 {
+                figures.push(format!("{} tokens", sum.unpriced_tokens));
+            }
+            if sum.unreported > 0 {
+                figures.push(format!(
+                    "{} said nothing of what they spent",
+                    sum.unreported
+                ));
+            }
+            format!("{}  {} runs  {}", sum.key, sum.runs, figures.join(", "))
         })
         .collect()
 }

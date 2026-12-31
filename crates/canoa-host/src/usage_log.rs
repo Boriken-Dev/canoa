@@ -267,7 +267,7 @@ impl UsageLog {
     /// Removes the months that ended more than `keep_days` before `now`.
     fn retire(&self, keep_days: u32, now: i64) {
         let cutoff = now.saturating_sub(i64::from(keep_days).saturating_mul(SECONDS_A_DAY));
-        for name in self.month_files() {
+        for name in month_files(&self.dir) {
             if month_end(&name).is_some_and(|end| end < cutoff)
                 && let Err(error) = fs::remove_file(self.dir.join(&name))
             {
@@ -333,19 +333,6 @@ impl UsageLog {
         if let Some(rules) = self.rules() {
             rules.recheck();
         }
-    }
-
-    /// The `YYYY-MM.jsonl` names in the folder, oldest first.
-    fn month_files(&self) -> Vec<String> {
-        let mut names: Vec<String> = fs::read_dir(&self.dir)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter_map(|entry| entry.file_name().into_string().ok())
-            .filter(|name| month_end(name).is_some())
-            .collect();
-        names.sort();
-        names
     }
 
     /// Records what `spend` adds to what this account's session was already known to have spent, one line for each model.
@@ -732,42 +719,29 @@ impl UsageLog {
         let (profile, role) = (asked.profile.as_deref(), asked.role.as_deref());
         let mut groups: BTreeMap<Option<String>, Sum> = BTreeMap::new();
         let mut total = Sum::default();
-        for name in self.month_files() {
-            // A month that ended before `from`, or began after `to`, holds nothing asked for.
-            if month_end(&name).is_some_and(|end| end <= from) {
+        for row in rows_since(&self.dir, from) {
+            if row.time >= to
+                || account.is_some_and(|account| account != row.account)
+                || provider.is_some_and(|provider| provider != row.harness)
+                || model.is_some_and(|model| row.model.as_deref() != Some(model))
+                || session.is_some_and(|session| session != row.session_id)
+                || profile.is_some_and(|profile| row.profile.as_deref() != Some(profile))
+                || role.is_some_and(|role| row.role.as_deref() != Some(role))
+            {
                 continue;
             }
-            let Ok(bytes) = fs::read(self.dir.join(&name)) else {
-                continue;
+            let key = match group_by {
+                "day" => month_of(row.time)
+                    .map(|(year, month, day)| format!("{year:04}-{month:02}-{day:02}")),
+                "account" => Some(row.account.clone()),
+                "provider" => Some(row.harness.clone()),
+                "model" => row.model.clone(),
+                "profile" => row.profile.clone(),
+                "role" => row.role.clone(),
+                _ => Some(row.session_id.clone()),
             };
-            for line in bytes.split(|byte| *byte == b'\n') {
-                let Ok(row) = serde_json::from_slice::<Row>(line) else {
-                    continue;
-                };
-                if row.time < from
-                    || row.time >= to
-                    || account.is_some_and(|account| account != row.account)
-                    || provider.is_some_and(|provider| provider != row.harness)
-                    || model.is_some_and(|model| row.model.as_deref() != Some(model))
-                    || session.is_some_and(|session| session != row.session_id)
-                    || profile.is_some_and(|profile| row.profile.as_deref() != Some(profile))
-                    || role.is_some_and(|role| row.role.as_deref() != Some(role))
-                {
-                    continue;
-                }
-                let key = match group_by {
-                    "day" => month_of(row.time)
-                        .map(|(year, month, day)| format!("{year:04}-{month:02}-{day:02}")),
-                    "account" => Some(row.account.clone()),
-                    "provider" => Some(row.harness.clone()),
-                    "model" => row.model.clone(),
-                    "profile" => row.profile.clone(),
-                    "role" => row.role.clone(),
-                    _ => Some(row.session_id.clone()),
-                };
-                groups.entry(key).or_default().add(&row);
-                total.add(&row);
-            }
+            groups.entry(key).or_default().add(&row);
+            total.add(&row);
         }
         Ok(Summary {
             from,
@@ -883,6 +857,50 @@ impl Sum {
             cost_micro_usd: self.cost_micro_usd,
         }
     }
+}
+
+/// The `YYYY-MM.jsonl` names in the folder, oldest first.
+fn month_files(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| month_end(name).is_some())
+        .collect();
+    names.sort();
+    names
+}
+
+/// The host's recorded spend. Reading it does not open a database or start a session.
+pub(crate) fn each_spending(
+    home: &Path,
+    from: i64,
+    mut add: impl FnMut(&str, i64, u64, Option<u64>),
+) {
+    for row in rows_since(&dir_of(home), from) {
+        let tokens = crate::run::spending::token_count([
+            row.input.unwrap_or(0),
+            row.output.unwrap_or(0),
+            row.cache_read.unwrap_or(0),
+            row.cache_write.unwrap_or(0),
+        ]);
+        add(&row.account, row.time, tokens, row.cost_micro_usd);
+    }
+}
+
+fn rows_since(dir: &Path, from: i64) -> impl Iterator<Item = Row> + '_ {
+    month_files(dir)
+        .into_iter()
+        .filter(move |name| month_end(name).is_none_or(|end| end > from))
+        .filter_map(|name| fs::read(dir.join(name)).ok())
+        .flat_map(move |bytes| {
+            bytes
+                .split(|byte| *byte == b'\n')
+                .filter_map(|line| serde_json::from_slice::<Row>(line).ok())
+                .filter(|row| row.time >= from)
+                .collect::<Vec<_>>()
+        })
 }
 
 /// Where the log of a host whose home is `home` lives.

@@ -147,15 +147,23 @@ pub(super) fn call(
             }),
             provider: None,
             models: None,
+            through_canoa: None,
         };
         if keep && let Ok(mut held) = cache.0.lock() {
             held.insert(key, (Instant::now(), row.clone()));
         }
         row
     };
+    let now = crate::usage_splice::unix_now();
+    let mut row = row;
+    if row.report.buckets.is_empty() && kind.is_some_and(|kind| kind.key) {
+        row.through_canoa = Some(
+            crate::run::spending::Recent::read(accounts.home_dir(), now)
+                .account(&account.usage_id()),
+        );
+    }
     let mut row = recorded(row, log, id.as_ref());
     row.provider = provider;
-    let now = crate::usage_splice::unix_now();
     row.models = listing
         .wait()
         .first()
@@ -239,6 +247,7 @@ mod tests {
             details: None,
             provider: None,
             models: None,
+            through_canoa: None,
         };
         let key = Some(("id-key".to_owned(), true));
         let row = recorded(off.clone(), Some(&log), key.as_ref());
@@ -271,6 +280,7 @@ mod tests {
                     details: None,
                     provider: None,
                     models: None,
+                    through_canoa: None,
                 },
             ),
         );

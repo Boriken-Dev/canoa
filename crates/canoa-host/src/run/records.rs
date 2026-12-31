@@ -472,6 +472,20 @@ impl Runs {
         })
     }
 
+    /// Runs that were active or ended on or after `from` (Unix milliseconds).
+    pub(crate) fn since_activity(&self, from: i64) -> Result<Vec<Run>, Error> {
+        let since = Filter::ge("last_at", from).or(Filter::ge("ended", from));
+        self.store.read(|tx| {
+            let rows = tx.find(
+                &self.table,
+                &since,
+                &Order::desc("created"),
+                isize::MAX as usize,
+            )?;
+            Ok(rows.into_iter().map(|stored| stored.row).collect())
+        })
+    }
+
     /// The database's now, in Unix seconds.
     ///
     /// # Errors

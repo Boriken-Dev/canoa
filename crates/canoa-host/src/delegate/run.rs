@@ -280,6 +280,12 @@ impl RunSeat {
         // The member that has the task now, which going on with another one changes, and why it ran out.
         if let Some(child) = self.session.child_of(id) {
             let metadata = task.metadata.get_or_insert_with(Default::default);
+            let turns = child.spending();
+            if !turns.is_empty()
+                && let Ok(turns) = serde_json::to_value(turns)
+            {
+                metadata.insert(crate::run::spending::TURNS.to_owned(), turns);
+            }
             if child.never_started() {
                 metadata.insert(NOT_STARTED.to_owned(), true.into());
             }

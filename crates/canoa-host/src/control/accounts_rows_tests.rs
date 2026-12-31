@@ -389,6 +389,7 @@ fn a_usage_row_is_the_providers_report_with_who_the_account_is_and_the_provider_
         }),
         provider: Some("claude_accounts".to_owned()),
         models: None,
+        through_canoa: None,
     };
     let wire = serde_json::to_value(&row).expect("a row");
     assert_eq!(
@@ -415,6 +416,7 @@ fn a_usage_row_is_the_providers_report_with_who_the_account_is_and_the_provider_
         details: None,
         provider: None,
         models: None,
+        through_canoa: None,
     })
     .expect("a row");
     assert_eq!(bare["unsupported_because"], "billed by use");

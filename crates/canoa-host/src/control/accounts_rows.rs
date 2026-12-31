@@ -229,6 +229,9 @@ pub(crate) struct UsageRow {
     /// The model families the account offers, from its own list, with what the report says of each.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub models: Option<Typed<crate::model_families::AccountModels>>,
+    /// Usage recorded by this Canoa home when the key reports no allowance window.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub through_canoa: Option<crate::run::spending::ThroughCanoa>,
 }
 
 /// What `usage/read` answers.

@@ -183,7 +183,7 @@ impl Tap {
                 };
                 if let Some(session) = self.take_prompt(&id) {
                     self.tell_end(&session, &value);
-                    self.finish(&session, value.get("result"));
+                    self.finish(&session, prompt_spend(&session, &value));
                 } else if let Some(named) = self.take_open(&id) {
                     self.opened(&value, named);
                 } else if let Some(result) = value.get("result")
@@ -303,9 +303,7 @@ impl Tap {
             .pointer("/result/stopReason")
             .and_then(Value::as_str)
             .map(str::to_owned);
-        let used = answer
-            .pointer("/result/usage")
-            .and_then(|usage| parse_acp_usage(session, usage));
+        let used = prompt_spend(session, answer);
         let mut words = said;
         if let Some(error) = error {
             for part in [error.get("message"), error.get("data")]
@@ -389,17 +387,14 @@ impl Tap {
     }
 
     /// The turn of `session` ended: its spend is recorded.
-    fn finish(&self, session: &str, result: Option<&Value>) {
+    fn finish(&self, session: &str, reported: Option<Spend>) {
         let spend = {
             let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
             let turn_acp = open.acp_turn.remove(session);
             if let Some(spend) = open.spent.remove(session) {
                 Some(spend)
             } else {
-                let mut turn_spend = result
-                    .and_then(|value| value.get("usage"))
-                    .and_then(|usage| parse_acp_usage(session, usage))
-                    .unwrap_or_else(|| Spend::new(session));
+                let mut turn_spend = reported.unwrap_or_else(|| Spend::new(session));
                 if let Some(update_spend) = turn_acp {
                     if !has_tokens(&turn_spend) {
                         merge_acp_spend(&mut turn_spend, &update_spend);
@@ -505,6 +500,13 @@ pub(crate) fn parse_acp_usage(session: &str, usage: &Value) -> Option<Spend> {
     has_spend(&spend).then_some(spend)
 }
 
+pub(crate) fn prompt_spend(session: &str, answer: &Value) -> Option<Spend> {
+    let usage = answer
+        .pointer("/result/usage")
+        .or_else(|| answer.pointer("/error/data/usage"))?;
+    parse_acp_usage(session, usage)
+}
+
 pub(crate) fn parse_state_spend(session: &str, update: &Value) -> Option<Spend> {
     let mut spend = update
         .get("usage")
@@ -547,13 +549,13 @@ pub(crate) fn parse_cost_micro_usd(cost: Option<&Value>) -> Option<u64> {
         return None;
     }
     let amount = cost.get("amount").and_then(Value::as_f64)?;
-    if !amount.is_finite() || amount <= 0.0 {
+    if !amount.is_finite() || amount.is_sign_negative() {
         return None;
     }
     // Scale via 6-decimal formatting so float-to-integer casts do not lose precision or trip clippy cast lints.
     let formatted = alloc::format!("{amount:.6}");
     let digits: String = formatted.chars().filter(char::is_ascii_digit).collect();
-    digits.parse::<u64>().ok().filter(|micro| *micro > 0)
+    digits.parse::<u64>().ok()
 }
 
 fn has_tokens(spend: &Spend) -> bool {

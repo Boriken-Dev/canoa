@@ -508,6 +508,8 @@ pub(crate) struct Child {
     last_heading: Mutex<Heading>,
     /// The sessions the task ran in before the one it has, each with the source that ran it: their spend is the task's too.
     earlier: Mutex<Vec<(String, String)>>,
+    /// Usage from prompt replies belonging to this task, including attempts on other accounts.
+    spending: Mutex<Vec<crate::run::spending::Turn>>,
     /// What still ran for a member the task moved on from, each under that member's id.
     stopped_on_move: Mutex<Vec<String>>,
     /// The tool calls refused with nobody asked.
@@ -562,6 +564,7 @@ impl Child {
             last_prompt: Mutex::new(String::new()),
             last_heading: Mutex::new(Heading::default()),
             earlier: Mutex::new(Vec::new()),
+            spending: Mutex::new(Vec::new()),
             stopped_on_move: Mutex::new(Vec::new()),
             refused: Mutex::new(Vec::new()),
             told_unasked: AtomicBool::new(false),
@@ -672,6 +675,11 @@ impl Child {
     /// The entry that runs the task now.
     pub(crate) fn source(&self) -> String {
         lock(&self.source).clone()
+    }
+
+    /// What each answered prompt of the task said it spent, in the order answered.
+    pub(crate) fn spending(&self) -> Vec<crate::run::spending::Turn> {
+        lock(&self.spending).clone()
     }
 
     /// What a role chose for the task and the attempt it is on; `None` for a task that named its source.
@@ -2845,6 +2853,9 @@ impl Work<'_> {
                     if message.get("method").is_some() {
                         self.incoming(&message);
                     } else if message.get("id") == Some(&json!(id)) {
+                        if method == "session/prompt" {
+                            self.record_spending(&message);
+                        }
                         return match message.get("error") {
                             Some(error) => Err(Outcome::Failed(format!(
                                 "{method} failed: {}",
@@ -2871,6 +2882,15 @@ impl Work<'_> {
         } else {
             Outcome::Failed("the agent's connection ended".to_owned())
         }
+    }
+
+    /// Keeps what the answer to a prompt says the turn spent, under the account that served it.
+    fn record_spending(&self, answer: &Value) {
+        let Some(spend) = crate::usage_splice::tap::prompt_spend("", answer) else {
+            return;
+        };
+        let account = lock(&self.child.account).clone();
+        lock(&self.child.spending).push(crate::run::spending::Turn::new(account, &spend));
     }
 
     /// What the agent sent on its own: an update to keep, or a request to answer.
