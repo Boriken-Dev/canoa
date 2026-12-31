@@ -8,6 +8,8 @@
 //! A choice of the agent is kept when it stands for a listed model, and its value is never changed: the agent is sent what it
 //! offered. It stands for a listed model when its value is the listed id or the id the listing says that one resolves to, or when
 //! the two are the same once a trailing `[...]` (a context size) and a trailing `-` and eight digits (a date) are left off each.
+//! An agent that lists a model once for each effort (`name-low`, `name-high`) and offers it once, with the effort an option of its
+//! own, says so through its vendor's reading of an id: `name` stands for each of them.
 //! A session that names no model starts on the agent's own choice of one; when the listing says which model such a session runs
 //! as, that choice stands for it and stays in the option for the life of the connection. No model is named here.
 //!
@@ -51,6 +53,8 @@ struct Listed {
     resolved: Option<String>,
     /// The listing's label for it.
     label: Option<String>,
+    /// The model `id` names without its effort, when the agent's vendor reads one in it.
+    without_effort: Option<String>,
 }
 
 /// `value` without one trailing `[...]` and then one trailing `-` and eight digits.
@@ -68,13 +72,18 @@ fn stem(value: &str) -> &str {
 }
 
 impl Listed {
-    /// Whether the agent's `value` is this model: its id, its resolution, or either without a context size and a date.
+    /// Whether the agent's `value` is this model: its id, its resolution, or either without a context size and a date, or its id
+    /// without the effort.
     fn is(&self, value: &str) -> bool {
         let wanted = stem(value);
-        [Some(self.id.as_str()), self.resolved.as_deref()]
-            .into_iter()
-            .flatten()
-            .any(|each| each == value || stem(each) == wanted)
+        [
+            Some(self.id.as_str()),
+            self.resolved.as_deref(),
+            self.without_effort.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .any(|each| each == value || stem(each) == wanted)
     }
 }
 
@@ -102,7 +111,11 @@ pub(crate) enum Asked {
 impl Catalog {
     /// What a lookup of the account `who` comes to: [`Catalog::of`] its listing, but for an old list, which cannot show that a model
     /// is absent and so scopes and refuses nothing.
-    pub(crate) fn looked_up(who: String, looked: &crate::options::LookedUp) -> Asked {
+    pub(crate) fn looked_up(
+        who: String,
+        looked: &crate::options::LookedUp,
+        agent: Option<&str>,
+    ) -> Asked {
         match &looked.stale_because {
             Some(why) => Asked::Unread {
                 who,
@@ -111,13 +124,17 @@ impl Catalog {
                     looked.age_seconds.unwrap_or_default() / 60
                 ),
             },
-            None => Self::of(who, &looked.listing),
+            None => Self::of(who, &looked.listing, agent),
         }
     }
 
     /// What `listing` offers of the account `who` (named in a refusal and in what is said): the models it lists for chat, or why
-    /// it scopes nothing.
-    pub(crate) fn of(who: String, listing: &coqui_acp_api::ModelListing) -> Asked {
+    /// it scopes nothing. `agent` is the registry id of the agent whose vendor reads the ids.
+    pub(crate) fn of(
+        who: String,
+        listing: &coqui_acp_api::ModelListing,
+        agent: Option<&str>,
+    ) -> Asked {
         if !listing.known {
             let why = listing
                 .unknown_because
@@ -137,6 +154,8 @@ impl Catalog {
                 id: model.id.clone(),
                 resolved: model.resolved.clone().filter(|text| !text.is_empty()),
                 label: model.name.clone().filter(|text| !text.is_empty()),
+                without_effort: crate::vendors::model_effort(agent, &model.id)
+                    .map(|(model, _)| model),
             })
             .collect();
         if models.is_empty() {
@@ -838,6 +857,7 @@ mod tests {
             id: id.to_owned(),
             resolved: resolved.map(str::to_owned),
             label: label.map(str::to_owned),
+            without_effort: None,
         }
     }
 
@@ -1077,6 +1097,27 @@ mod tests {
         assert_eq!(values(option), ["acme/large", "acme/small"]);
         assert_eq!(option["options"][0]["name"], "Large 2");
         assert_eq!(option["options"][1]["name"], "Small");
+    }
+
+    #[test]
+    fn a_model_listed_once_for_each_effort_stands_for_the_one_the_session_offers() {
+        let ids = ["neon-high", "neon-low", "argon-low", "conductor"];
+        let read = coqui_acp_api::ModelListing::of(
+            ids.into_iter().map(coqui_acp_api::ModelInfo::new).collect(),
+        );
+        let client = Client::default();
+        let by_effort = || Catalog::of("account".to_owned(), &read, Some("antigravity"));
+        let scope = ModelScope::new(&client, &by_effort);
+        let session = json!({"jsonrpc": "2.0", "id": 1, "result": {"sessionId": "s1", "configOptions": [
+            {"id": "model", "category": "model", "currentValue": "neon", "options": [
+                {"value": "neon", "name": "Neon"}, {"value": "argon", "name": "Argon"},
+                {"value": "conductor", "name": "Conductor"}, {"value": "xenon", "name": "Xenon"}]}]}});
+        scope.send(&bytes(&session)).expect("sent");
+        let answered = client.answered.lock().expect("a lock");
+        assert_eq!(
+            values(&answered[0]["result"]["configOptions"][0]),
+            ["neon", "argon", "conductor"]
+        );
     }
 
     #[test]

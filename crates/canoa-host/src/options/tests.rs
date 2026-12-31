@@ -919,7 +919,7 @@ fn a_listing_never_takes_a_login_that_rotates() {
     assert_eq!(old.not_read, Some(NotRead::InUse));
     // A session on it is scoped by no old list.
     assert!(matches!(
-        crate::model_scope::Catalog::looked_up("gw".to_owned(), &old),
+        crate::model_scope::Catalog::looked_up("gw".to_owned(), &old, None),
         crate::model_scope::Asked::Unread { why, .. } if why.contains("is not applied")
     ));
     drop(lease);

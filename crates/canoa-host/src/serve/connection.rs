@@ -1564,6 +1564,7 @@ fn give_harness<C: Channel>(
         crate::model_scope::Catalog::looked_up(
             who,
             &crate::options::held_models(config, harness, held),
+            identity_of,
         )
     };
     // A sign-in or a sign-out on the connection forgets what was listed for the login it runs on.
