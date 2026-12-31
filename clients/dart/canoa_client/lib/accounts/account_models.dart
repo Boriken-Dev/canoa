@@ -300,6 +300,27 @@ final class AccountEntry {
 /// Why an agent does not run on an account, in the host's words: [agent] is its id, or null when the reason holds for them all.
 typedef AccountUnfit = ({String? agent, String why});
 
+/// Who has an account's login now: a program of this computer or of another that shares its vault.
+final class AccountHolder {
+  const AccountHolder({required this.id, required this.name, this.renews = false});
+
+  /// One of an account's `holders`, or null when it is not one.
+  static AccountHolder? parse(Object? json) {
+    final map = _map(json);
+    final [id, name] = [map['id'], map['name']];
+    return id is String && name is String ? AccountHolder(id: id, name: name, renews: map['renews'] == true) : null;
+  }
+
+  /// What the host ends the hold by.
+  final String id;
+
+  /// The program, the computer and the session, in words.
+  final String name;
+
+  /// Whether it is renewing the login; it uses it otherwise.
+  final bool renews;
+}
+
 /// One account the host lists, with what it says of its credential: canoa.cfg's `[host.accounts]`, and the [automatic] ones.
 final class AccountInfo {
   const AccountInfo({
@@ -320,6 +341,11 @@ final class AccountInfo {
     this.via,
     this.note,
     this.route,
+    this.vault,
+    this.item,
+    this.usesAtOnce,
+    this.sessionCopies = false,
+    this.holders = const [],
     this.machineLogin = false,
   });
 
@@ -357,6 +383,11 @@ final class AccountInfo {
       via: map['via'] as String?,
       note: map['note'] as String?,
       route: map['route'] as String?,
+      vault: map['vault'] as String?,
+      item: map['item'] as String?,
+      usesAtOnce: map['uses_at_once'] is int ? map['uses_at_once'] as int : null,
+      sessionCopies: map['session_copies'] == true,
+      holders: [if (map['holders'] case final List<Object?> each) for (final one in each) ?AccountHolder.parse(one)],
       machineLogin: map['machine_login'] == true,
     );
   }
@@ -391,6 +422,18 @@ final class AccountInfo {
 
   /// The network route the account's own requests leave by; null when it has none and the host's carries them.
   final String? route;
+
+  /// The vault and the item of it that keep the login, when canoa.cfg names them for this account.
+  final String? vault, item;
+
+  /// How many may use the login at once; null when nothing limits it.
+  final int? usesAtOnce;
+
+  /// Whether its sessions run on copies that cannot renew the login.
+  final bool sessionCopies;
+
+  /// Who has the login now.
+  final List<AccountHolder> holders;
 
   /// The host matched this account to the CLI's own login for [agent].
   final bool machineLogin;

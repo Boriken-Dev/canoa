@@ -402,6 +402,24 @@ final class FakeAccountsHost implements AccountsHost {
     accounts.removeWhere((each) => each.name == name);
   }
 
+  /// The vaults the host says keep logins, what it was asked to write of an account and whose holds it ended.
+  List<String> hostVaults = const ['file', 'system'];
+  final kept = <(String, {String? vault, String? item, int? usesAtOnce, bool sessionCopies})>[];
+  final freed = <(String, String)>[];
+  String? keepRefusal;
+
+  @override
+  Future<List<String>> vaults() async => hostVaults;
+
+  @override
+  Future<void> keep(String name, {String? vault, String? item, int? usesAtOnce, bool sessionCopies = false}) async {
+    if (keepRefusal != null) throw StateError(keepRefusal!);
+    kept.add((name, vault: vault, item: item, usesAtOnce: usesAtOnce, sessionCopies: sessionCopies));
+  }
+
+  @override
+  Future<void> free(String name, String holder) async => freed.add((name, holder));
+
   @override
   SignIn begin({required String provider, required String name, String? method, Map<String, Object?> inputs = const {}, bool again = false, String? key}) {
     inputsGiven.add(inputs);

@@ -377,6 +377,18 @@ class AccountsController extends ChangeNotifier implements SignInHost {
     _notify();
   }
 
+  /// Writes where the login of the account [name] is kept and who may use it together. A refusal is the host's words.
+  Future<void> keep(String name, {String? vault, String? item, int? usesAtOnce, bool sessionCopies = false}) async {
+    await host.keep(name, vault: vault, item: item, usesAtOnce: usesAtOnce, sessionCopies: sessionCopies);
+    await refresh();
+  }
+
+  /// Ends the hold [holder] of the login of the account [name].
+  Future<void> free(String name, String holder) async {
+    await host.free(name, holder);
+    await refresh();
+  }
+
   /// Forgets [account]: no entry offers it any more, then the host takes its credential and place away. A refusal (a session holds
   /// it) is the host's words, thrown as they are, and the offers stay as they were.
   Future<void> remove(AccountInfo account) async {

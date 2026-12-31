@@ -342,7 +342,7 @@ abstract interface class SecretsHost {
 }
 
 /// The prefix of the name a secret of the host's store is listed under; what follows is the id `{secret:ID}` names.
-const String storedSecretPrefix = 'accounts/secret:';
+const String storedSecretPrefix = 'secret:';
 
 /// How long a set may wait for the person: the host gives up on a question after four minutes.
 const Duration secretSetWait = Duration(minutes: 11);

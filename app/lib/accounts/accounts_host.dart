@@ -33,6 +33,15 @@ abstract interface class AccountsHost {
   /// Forgets an account's stored credential and its place, and takes it out of canoa.cfg.
   Future<void> remove(String name);
 
+  /// The vaults of the host that can keep an account's login: names of `[secrets.providers]`.
+  Future<List<String>> vaults();
+
+  /// Writes where the login of the account [name] is kept and who may use it together; what is null is taken out of canoa.cfg.
+  Future<void> keep(String name, {String? vault, String? item, int? usesAtOnce, bool sessionCopies = false});
+
+  /// Ends the hold [holder] of the login of the account [name], whoever has it.
+  Future<void> free(String name, String holder);
+
   /// The agent entries of the host that run a provider with accounts, and the accounts each offers.
   Future<List<AccountEntry>> entries();
 
@@ -136,6 +145,29 @@ final class ControlAccountsHost implements AccountsHost {
   @override
   Future<void> remove(String name) async {
     await _call('accounts/remove', {'name': name});
+  }
+
+  @override
+  Future<List<String>> vaults() async {
+    final result = await _call('accounts/list', const {});
+    final vaults = result is Map ? result['vaults'] : null;
+    return [if (vaults is List) for (final each in vaults) if (each is String) each];
+  }
+
+  @override
+  Future<void> keep(String name, {String? vault, String? item, int? usesAtOnce, bool sessionCopies = false}) async {
+    await _call('accounts/keep', {
+      'account': name,
+      'vault': ?vault,
+      'item': ?item,
+      'uses_at_once': ?usesAtOnce,
+      'session_copies': sessionCopies,
+    });
+  }
+
+  @override
+  Future<void> free(String name, String holder) async {
+    await _call('accounts/free', {'account': name, 'holder': holder});
   }
 
   @override

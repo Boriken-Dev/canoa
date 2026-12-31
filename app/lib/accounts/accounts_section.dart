@@ -6,6 +6,7 @@ import 'package:coqui_acp_chat/coqui_acp_chat.dart' show UsageReport;
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
+import '../forms/form_dialog.dart';
 import '../desktop/control_client.dart' show hostWords;
 import '../roles/roles_section.dart';
 import '../l10n/app_text.dart';
@@ -14,6 +15,7 @@ import '../settings/network_routes.dart';
 import '../settings/settings_row.dart';
 import '../sources/source_icons.dart';
 import '../store/programs.dart';
+import 'account_keeping.dart';
 import 'account_models.dart';
 import 'account_screens.dart';
 import 'accounts_controller.dart';
@@ -117,6 +119,22 @@ class _AccountsSectionState extends State<AccountsSection> {
     try {
       await routes.setAccountRoute(account.name, picked.isEmpty ? null : picked);
       await _accounts.refresh();
+    } on Object catch (error) {
+      if (!mounted) return;
+      ShellNotices.maybeOf(context)?.show(hostWords(error), kind: NoticeKind.error);
+    }
+  }
+
+  Future<void> _keep(AccountInfo account) async {
+    try {
+      final vaults = await _accounts.host.vaults();
+      if (!mounted) return;
+      final kind = _accounts.catalogIfKnown(account.provider)?.kind(account.kind);
+      await showFormDialog<void>(
+        context,
+        builder: (_, guard) =>
+            AccountKeepingDialog(accounts: _accounts, account: account, vaults: vaults, copies: kind?.rotates ?? false, guard: guard),
+      );
     } on Object catch (error) {
       if (!mounted) return;
       ShellNotices.maybeOf(context)?.show(hostWords(error), kind: NoticeKind.error);
@@ -363,6 +381,7 @@ class _AccountsSectionState extends State<AccountsSection> {
                   onSelected: (value) {
                     if (value == 'remove') unawaited(_remove(account));
                     if (value == 'route') unawaited(_route(account));
+                    if (value == 'keep') unawaited(_keep(account));
                     if (value.startsWith('login:')) {
                       unawaited(
                         _again(
@@ -413,6 +432,11 @@ class _AccountsSectionState extends State<AccountsSection> {
                         value: 'route',
                         child: Text(AppText.of(context)('network.account_route_menu')),
                       ),
+                    PopupMenuItem(
+                      key: Key('account-keep ${account.name}'),
+                      value: 'keep',
+                      child: Text(AppText.of(context)('accounts.keep.menu')),
+                    ),
                     PopupMenuItem(
                       key: Key('account-remove ${account.name}'),
                       value: 'remove',
