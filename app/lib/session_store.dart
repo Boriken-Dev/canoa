@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:caney/pictures.dart' show FittedPicture, PictureLimits, PictureUnfit, fitPicture;
 import 'package:canoa_client/acp/chat_connection.dart';
 import 'acp/answer_device.dart';
 import 'acp/client.dart';
@@ -32,7 +33,6 @@ import 'chat/agent_events.dart';
 import 'chat/attachments.dart';
 import 'chat/cache_lifetime.dart';
 import 'package:canoa_client/chat/context_kinds.dart';
-import 'chat/image_fit.dart';
 import 'client/relation.dart';
 import 'chat/git_changes.dart';
 import 'chat/git_publish.dart';

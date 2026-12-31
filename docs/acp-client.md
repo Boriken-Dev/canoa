@@ -260,6 +260,13 @@ another computer has no `@`, since the agent could not read its links. The place
 Loadout, and what the session was given), each under its title. An action runs when chosen and sends nothing. `+` has Slash
 commands, which starts the list from an empty message.
 
+A picture is made ready as it is added. What its file says about itself, the place a photograph was taken included, is
+taken out. It is scaled when its long edge is over 2048 px, or it would be over 5 MB; a picture pasted from the clipboard,
+such as a screenshot, keeps up to 8192 px. Its name ends as the form it goes in does, so a `.jpg` that was sent
+on as a PNG is named `.png`. A file that is no picture whatever its name says, or one too large to open or to fit, is not
+added, and a message says why. A picture file over 5 MB that the host can be given by path, on this computer or sent from
+the host's web page, is not opened: it goes as a link to the file, as it is.
+
 An image goes as ACP `image` content when the agent's `promptCapabilities.image` says it takes images; a file goes as an
 embedded `resource` when `embeddedContext` allows it, it is text and no larger than `[attachments] embed_limit`, and as a
 `resource_link` to its `file:` URI otherwise; a folder always goes as a `resource_link`, which ACP has every agent take. An

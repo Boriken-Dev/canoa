@@ -351,6 +351,8 @@ void main() {
   });
 
   group('an attachment on a page with a host', () {
+    // One pixel, as a PNG.
+    const dot = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpt1wAAAABJRU5ErkJggg==';
     Future<(SessionStore, ChatSession)> draft() async {
       final store = SessionStore();
       final session = store.createDraft();
@@ -367,7 +369,7 @@ void main() {
         kept.add((name, bytes.length));
         return (path: '/home/ana/.local/share/canoa/uploads/ab12-$name', size: bytes.length);
       });
-      final problems = await SessionAttachments(store, session, kit).addFiles([
+      final problems = await SessionAttachments(store, session, kit, unfit: (name, why) => '$name: $why').addFiles([
         picked('data.bin', List.filled(2048, 7)),
         picked('notes.txt', utf8.encode('hello')),
       ]);
@@ -388,7 +390,7 @@ void main() {
           return (path: '/x', size: bytes.length);
         },
       );
-      final problems = await SessionAttachments(store, session, kit).addFiles([picked('data.bin', [0xff, 0xfe, 0xfd])]);
+      final problems = await SessionAttachments(store, session, kit, unfit: (name, why) => '$name: $why').addFiles([picked('data.bin', [0xff, 0xfe, 0xfd])]);
       expect(uploads, 0);
       expect(problems.single, contains('not text'));
     });
@@ -400,7 +402,7 @@ void main() {
         uploads++;
         return (path: '/x', size: bytes.length);
       });
-      final problems = await SessionAttachments(store, session, kit).addFiles([picked('dot.png', List.filled(64, 1), mime: 'image/png')]);
+      final problems = await SessionAttachments(store, session, kit, unfit: (name, why) => '$name: $why').addFiles([picked('dot.png', base64Decode(dot), mime: 'image/png')]);
       expect(problems, isEmpty);
       expect(uploads, 0);
       expect(session.attachments.single.kind, AttachmentKind.image);
@@ -409,14 +411,14 @@ void main() {
     test('a refusal of the host is the file\'s problem, in its words, and nothing is attached', () async {
       final (store, session) = await draft();
       final kit = ComposerKit(uploadFile: (name, bytes) async => throw StateError('the host refused: too large (-32002)'));
-      final problems = await SessionAttachments(store, session, kit).addFiles([picked('big.bin', List.filled(16, 1))]);
+      final problems = await SessionAttachments(store, session, kit, unfit: (name, why) => '$name: $why').addFiles([picked('big.bin', List.filled(16, 1))]);
       expect(problems.single, allOf(startsWith('big.bin:'), contains('too large')));
       expect(session.attachments, isEmpty);
     });
 
     test('without a host, a file that is not text is still refused', () async {
       final (store, session) = await draft();
-      final problems = await SessionAttachments(store, session, const ComposerKit()).addFiles([picked('data.bin', [0xff, 0xfe, 0xfd])]);
+      final problems = await SessionAttachments(store, session, const ComposerKit(), unfit: (name, why) => '$name: $why').addFiles([picked('data.bin', [0xff, 0xfe, 0xfd])]);
       expect(problems.single, contains('not text'));
     });
   });

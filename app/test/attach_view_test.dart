@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:caney/window_files.dart' show FileDropArea, FilePasteArea, PickedFiles;
 import 'package:canoa/chat/attach_drop.dart';
 import 'package:canoa/chat/composer.dart';
@@ -117,7 +118,7 @@ void main() {
     )));
     final area = tester.widget<FilePasteArea>(find.byType(FilePasteArea));
     expect(area.enabled, isTrue);
-    area.onFiles([TextWindowFile('shot.png', 'png', mimeType: 'image/png')]);
+    area.onFiles([TextWindowFile.bytes('shot.png', base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpt1wAAAABJRU5ErkJggg=='), mimeType: 'image/png')]);
     await tester.pump();
     await tester.pump();
     expect(session.attachments.map((file) => file.name), ['shot.png']);

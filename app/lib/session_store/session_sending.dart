@@ -328,38 +328,43 @@ extension SessionSending on SessionStore {
     return _add(session, Attachment.text(dictationNotesName(number), dictationFrontMatter(notes), mimeType: 'text/markdown'));
   }
 
-  /// [addAttachment], except that an image over the cap is first made smaller (a PNG at a 2048 px, else a 1536 px long edge)
-  /// and added as that, under the same name with a `.png` ending; an image that fits, and anything else, goes as it is. What
-  /// is wrong, for them to read, when it still cannot be added.
+  /// [addAttachment], except that a picture is first fitted for sending: its metadata, where a photograph was taken among it,
+  /// taken out, and scaled down when its long edge is over [maxEdge] or it is over the cap. The name's ending follows the
+  /// form it comes out in. Anything else goes as it is. What is wrong, for them to read, or null; why a picture could not be
+  /// used is worded by [unfit], since there is no screen here to word it for.
   Future<String?> addAttachmentFitted(
     ChatSession session,
     String name,
     List<int> bytes, {
     String? mimeType,
     String? path,
+    int maxEdge = 2048,
+    PictureLimits limits = const PictureLimits(),
+    required String Function(String name, PictureUnfit why) unfit,
   }) async {
-    if (bytes.length <= maxAttachedImage ||
-        imageTypeOf(name, mimeType) == null) {
-      return addAttachment(
-        session,
-        name,
-        bytes,
-        mimeType: mimeType,
-        path: path,
-      );
+    if (bytes.isEmpty || imageTypeOf(name, mimeType) == null) {
+      return addAttachment(session, name, bytes, mimeType: mimeType, path: path);
     }
-    final fitted = await fitImage(bytes);
-    if (fitted == null) {
-      return '$name is larger than an image can be here, and could not be made smaller.';
-    }
-    final dot = name.lastIndexOf('.');
-    return addAttachment(
-      session,
-      '${dot > 0 ? name.substring(0, dot) : name}.png',
-      fitted.bytes,
-      mimeType: 'image/png',
-      path: path,
+    final answer = await fitPicture(
+      bytes is Uint8List ? bytes : Uint8List.fromList(bytes),
+      maxBytes: maxAttachedImage,
+      maxEdge: maxEdge,
+      limits: limits,
     );
+    switch (answer) {
+      case PictureUnfit():
+        return unfit(name, answer);
+      case FittedPicture(:final bytes, :final type):
+        return addAttachment(session, _endingFor(name, type), bytes, mimeType: type, path: path);
+    }
+  }
+
+  /// [name], with the ending of [type] where it names another.
+  String _endingFor(String name, String type) {
+    if (imageTypeOf(name, null) == type) return name;
+    final dot = name.lastIndexOf('.');
+    final ending = type == 'image/jpeg' ? 'jpg' : type.substring('image/'.length);
+    return '${dot > 0 ? name.substring(0, dot) : name}.$ending';
   }
 
   /// Takes the file at [path] on this computer, [size] bytes, read only when it is sent: embedded where the agent takes files

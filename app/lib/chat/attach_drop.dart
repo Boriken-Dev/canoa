@@ -45,13 +45,13 @@ class AttachDrop extends StatelessWidget {
   /// A file of the workspace dragged from the Files tree: it is read from its host as it is dropped.
   Future<void> _dragged(BuildContext context, WorkspaceFileDrag file) async {
     final notices = ShellNotices.maybeOf(context);
-    final problem = await attachWorkspaceFile(store, session, file);
+    final problem = await attachWorkspaceFile(store, session, file, unfit: pictureRefusal(context));
     if (problem != null) notices?.show(problem, kind: NoticeKind.error);
   }
 
   Future<void> _dropped(BuildContext context, List<WindowFile> files) async {
     final notices = ShellNotices.maybeOf(context);
-    final problems = await SessionAttachments(store, session, kit).addGiven(files, desktop: desktop);
+    final problems = await SessionAttachments(store, session, kit, unfit: pictureRefusal(context)).addGiven(files, desktop: desktop);
     if (problems.isNotEmpty) notices?.show(problems.join('\n'), kind: NoticeKind.error);
   }
 }

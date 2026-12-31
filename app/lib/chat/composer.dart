@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:caney/pictures.dart' show PictureLimits, PictureUnfit, picturesAmong;
 import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:caney/window_files.dart' show FilePasteArea, PickAnswer, PickedFiles, WindowFile, clipboardFiles;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
@@ -21,7 +22,6 @@ import '../store/programs.dart' show ProgramStores;
 import '../workspace/remote_host.dart' show HostChoice;
 import 'agent_events.dart' show AgentCommandInfo, MessageRole;
 import 'attachments.dart';
-import 'clipboard.dart' show pngFromClipboard;
 import '../voice/reply_reader.dart';
 import '../voice/reply_speaker.dart';
 import 'context_pill.dart';
@@ -287,9 +287,26 @@ final class ComposerKit {
   final void Function(ChatSession session)? onDelegate;
 }
 
+/// The long edge a picture added from a file is scaled to at most, and one pasted from the clipboard, which is mostly a
+/// screenshot with words to be read in it.
+const _fileEdge = 2048, _pastedEdge = 8192;
+
+/// What a pasted picture is opened within: a screenshot comes as a bitmap, four bytes a pixel, far larger than a file of the
+/// same picture.
+const _pastedLimits = PictureLimits(maxBytes: 201 * 1024 * 1024);
+
+/// Words why the picture [name] could not be added.
+typedef PictureRefusal = String Function(String name, PictureUnfit why);
+
+/// The [PictureRefusal] of [context]'s language, taken now: the picture is fitted after the screen may be gone.
+PictureRefusal pictureRefusal(BuildContext context) {
+  final words = {for (final why in PictureUnfit.values) why: why.message(context)};
+  return (name, why) => '$name: ${words[why]}.';
+}
+
 /// Adds the files at [paths] to [session]: an image by its bytes, anything else by its path. Answers what went wrong, by file.
 Future<List<String>> addPaths(SessionStore store, ChatSession session, List<String> paths, ComposerKit kit,
-    {Future<List<int>> Function(String path)? read}) async {
+    {required PictureRefusal unfit, Future<List<int>> Function(String path)? read}) async {
   final problems = <String>[];
   for (final path in paths) {
     final name = path.split(RegExp(r'[\\/]')).where((part) => part.isNotEmpty).lastOrNull ?? path;
@@ -301,7 +318,7 @@ Future<List<String>> addPaths(SessionStore store, ChatSession session, List<Stri
       }
       final String? problem;
       if (imageTypeOf(name, null) != null && size <= maxAttachedImage) {
-        problem = store.addAttachment(session, name, await (read ?? store.readFile)(path), path: path);
+        problem = await store.addAttachmentFitted(session, name, await (read ?? store.readFile)(path), path: path, unfit: unfit);
       } else {
         problem = store.addFile(session, name, path, size);
       }
@@ -315,11 +332,12 @@ Future<List<String>> addPaths(SessionStore store, ChatSession session, List<Stri
 
 /// What a session keeps for its next message, as the composer reads and changes it.
 final class SessionAttachments implements ComposerAttachments {
-  SessionAttachments(this.store, this.session, this.kit);
+  SessionAttachments(this.store, this.session, this.kit, {required this.unfit});
 
   final SessionStore store;
   final ChatSession session;
   final ComposerKit kit;
+  final PictureRefusal unfit;
 
   @override
   bool get canAttach => store.canAttach(session);
@@ -348,11 +366,13 @@ final class SessionAttachments implements ComposerAttachments {
   ];
 
   @override
-  Future<List<String>> addFiles(List<PickedFile> files) async {
+  Future<List<String>> addFiles(List<PickedFile> files) => _addFiles(files, _fileEdge);
+
+  Future<List<String>> _addFiles(List<PickedFile> files, int maxEdge) async {
     final problems = <String>[];
     for (final file in files) {
       if (file.path.isNotEmpty && kit.statFile != null) {
-        problems.addAll(await _addPaths(store, session, [file.path], kit));
+        problems.addAll(await addPaths([file.path]));
       } else {
         try {
           final bytes = await file.read();
@@ -366,7 +386,7 @@ final class SessionAttachments implements ComposerAttachments {
               problem = store.addFile(session, file.name, kept.path, kept.size, mimeType: file.mimeType);
             }
           } else {
-            problem = await store.addAttachmentFitted(session, file.name, bytes, mimeType: file.mimeType);
+            problem = await store.addAttachmentFitted(session, file.name, bytes, mimeType: file.mimeType, maxEdge: maxEdge, unfit: unfit);
           }
           if (problem != null) problems.add(problem);
         } on Object catch (error) {
@@ -378,27 +398,30 @@ final class SessionAttachments implements ComposerAttachments {
   }
 
   @override
-  Future<List<String>> addPaths(List<String> paths) => _addPaths(store, session, paths, kit);
+  Future<List<String>> addPaths(List<String> paths) => _addPaths(store, session, paths, kit, unfit: unfit);
 
-  /// What a drop or a paste key gave. On a desktop a file or folder comes with its path and is added by it, with the checks a path
-  /// has; a picture from the clipboard has none and is a pasted image, made smaller when it is over the cap. A browser's files are
-  /// read when sent ([addFiles]).
-  Future<List<String>> addGiven(List<WindowFile> files, {bool desktop = !kIsWeb}) async {
-    if (!desktop) return addFiles([for (final file in files) pickedFile(file)]);
+  /// What a drop or a paste key gave ([pasted] says which). On a desktop a file or folder comes with its path and is added by
+  /// it, with the checks a path has; a picture with no path is one from the clipboard. A browser's files are read when sent
+  /// ([addFiles]).
+  Future<List<String>> addGiven(List<WindowFile> files, {bool desktop = !kIsWeb, bool pasted = false}) async {
+    if (!desktop) return _addFiles([for (final file in files) pickedFile(file)], pasted ? _pastedEdge : _fileEdge);
     final problems = await addPaths([
       for (final file in files)
         if (file.path case final path? when path.isNotEmpty) path,
     ]);
     for (final file in files) {
       if (file.path?.isNotEmpty ?? false) continue;
-      if (imageTypeOf(file.name, file.mimeType) == null) {
-        problems.addAll(await addFiles([pickedFile(file)]));
-        continue;
-      }
       try {
-        final png = await pngFromClipboard(await file.readAsBytes());
-        final problem = png == null ? '${file.name} is larger than an image can be here, and could not be made smaller.' : addImage(png);
-        if (problem != null) problems.add(problem);
+        // Told by its first bytes: a clipboard's picture need not say what it is.
+        final found = await picturesAmong([file], limits: _pastedLimits);
+        if (found.pictures.firstOrNull case final picture?) {
+          final problem = await _addPasted(picture.bytes);
+          if (problem != null) problems.add(problem);
+        } else if (found.others.first.why == PictureUnfit.tooLargeToOpen) {
+          problems.add(unfit(file.name, PictureUnfit.tooLargeToOpen));
+        } else {
+          problems.addAll(await addFiles([pickedFile(file)]));
+        }
       } on Object catch (error) {
         problems.add('${file.name}: $error');
       }
@@ -406,14 +429,21 @@ final class SessionAttachments implements ComposerAttachments {
     return problems;
   }
 
-  @override
-  String? addImage(Uint8List bytes) {
+  /// The next free name of a pasted picture, whatever its ending.
+  String _pastedName() {
     var n = 1;
-    while (session.attachments.any((item) => item.name == 'Pasted image $n.png')) {
+    while (session.attachments.any((item) => item.name.startsWith('Pasted image $n.'))) {
       n++;
     }
-    return store.addAttachment(session, 'Pasted image $n.png', bytes, mimeType: 'image/png');
+    return 'Pasted image $n.png';
   }
+
+  Future<String?> _addPasted(Uint8List bytes) =>
+      store.addAttachmentFitted(session, _pastedName(), bytes, mimeType: 'image/png', maxEdge: _pastedEdge, limits: _pastedLimits, unfit: unfit);
+
+  /// The package's own way in for a clipboard that answers a picture. The app's answers none: what it finds goes to [addGiven].
+  @override
+  String? addImage(Uint8List bytes) => store.addAttachment(session, _pastedName(), bytes, mimeType: 'image/png');
 
   @override
   String? addText(String text) => store.addText(session, text);
@@ -567,7 +597,7 @@ class SessionComposer extends StatelessWidget {
 
   Future<void> _pasted(BuildContext context, List<WindowFile> files) async {
     final notices = ShellNotices.maybeOf(context);
-    final problems = await SessionAttachments(store, session, kit).addGiven(files, desktop: desktop);
+    final problems = await SessionAttachments(store, session, kit, unfit: pictureRefusal(context)).addGiven(files, desktop: desktop, pasted: true);
     if (problems.isNotEmpty) notices?.show(problems.join('\n'), kind: NoticeKind.error);
   }
 
@@ -631,7 +661,7 @@ class SessionComposer extends StatelessWidget {
       centred: centred,
       hint: _hint(narrow: narrow),
       header: kit.extension?.header(context, session, controller),
-      attachments: SessionAttachments(store, session, kit),
+      attachments: SessionAttachments(store, session, kit, unfit: pictureRefusal(context)),
       pickFiles: kit.pickFiles == null
           ? null
           : () async => switch (await kit.pickFiles!(context)) {

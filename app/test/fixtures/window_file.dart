@@ -7,6 +7,9 @@ import 'package:caney/window_files.dart' show WindowFile;
 final class TextWindowFile implements WindowFile {
   TextWindowFile(this.name, String text, {this.mimeType = 'text/plain', this.path}) : _bytes = utf8.encode(text);
 
+  /// A file of [bytes] that are no text.
+  TextWindowFile.bytes(this.name, this._bytes, {this.mimeType, this.path});
+
   /// The file on a desktop at [path], named by its last part; its bytes are not read here.
   TextWindowFile.at(String this.path) : name = path.split(RegExp(r'[/\\]')).last, mimeType = null, _bytes = Uint8List(0);
 

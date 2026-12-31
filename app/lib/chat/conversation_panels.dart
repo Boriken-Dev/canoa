@@ -15,6 +15,7 @@ import '../shell/work_panel.dart';
 import '../surfaces/files_surface.dart';
 import '../surfaces/terminal_surface.dart';
 import '../usage/spend_model.dart' show SpendRow;
+import 'composer.dart' show pictureRefusal;
 import 'run_in_terminal.dart' show pathForPrompt;
 import 'session_watch.dart' show SessionWatches;
 
@@ -123,7 +124,7 @@ final class ConversationPanels {
 
   Future<void> attachFile(BuildContext context, ChatSession session, WorkspaceFileDrag file) async {
     final notices = ShellNotices.maybeOf(context);
-    final problem = await attachWorkspaceFile(store, session, file);
+    final problem = await attachWorkspaceFile(store, session, file, unfit: pictureRefusal(context));
     if (problem != null) notices?.show(problem, kind: NoticeKind.error);
   }
 

@@ -1,3 +1,5 @@
+import 'package:caney/pictures.dart' show PictureUnfit;
+
 import '../desktop/control_client.dart' show hostWords;
 import '../l10n/app_text.dart';
 import '../served/host_files.dart';
@@ -19,7 +21,8 @@ final class WorkspaceFileDrag {
 }
 
 /// Attaches [file] to the next message of [session]; why it could not be, for the person to read, or null.
-Future<String?> attachWorkspaceFile(SessionStore store, ChatSession session, WorkspaceFileDrag file) async {
+Future<String?> attachWorkspaceFile(SessionStore store, ChatSession session, WorkspaceFileDrag file,
+    {required String Function(String name, PictureUnfit why) unfit}) async {
   final words = AppText.current;
   final HostFileRead read;
   try {
@@ -30,5 +33,5 @@ Future<String?> attachWorkspaceFile(SessionStore store, ChatSession session, Wor
   final bytes = read.bytes;
   if (read.truncated) return words('files.attach_large', {'name': file.name});
   if (bytes == null) return words('files.attach_binary', {'name': file.name});
-  return store.addAttachmentFitted(session, file.name, bytes, mimeType: read.mime);
+  return store.addAttachmentFitted(session, file.name, bytes, mimeType: read.mime, unfit: unfit);
 }
