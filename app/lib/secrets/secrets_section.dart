@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
 import '../l10n/app_text.dart';
+import '../settings/off_switch.dart';
+import '../settings/setting_layers.dart';
 import 'provider_setup.dart';
 import 'secrets_controller.dart';
 import 'secrets_host.dart';
@@ -116,6 +118,20 @@ class _SecretsPageState extends State<SecretsPage> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('${entry.title}${can.isEmpty ? '' : ': ${can.join(', ')}'}', style: theme.textTheme.bodyMedium),
         if (info?.description case final description?) Text(description, style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
+        if (entry.layer case final layer?) LayerWords(layer: SettingLayer(context.t('secrets.layer', {'layer': layer}))),
+        // Reset takes the person's own entry out, so the other layer's shows again.
+        if (entry.overrides case final layer?)
+          LayerWords(layer: SettingLayer(context.t('secrets.layer.overrides', {'layer': layer}), onReset: () => unawaited(_secrets.removeEntry(entry.name)))),
+        if (entry.layer != null || entry.off)
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            OffSwitch(
+              key: Key('secret-vault-switch ${entry.name}'),
+              on: !entry.off,
+              label: context.t('switch.turn', {'name': entry.name}),
+              onChanged: (on) => unawaited(_secrets.switchEntry(entry.name, on: on)),
+            ),
+            if (entry.off) ...[const SizedBox(width: 8), const OffBadge()],
+          ]),
         if (entry.lock case final lock?) _lock(entry, lock, theme, scheme),
         const SizedBox(height: 8),
         for (final line in settings) Text(line, key: Key('secrets-vault-setting ${entry.name} $line'), style: theme.textTheme.bodySmall),
@@ -126,9 +142,10 @@ class _SecretsPageState extends State<SecretsPage> {
           ]),
         if (entry.setUp)
           Wrap(spacing: 8, children: [
-            if (info?.hasSettings ?? true)
+            if (!entry.off && (info?.hasSettings ?? true))
               OutlinedButton.icon(key: Key('secret-provider ${entry.name}'), onPressed: () => unawaited(_editProvider(entry)), icon: const Icon(Icons.tune, size: 18), label: const Text('Change its settings')),
-            TextButton.icon(key: Key('secret-vault-remove ${entry.name}'), onPressed: () => unawaited(_removeProvider(entry)), icon: Icon(Icons.delete_outline, size: 18, color: scheme.error), label: const Text('Remove this vault')),
+            if (entry.layer == null && entry.overrides == null)
+              TextButton.icon(key: Key('secret-vault-remove ${entry.name}'), onPressed: () => unawaited(_removeProvider(entry)), icon: Icon(Icons.delete_outline, size: 18, color: scheme.error), label: const Text('Remove this vault')),
           ])
         else
           Text('Built in: nothing to set up.', style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),

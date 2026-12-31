@@ -51,6 +51,9 @@ final class _Secrets implements SecretsHost {
   bool refuses = false;
 
   @override
+  Future<void> switchEntry(String name, {required bool on}) async {}
+
+  @override
   Future<String> reveal(String provider, String name) async {
     final value = kept['$provider/$name'];
     if (value == null) throw const ControlFailed(-32002, 'the host holds no such secret');

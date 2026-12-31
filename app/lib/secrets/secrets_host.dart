@@ -182,6 +182,9 @@ final class SecretEntry {
     this.from = const {},
     this.lock,
     this.knownAs,
+    this.layer,
+    this.overrides,
+    this.off = false,
   });
 
   final String name, provider, title;
@@ -200,11 +203,21 @@ final class SecretEntry {
   /// The settings that are another entry's secret, by the setting's name.
   final Map<String, SecretSource> from;
 
+  /// The layer of canoa.cfg that gives it, when the person's own file does not.
+  final String? layer;
+
+  /// The other layer whose entry of this name the person's own replaces.
+  final String? overrides;
+
+  /// Whether it is switched off.
+  final bool off;
+
   /// Whether the person set it up (it has a name of their own), and not one the host has without being told.
   bool get setUp => name != provider;
 
-  /// Whether a value can be set in it by hand: it keeps what it is given, or it is asked in the app and kept in memory.
-  bool get acceptsValues => canStore || needsPerson;
+  /// Whether a value can be set in it by hand: it keeps what it is given, or it is asked in the app and kept in memory. One that is
+  /// switched off takes none.
+  bool get acceptsValues => !(off && setUp) && (canStore || needsPerson);
 }
 
 final class SecretsListing {
@@ -297,6 +310,9 @@ abstract interface class SecretsHost {
   /// Takes the entry [name] away.
   Future<void> removeEntry(String name);
 
+  /// Switches the entry [name] on or off, in the person's own canoa.cfg alone.
+  Future<void> switchEntry(String name, {required bool on});
+
   /// The machines of the host's network that say now that they share vaults and are no entry yet. The host listens while this is asked,
   /// for a few seconds, and at no other time.
   Future<List<NearbyVault>> nearby();
@@ -382,6 +398,9 @@ final class ControlSecretsHost implements SecretsHost {
               keep: each['keep'] as String?,
               lock: SecretLock.parse(each['lock']),
               knownAs: each['known_as'] is String ? each['known_as']! as String : null,
+              layer: each['layer'] is String ? each['layer']! as String : null,
+              overrides: each['overrides'] is String ? each['overrides']! as String : null,
+              off: each['off'] == true,
               settings: each['settings'] is Map ? (each['settings']! as Map).cast<String, Object?>() : const {},
               from: {
                 if (each['from'] case final Map<Object?, Object?> taken)
@@ -413,6 +432,11 @@ final class ControlSecretsHost implements SecretsHost {
   @override
   Future<void> removeEntry(String name) async {
     await _call('secrets/configure', {'name': name, 'remove': true});
+  }
+
+  @override
+  Future<void> switchEntry(String name, {required bool on}) async {
+    await _call('secrets/configure', {'name': name, 'enabled': on});
   }
 
   @override

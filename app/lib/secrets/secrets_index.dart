@@ -43,6 +43,7 @@ class SecretsIndex extends StatelessWidget {
                 detail: [
                   entry.title,
                   _count(controller.countIn(entry.name)),
+                  if (entry.off && entry.setUp) context.t('switch.off'),
                   if (entry.lock case final lock? when lock.locked || lock.unavailable) context.t(lock.makesStore ? 'secrets.lock.not_made' : (lock.locked ? 'secrets.lock.locked' : 'secrets.lock.unavailable')),
                 ].join(' · '),
                 selected: controller.vault == entry.name,

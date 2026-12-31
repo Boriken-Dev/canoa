@@ -182,6 +182,7 @@ const configEntryPaths = <List<String>>[
   ['overlays', '*'],
   ['store', '*', 'catalogs', '*'],
   ['connections', '*'],
+  ['secrets', 'providers', '*'],
 ];
 
 bool _isEntry(List<String> path) => configEntryPaths.any(

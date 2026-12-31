@@ -116,7 +116,7 @@ class _SecretProviderSetupDialogState extends State<SecretProviderSetupDialog> {
                     sources: editing?.from ?? const {},
                     sourceChoices: [
                       for (final entry in entries)
-                        if (entry.name != name)
+                        if (entry.name != name && !(entry.off && entry.setUp))
                           SecretSourceChoice(entry.name, entry.needsPerson ? '${entry.name}: you type it when asked' : '${entry.name} (${entry.title})'),
                     ],
                     saveLabel: editing == null ? 'Add' : 'Save',

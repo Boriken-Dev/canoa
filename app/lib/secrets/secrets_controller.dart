@@ -212,6 +212,19 @@ class SecretsController extends ChangeNotifier {
     await refresh();
   }
 
+  /// Switches the entry [name] on or off, and reads the list again.
+  Future<void> switchEntry(String name, {required bool on}) async {
+    try {
+      await host.switchEntry(name, on: on);
+      problem = null;
+    } on ControlFailed catch (error) {
+      problem = error.message;
+    } on Object catch (error) {
+      problem = '$error';
+    }
+    await refresh();
+  }
+
   /// The entries a value can be set in by hand.
   List<SecretEntry> get settable => [for (final entry in entries) if (entry.acceptsValues) entry];
 }

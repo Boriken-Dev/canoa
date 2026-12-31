@@ -52,6 +52,7 @@ class _FakeSecrets implements SecretsHost {
       from: {'session': SecretSource('form', 'bw_session')},
       knownAs: 'sha256:1f2e',
     ),
+    ...layered,
   ];
 
   @override
@@ -112,6 +113,21 @@ class _FakeSecrets implements SecretsHost {
 
   @override
   Future<void> removeEntry(String name) async => removed.add(name);
+
+  /// Entries other layers of canoa.cfg give, listed after the three every test has.
+  List<SecretEntry> layered = [];
+  final switched = <String>[];
+
+  @override
+  Future<void> switchEntry(String name, {required bool on}) async {
+    switched.add('$name ${on ? 'on' : 'off'}');
+    layered = [
+      for (final each in layered)
+        each.name != name
+            ? each
+            : SecretEntry(name: name, provider: each.provider, title: each.title, canStore: each.canStore, canList: each.canList, needsPerson: each.needsPerson, layer: each.layer, off: !on),
+    ];
+  }
 
   /// How the provider of another machine's vaults looks for them; null offers no such provider.
   LooksNearby? far;
@@ -558,6 +574,43 @@ void main() {
     await tester.tap(find.byKey(const Key('secrets-index all')));
     await tester.pump();
     expect(find.byKey(const Key('secret-name form/api_key')), findsOneWidget);
+  });
+
+  testWidgets('a vault another layer of canoa.cfg gives names that layer, and its switch turns it off and on', (tester) async {
+    final (controller, host) = await _page(tester, []);
+    host.layered = [const SecretEntry(name: 'shared', provider: 'bitwarden', title: 'Bitwarden', canStore: true, canList: true, needsPerson: false, layer: '/etc/canoa.cfg')];
+    await controller.refresh();
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('secrets-index vault shared')));
+    await tester.pump();
+    expect(find.text('From /etc/canoa.cfg'), findsOneWidget);
+    expect(find.byKey(const Key('secret-vault-remove shared')), findsNothing);
+    expect(find.byKey(const Key('secret-provider shared')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('secret-vault-switch shared')));
+    await tester.pumpAndSettle();
+    expect(host.switched, ['shared off']);
+    expect(controller.settable.map((each) => each.name), isNot(contains('shared')));
+    expect(find.byKey(const Key('secret-provider shared')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('secret-vault-switch shared')));
+    await tester.pumpAndSettle();
+    expect(host.switched, ['shared off', 'shared on']);
+    expect(controller.settable.map((each) => each.name), contains('shared'));
+  });
+
+  testWidgets("the person's own vault over another layer's says so, and Reset takes theirs out", (tester) async {
+    final (controller, host) = await _page(tester, []);
+    host.layered = [const SecretEntry(name: 'mine', provider: 'bitwarden', title: 'Bitwarden', canStore: false, canList: true, needsPerson: false, overrides: '/etc/canoa.cfg')];
+    await controller.refresh();
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('secrets-index vault mine')));
+    await tester.pump();
+    expect(find.text('Overrides /etc/canoa.cfg'), findsOneWidget);
+    expect(find.byKey(const Key('secret-vault-remove mine')), findsNothing);
+    await tester.tap(find.byKey(const Key('setting-reset')));
+    await tester.pumpAndSettle();
+    expect(host.removed, ['mine']);
   });
 
   testWidgets('a secret set from a vault page starts on that vault and stays there when it is kept', (tester) async {
