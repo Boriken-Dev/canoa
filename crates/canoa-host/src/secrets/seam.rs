@@ -20,9 +20,9 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 use zeroize::Zeroizing;
 
-use super::builtin::{FILE, SYSTEM};
 use super::prompt::{self, KeepChoice};
 use super::settings::{self, Entry, Layered, SWITCH, Settings};
+use super::settings::{FILE, SYSTEM};
 use super::vault::{EntryLock, Opened, Row, Unread, Vault};
 use crate::control::Files;
 use crate::store::layers::StoreLayer;
@@ -205,7 +205,7 @@ impl VaultSeam for Seam {
 
     fn list(&self) -> Value {
         let listing = self.vault.listing();
-        let system = crate::accounts::store::os_store();
+        let system = super::rests::system_store();
         let unread = said_unread(&listing.unread, &self.vault.entries(), &system);
         json!({
             "secrets": listing.rows.iter().map(Row::json).collect::<Vec<_>>(),
@@ -218,7 +218,7 @@ impl VaultSeam for Seam {
     /// answer, with why, and the sealed files say they are what `auto` keeps in its place.
     fn providers(&self) -> Value {
         let vault = &self.vault;
-        let system = crate::accounts::store::os_store();
+        let system = super::rests::system_store();
         let absent = |provider: &str| is_off(provider, &system);
         let all = vault.providers();
         let listed = all.iter().filter(|each| !absent(&each.id));

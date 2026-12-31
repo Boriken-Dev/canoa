@@ -134,6 +134,8 @@ pub(super) struct CatalogLogin {
 #[derive(Serialize)]
 pub(super) struct Listed<'a> {
     pub accounts: &'a [crate::accounts::commands::Row],
+    /// The entries of `[secrets.providers]` that can keep an account's login.
+    pub vaults: Vec<String>,
 }
 
 /// What `accounts/remove` answers.

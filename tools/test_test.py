@@ -655,7 +655,7 @@ class StepEnvironment(unittest.TestCase):
                    "CANOA_TASK_TOKEN": "t", "CANOA_TEST_HOST": "canoa"}
         ctx = types.SimpleNamespace(environ=environ, root=Path("tree"))
         env = runner.step_env(ctx, types.SimpleNamespace(env={}))
-        self.assertEqual(env["CANOA_CREDENTIAL_STORE"], "memory")
+        self.assertEqual(env["GUACARA_NO_REAL_STORE"], "1")
         self.assertEqual((env["PATH"], env["CANOA_TEST_HOST"]), ("p", "canoa"))
         for name in ("AGENT", "agents_profile", "AOS_HOME", "RUST_OVERLAY_ROOT", "CANOA_TASK_TOKEN"):
             self.assertNotIn(name, env)

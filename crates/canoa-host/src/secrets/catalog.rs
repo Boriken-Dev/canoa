@@ -1,6 +1,5 @@
-//! The secret providers this host offers: each is a provider of the `secret_provider` kind, from the library the host carries
-//! (the form and the system store) and from every library canoa.cfg's entries and extensions load, a script's included. Nothing
-//! here names a provider the host does not find in a registry.
+//! The secret providers this host offers: the form, Guácara's providers (the system's store and a sealed file among them), and each
+//! provider of either kind in the libraries canoa.cfg's entries and extensions load, a script's included.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
@@ -10,6 +9,7 @@
 use std::sync::Arc;
 
 use canoa::secret_provider::{ProviderInfo, SecretProvider};
+use canoa_guacara::GuacaraSecrets;
 use coqui_acp_api::guatiao::Alloc;
 use coqui_acp_api::guatiao::library::Registry;
 use serde_json::{Map, Value, json};
@@ -47,6 +47,24 @@ impl Maker {
             Self::Guacara(offered) => {
                 let settings = to_guatiao(&Value::Object(config.clone()))?;
                 Ok(Arc::new(offered.open(place, home, &settings)?))
+            }
+        }
+    }
+
+    /// The vault with its logins, holds and watches, which only one of Guácara's has.
+    // typed-boundary: free-form the provider names its settings
+    fn logins(
+        &self,
+        place: &str,
+        home: Option<&std::path::Path>,
+        config: &Map<String, Value>,
+    ) -> Result<GuacaraSecrets, String> {
+        match self {
+            Self::Own(_, key) => Err(format!(
+                "{key} keeps single secrets and no logins: name an entry of system, file or another vault of Guácara's"
+            )),
+            Self::Guacara(offered) => {
+                offered.open(place, home, &to_guatiao(&Value::Object(config.clone()))?)
             }
         }
     }
@@ -180,6 +198,10 @@ impl Catalog {
             Ok(registry) => found.push((BUILT_IN.to_owned(), Arc::new(registry))),
             Err(why) => tracing::warn!("the built-in secret providers are not offered: {why}"),
         }
+        match canoa_guacara::built_in() {
+            Ok(registry) => found.push((BUILT_IN.to_owned(), registry)),
+            Err(why) => tracing::warn!("Guácara's secret providers are not offered: {why}"),
+        }
         found.extend(registries.iter().cloned());
         let mut offered: Vec<Offered> = Vec::new();
         for (origin, registry) in &found {
@@ -219,7 +241,10 @@ impl Catalog {
                     );
                     continue;
                 }
-                if offered.iter().any(|each| each.id == id) {
+                // The host's own two vaults come after these, and keep their ids.
+                if canoa_guacara::PLAIN.contains(&id.as_str())
+                    || offered.iter().any(|each| each.id == id)
+                {
                     tracing::warn!(
                         origin,
                         provider = id,
@@ -254,7 +279,9 @@ impl Catalog {
                 offered.push(Offered {
                     origin: origin.clone(),
                     info: vaults.info().clone(),
-                    schema: vaults.schema().map(|schema| Doc::new(schema.clone())),
+                    schema: vaults
+                        .schema()
+                        .map(|schema| Doc::new(super::rests::shown(&id, schema))),
                     form: None,
                     id,
                     maker: Maker::Guacara(Box::new(vaults)),
@@ -267,7 +294,7 @@ impl Catalog {
     /// The built-in providers, the script providers that ship in the host (kept in `home`, when the host has one) and those the
     /// libraries of `config`'s entries and extensions add.
     pub(crate) fn of(config: &Config, home: Option<&std::path::Path>) -> Self {
-        let mut found = Self::carried(home);
+        let mut found = Self::bundled_scripts(home);
         found.extend(crate::control::providers::loaded(config).iter().cloned());
         Self::from_arcs(&found)
     }
@@ -278,22 +305,12 @@ impl Catalog {
         generations: Arc<Generations>,
         home: Option<&std::path::Path>,
     ) -> Following<Self> {
-        let bundled = Self::carried(home);
+        let bundled = Self::bundled_scripts(home);
         Following::new(generations, move |generation| {
             let mut found = bundled.clone();
             found.extend(generation.libraries().iter().cloned());
             Arc::new(Self::from_arcs(&found))
         })
-    }
-
-    /// What ships in the host beside its own library: the script providers, and those of Guácara's kind.
-    fn carried(home: Option<&std::path::Path>) -> Vec<(String, Arc<Registry>)> {
-        let mut found = Self::bundled_scripts(home);
-        match canoa_guacara::built_in() {
-            Ok(registry) => found.push((BUILT_IN.to_owned(), registry)),
-            Err(why) => tracing::warn!("Guácara's secret providers are not offered: {why}"),
-        }
-        found
     }
 
     /// The script providers that ship in the host, as built-in ones.
@@ -321,7 +338,7 @@ impl Catalog {
     /// What ships in the host, with `home` as for [`Self::of`].
     #[cfg(test)]
     pub(crate) fn carried_in(home: Option<&std::path::Path>) -> Self {
-        Self::from_arcs(&Self::carried(home))
+        Self::from_arcs(&Self::bundled_scripts(home))
     }
 
     /// The providers offered, in the order they were found.
@@ -437,6 +454,28 @@ impl Catalog {
         self.maker(id)?.instance(place, home, config)
     }
 
+    /// As [`Self::instance`], as the vault that keeps logins.
+    ///
+    /// # Errors
+    ///
+    /// It is no vault of Guácara's, or the settings are refused.
+    // typed-boundary: free-form the provider names its settings
+    pub(crate) fn logins(
+        &self,
+        id: &str,
+        place: &str,
+        home: Option<&std::path::Path>,
+        config: &Map<String, Value>,
+    ) -> Result<GuacaraSecrets, String> {
+        self.maker(id)?.logins(place, home, config)
+    }
+
+    /// Whether provider `id` can keep the login of an account.
+    pub(crate) fn keeps_logins(&self, id: &str) -> bool {
+        self.guacara(id)
+            .is_some_and(|offered| offered.info().can_store)
+    }
+
     /// Whether provider `id` takes `config`, which opens nothing and leaves what is open as it is.
     ///
     /// # Errors
@@ -508,24 +547,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_host_offers_the_form_and_the_system_store_through_the_kind() {
+    fn the_host_offers_the_form_and_guacaras_vaults_through_the_kind() {
         let catalog = Catalog::built_in();
         let listed = catalog.list();
         let ids: Vec<&str> = listed.iter().map(|each| each.id.as_str()).collect();
-        assert_eq!(ids, ["file", "form", "system"]);
+        for id in ["form", "file", "system"] {
+            assert_eq!(ids.iter().filter(|each| **each == id).count(), 1, "{ids:?}");
+        }
         assert!(listed.iter().all(|each| each.origin == BUILT_IN));
-        let system = &listed[2];
+        let of = |id: &str| listed.iter().find(|each| each.id == id).expect("offered");
+        let system = of("system");
         assert!(system.info.can_store && system.info.can_list && !system.info.needs_person);
-        assert!(listed[1].info.needs_person);
-        assert!(listed[0].info.can_store && !listed[0].info.can_list);
-        // The system provider's settings are a schema with a form, which an application draws without knowing the provider.
+        assert!(of("form").info.needs_person);
+        assert!(of("file").info.can_store && of("file").info.can_list);
+        // The settings are a schema, which an application draws without knowing the provider.
         assert!(
             system
                 .schema
                 .as_ref()
                 .is_some_and(|schema| schema.members().contains("service"))
         );
-        assert!(system.form.is_some());
         assert!(catalog.info("ghost").is_none());
     }
 

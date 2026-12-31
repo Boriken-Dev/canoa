@@ -170,7 +170,7 @@ fn a_listed_account_says_every_member_a_row_has_and_removing_it_answers_removed(
         .accounts
         .call("accounts/list", &json!({}))
         .expect("listed");
-    assert_eq!(keys(&answer), set(&["accounts"]));
+    assert_eq!(keys(&answer), set(&["accounts", "vaults"]));
     let work = answer["accounts"]
         .as_array()
         .expect("a list")
@@ -208,6 +208,78 @@ fn a_listed_account_says_every_member_a_row_has_and_removing_it_answers_removed(
         .call("accounts/remove", &json!({"name": "work"}))
         .expect("removed");
     assert_eq!(removed, json!({"removed": true}));
+}
+
+#[test]
+fn where_a_login_is_kept_and_who_may_use_it_is_written_whole_and_a_vault_that_is_none_is_refused() {
+    let mine = "[secrets.providers.mine]\nprovider = \"file\"\n";
+    let rig = rig("keep", &format!("{CFG}{mine}"));
+    let keep = |params: Value| rig.accounts.call("accounts/keep", &params);
+    let row = || {
+        let listed = rig.accounts.call("accounts/list", &json!({}));
+        listed.expect("listed")
+    };
+    let vaults = row()["vaults"].clone();
+    assert!(vaults.as_array().is_some_and(|all| {
+        all.contains(&json!("mine"))
+            && all.contains(&json!("file"))
+            && !all.contains(&json!("form"))
+    }));
+    let chosen = json!({"account": "work", "vault": "mine", "item": "team",
+        "uses_at_once": 2, "session_copies": true});
+    assert_eq!(
+        keep(chosen).expect("kept"),
+        json!({"account": "work", "restart": false})
+    );
+    let work = row()["accounts"][0].clone();
+    assert_eq!(work["vault"], "mine");
+    assert_eq!(work["item"], "team");
+    assert_eq!(work["uses_at_once"], 2);
+    assert_eq!(work["session_copies"], true);
+    let text = || std::fs::read_to_string(rig.dir.join("canoa.cfg")).expect("canoa.cfg");
+    let before = text();
+    for (bad, code) in [
+        (json!({"account": "work", "vault": "form"}), NOT_FOUND),
+        (json!({"account": "work", "vault": "nowhere"}), NOT_FOUND),
+        (json!({"account": "nobody"}), NOT_FOUND),
+        (json!({"account": "work", "uses_at_once": 0}), BAD_PARAMS),
+    ] {
+        assert_eq!(keep(bad.clone()).expect_err("refused").0, code, "{bad}");
+    }
+    assert_eq!(text(), before, "a refusal writes nothing");
+    // What is left out is taken out.
+    keep(json!({"account": "work"})).expect("kept");
+    let left = text();
+    for key in ["vault", "item", "uses_at_once", "session_copies"] {
+        assert!(!left.contains(key), "{left}");
+    }
+}
+
+#[test]
+fn somebodys_hold_is_listed_with_its_account_and_ended_by_its_id() {
+    let rig = rig(
+        "free",
+        "[secrets]\naccounts = \"file\"\n\n[host.accounts.work]\nkind = \"openai-api-key\"\nid = \"id-w\"\n",
+    );
+    let store = crate::accounts::Accounts::in_file_of(rig.dir.join("accounts"), &rig.dir);
+    let key = coqui_acp_api::Credentials::from_iter([("api_key", "k-test")]);
+    store.store_login("id-w", &key, None).expect("stored");
+    let config = rig.accounts.config().expect("read");
+    let _held = store
+        .lease_alone(&config.accounts["work"], "ana's session")
+        .expect("held");
+    let listed = rig.accounts.call("accounts/list", &json!({}));
+    let holder = listed.expect("listed")["accounts"][0]["holders"][0].clone();
+    let name = holder["name"].as_str().unwrap_or_default();
+    assert!(name.starts_with("ana's session"), "{holder}");
+    let free = |holder: &Value| {
+        let params = json!({"account": "work", "holder": holder});
+        rig.accounts.call("accounts/free", &params)
+    };
+    free(&json!("nobody")).expect_err("there is none");
+    assert_eq!(free(&holder["id"]).expect("freed"), json!({"freed": true}));
+    let listed = rig.accounts.call("accounts/list", &json!({}));
+    assert!(listed.expect("listed")["accounts"][0]["holders"].is_null());
 }
 
 #[test]

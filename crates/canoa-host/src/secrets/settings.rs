@@ -26,7 +26,7 @@
 //! unlock_with = "work_vault:keyring-password"   # a provider that can be locked is unlocked with the secret another entry gives
 //! ```
 //!
-//! The entries `form` and `system` are there without being written. Every layer of canoa.cfg is read, lowest first: a higher
+//! The entries `form`, `system` and `file` are there without being written. Every layer of canoa.cfg is read, lowest first: a higher
 //! layer's value wins and a `providers` entry is replaced whole. `enabled = false` in an entry switches it off, and a line naming
 //! it then counts as not written.
 #![allow(
@@ -44,9 +44,15 @@ use coqui_acp_api::guatiao::ValueError;
 use coqui_acp_api::guatiao::{FromValue, Schema, ToValue, Value as GuatiaoValue};
 use serde_json::{Map, Value};
 
-use super::builtin::{FILE, FORM, SYSTEM};
 use crate::control::Files;
 use crate::store::layers::StoreLayer;
+
+/// The id of the form provider, and of the entry that is there with no configuration.
+pub(crate) const FORM: &str = "form";
+/// The id of the provider over the operating system's store, and of the entry that is there with no configuration.
+pub(crate) const SYSTEM: &str = "system";
+/// The id of the provider of a vault in a sealed file, and of the entry that is there with no configuration.
+pub(crate) const FILE: &str = "file";
 
 /// How long a secret is kept in memory, or where.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -198,7 +204,7 @@ fn implicit() -> BTreeMap<String, Entry> {
         .collect()
 }
 
-/// What `[secrets] accounts` says when the person names nobody: the operating system's store when it answers, else sealed files.
+/// What `[secrets] accounts` says when the person names nobody: the operating system's store when it answers, else the sealed file.
 pub(crate) const AUTO: &str = "auto";
 
 /// How many seconds a request waits for the person unless `[secrets] max_wait` says otherwise.
@@ -223,7 +229,7 @@ struct RawSection {
     store: Option<String>,
     /// Default lifetime option offered by the prompt form (`once`, `session`, `close`, `15m`, `1h`, `8h`, `1d`, `ttl:SECONDS`).
     keep: Option<String>,
-    /// Entry keeping account credentials and the session services' passwords: `auto` (the operating system's credential store when the host has one, sealed files when it has none) or an entry name.
+    /// Entry keeping account credentials and the session services' passwords: `auto` (the operating system's credential store when the host has one, a sealed file in the host's home when it has none) or an entry name.
     accounts: Option<String>,
     /// Most seconds a prompt waits for the person (at least 1).
     max_wait: Option<u64>,

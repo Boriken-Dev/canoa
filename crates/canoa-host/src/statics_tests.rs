@@ -37,10 +37,10 @@ const ALLOWED: &[(&str, &str)] = &[
     // Every library this process opened: a native image is mapped once, with the host of the registry that loaded it first
     ("generation.rs", "static LIBRARIES:"),
     // Config serialization lock across file reads/rewrites
-    // Process-wide OS keyring serialization lock & mock/platform store handles
-    ("accounts/store.rs", "static TURN:"),
-    ("accounts/store.rs", "static ONCE:"),
-    ("accounts/store.rs", "static NEXT:"),
+    // Whether the operating system's store answers, asked once for the process
+    ("secrets/rests.rs", "static ONCE:"),
+    // The vaults this process opened, which are told when another program changes a secret
+    ("secrets/vault.rs", "static HERE:"),
     // The stored account a repeat sign-in on this thread reads, set only for the length of the provider's call
     ("accounts/login.rs", "thread_local! {"),
     ("accounts/login.rs", "static ACCOUNT:"),

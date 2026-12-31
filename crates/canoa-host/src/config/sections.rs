@@ -16,9 +16,9 @@ use super::raw::{
     RawRole, RawStrategies, RawWeb,
 };
 use super::{
-    AccountConfig, ConfigError, ControlConfig, Entry, Handover, HistoryConfig, HistoryStoreEntry,
-    HostProfile, Listen, MAX_NAME, MAX_TITLE, NativeConfig, PoolConfig, PoolIssue, RoleConfig,
-    RoleMember, RunLimits, Settings, WebConfig, WebMode, WebTls,
+    AccountConfig, AccountKeeping, ConfigError, ControlConfig, Entry, Handover, HistoryConfig,
+    HistoryStoreEntry, HostProfile, Listen, MAX_NAME, MAX_TITLE, NativeConfig, PoolConfig,
+    PoolIssue, RoleConfig, RoleMember, RunLimits, Settings, WebConfig, WebMode, WebTls,
 };
 use guatiao::{FromValue, MapError, Value};
 
@@ -275,15 +275,25 @@ pub(super) fn account_of(name: &str, raw: RawAccount) -> Result<AccountConfig, C
         ));
     }
     let settings = raw.settings.map(Settings::new);
+    let named =
+        |value: Option<String>, key: &str| value.map(|value| text(Some(value), key)).transpose();
+    if raw.uses_at_once == Some(0) {
+        return Err(refused(
+            "uses_at_once is 1 or more: leave it out for what the login itself says".to_owned(),
+        ));
+    }
     Ok(AccountConfig {
         owner: None,
         kind: text(raw.kind, "kind")?,
         id,
         settings,
-        route: raw
-            .route
-            .map(|route| text(Some(route), "route"))
-            .transpose()?,
+        route: named(raw.route, "route")?,
+        keeping: AccountKeeping {
+            vault: named(raw.vault, "vault")?,
+            item: named(raw.item, "item")?,
+            uses_at_once: raw.uses_at_once,
+            session_copies: raw.session_copies.unwrap_or_default(),
+        },
     })
 }
 

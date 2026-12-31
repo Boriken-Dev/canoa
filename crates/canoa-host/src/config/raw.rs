@@ -1123,6 +1123,10 @@ pub(super) struct RawAccount {
     pub(super) id: Option<String>,
     pub(super) settings: Option<Map>,
     pub(super) route: Option<String>,
+    pub(super) vault: Option<String>,
+    pub(super) item: Option<String>,
+    pub(super) uses_at_once: Option<u64>,
+    pub(super) session_copies: Option<bool>,
     #[map(rest)]
     pub(super) rest: Map,
 }

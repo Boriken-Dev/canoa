@@ -131,11 +131,6 @@ variable!(
     "HOST_LOG"
 );
 variable!(
-    /// `memory` keeps every credential in the process's memory, out of the operating system's store.
-    CREDENTIAL_STORE,
-    "CREDENTIAL_STORE"
-);
-variable!(
     /// The voice the command or system speech provider is asked for.
     SAY_VOICE,
     "SAY_VOICE"
@@ -207,7 +202,6 @@ mod tests {
             (INSTALLED_DIR, "INSTALLED_DIR"),
             (LOG, "LOG"),
             (HOST_LOG, "HOST_LOG"),
-            (CREDENTIAL_STORE, "CREDENTIAL_STORE"),
             (DELEGATE_URL, "DELEGATE_URL"),
             (DELEGATE_TOKEN, "DELEGATE_TOKEN"),
             (TASK_URL, "TASK_URL"),

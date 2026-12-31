@@ -73,6 +73,14 @@ impl CanoaAccountProvider for Recording {
         self.note("login", reach);
         Err(refused())
     }
+    fn session_copy(
+        &self,
+        request: coqui_acp_api::SessionCopyRequest,
+    ) -> Result<coqui_acp_api::SessionCopy, ProviderError> {
+        let credentials = request.account.credentials.expose().clone();
+        Ok(coqui_acp_api::SessionCopy::new(credentials))
+    }
+
     fn renew(
         &self,
         _: RenewRequest,

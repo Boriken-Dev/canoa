@@ -21,7 +21,6 @@ use coqui_acp_api::{
 
 use super::*;
 use crate::accounts::Accounts;
-use crate::accounts::store::FileStore;
 use crate::config::Config;
 use crate::kind;
 use crate::options::limits::Endpoints;
@@ -188,7 +187,7 @@ const CONFIG: &str = "\
 
 fn store(dir: &Dir) -> Arc<Accounts> {
     let root = dir.0.join("accounts");
-    let store = Accounts::with_store(root.clone(), Box::new(FileStore::new(root))).expect("opens");
+    let store = Accounts::in_files(&root);
     store
         .store_login(
             "id-shared",
@@ -347,6 +346,7 @@ fn an_account_a_maker_made_fits_only_where_a_standard_it_provides_is_accepted_th
         id: "id".to_owned(),
         settings: None,
         route: None,
+        keeping: crate::config::AccountKeeping::default(),
     };
     let lists = |kind: &str| {
         let mut catalog = coqui_acp_api::AccountCatalog::new();
@@ -413,6 +413,7 @@ fn a_kind_that_names_an_address_fits_only_a_harness_that_can_point_its_standard_
                 .expect("a table"),
         )),
         route: None,
+        keeping: crate::config::AccountKeeping::default(),
     };
     let info = AccountKindInfo::new("litellm", "L").provides([standard::OPENAI_API]);
     assert!(fits(&Makers::default(), &moves, "codex", &account, &info).is_ok());

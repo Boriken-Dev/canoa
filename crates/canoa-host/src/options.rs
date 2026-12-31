@@ -28,6 +28,7 @@ use serde_json::{Map, Value};
 use crate::spawn::{Command, Stdio};
 
 pub(crate) mod limits;
+pub(crate) use limits::login_file;
 mod no_programs;
 mod probe;
 

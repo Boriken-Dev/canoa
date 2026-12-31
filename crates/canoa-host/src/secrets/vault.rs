@@ -15,18 +15,18 @@ use canoa::brand::CONFIG_FILE;
 use core::time::Duration;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use canoa::secret_provider::{Keeping, Named, Names, SecretProvider, name_problem};
+use canoa_guacara::GuacaraSecrets;
 use coqui_acp_api::ProcessSpawner;
 use coqui_acp_api::guatiao::library::Object;
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
-use super::builtin::{FILE, FORM, SYSTEM};
 use super::catalog::{Catalog, Discovered, Listed};
-use super::settings::{Entry, Keep, Settings};
+use super::settings::{Entry, FORM, Keep, Settings};
 use crate::generation::Following;
 
 pub(crate) use unlock::{EntryLock, Opened};
@@ -128,7 +128,7 @@ pub(crate) struct Vault {
     unlocks: Mutex<HashMap<String, Cached>>,
     clock: Clock,
     spawners: Mutex<Spawners>,
-    /// The host's home, where an entry of sealed files with no folder of its own keeps them.
+    /// The host's home, where the vault of an entry that names no place of its own is.
     home: Mutex<Option<PathBuf>>,
     /// Whether an agent started this program, so that no other program is asked for its vaults: it would ask the person.
     for_agent: bool,
@@ -146,6 +146,19 @@ enum Providers {
     Fixed(Arc<Catalog>),
     /// Those of the libraries of the generation in force.
     Following(Arc<Following<Catalog>>),
+}
+
+/// The vaults of this program, so that what one hears of a login the others do not answer with what it was.
+static HERE: Mutex<Vec<Weak<Vault>>> = Mutex::new(Vec::new());
+
+/// Drops what this program keeps in memory of the item `item` of the entry `entry`, which another program changed: it is asked for
+/// again, and kept until its new end.
+pub(crate) fn changed_elsewhere(entry: &str, item: &str) {
+    let here: Vec<Arc<Vault>> = lock(&HERE).iter().filter_map(Weak::upgrade).collect();
+    for vault in here {
+        lock(&vault.cache)
+            .retain(|name, cached| cached.entry != entry || name.split('#').next() != Some(item));
+    }
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -171,7 +184,16 @@ struct Answer {
 impl Vault {
     /// A vault of the built-in providers and no canoa.cfg: the form answers, and nothing is kept.
     pub(crate) fn new() -> Arc<Self> {
-        Self::with_clock(Catalog::built_in(), Arc::new(|| Ok(None)), system_clock())
+        Self::with_clock(Catalog::built_in(), Arc::new(|| Ok(None)), system_clock()).noted()
+    }
+
+    /// This vault, among those that are told of a change.
+    fn noted(self: Arc<Self>) -> Arc<Self> {
+        let mut here = lock(&HERE);
+        here.retain(|vault| vault.strong_count() > 0);
+        here.push(Arc::downgrade(&self));
+        drop(here);
+        self
     }
 
     pub(crate) fn with_clock(catalog: Catalog, source: Source, clock: Clock) -> Arc<Self> {
@@ -199,7 +221,7 @@ impl Vault {
 
     /// As [`Self::standalone`], in a program an agent started or in one it did not.
     // typed-boundary: free-form the `[secrets]` table, each entry its provider's own settings
-    pub(super) fn standalone_in(
+    pub(crate) fn standalone_in(
         catalog: Catalog,
         section: Option<Value>,
         home: &Path,
@@ -214,7 +236,7 @@ impl Vault {
             vault.for_agent = for_agent;
         }
         vault.set_home(home);
-        vault
+        vault.noted()
     }
 
     /// Tells the vault where the host's home is.
@@ -445,31 +467,34 @@ impl Vault {
         entry: &Entry,
         depth: usize,
     ) -> Result<Arc<dyn SecretProvider>, String> {
-        let mut config = entry.config.clone();
-        if entry.provider == FILE
-            && !config.contains_key("directory")
-            && let Some(home) = lock(&self.home).as_ref()
-        {
-            config.insert(
-                "directory".to_owned(),
-                Value::String(home.join("secrets").to_string_lossy().into_owned()),
-            );
-        }
-        // The operating system's store is kept per home, under the service the accounts' store always had, so two homes of one
-        // user never share a secret and one home's list never shows another's.
-        if entry.provider == SYSTEM
-            && !config.contains_key("service")
-            && let Some(home) = lock(&self.home).as_ref()
-        {
-            config.insert(
-                "service".to_owned(),
-                Value::String(crate::accounts::store::service_for(home)),
-            );
-        }
-        if self.for_agent && catalog.closed_to_agents(&entry.provider, &config) {
+        if self.is_closed(catalog, entry) {
             return Ok(Arc::new(super::closed::Closed));
         }
-        if let Some(home) = lock(&self.home).as_ref()
+        let config = self.configured(catalog, settings, entry_name, entry, depth)?;
+        let home = lock(&self.home).clone();
+        let place = self.place(entry_name);
+        catalog.instance(&entry.provider, &place, home.as_deref(), &config)
+    }
+
+    /// Whether `entry` is another program's vault, which a program an agent started does not ask for.
+    fn is_closed(&self, catalog: &Catalog, entry: &Entry) -> bool {
+        self.for_agent && catalog.closed_to_agents(&entry.provider, &entry.config)
+    }
+
+    /// The settings `entry` is opened with: its own, what it leaves to the host, and the secrets it takes from others.
+    // typed-boundary: free-form the provider names its settings
+    fn configured(
+        &self,
+        catalog: &Catalog,
+        settings: &Settings,
+        entry_name: &str,
+        entry: &Entry,
+        depth: usize,
+    ) -> Result<serde_json::Map<String, Value>, String> {
+        let mut config = entry.config.clone();
+        let home = lock(&self.home).clone();
+        super::rests::fill(&entry.provider, &mut config, home.as_deref())?;
+        if let Some(home) = home.as_ref()
             && let Some((setting, value)) = catalog.settled(&entry.provider, home)
             && !config.contains_key(&setting)
         {
@@ -503,9 +528,36 @@ impl Vault {
             config.insert(setting.clone(), Value::String(held.value.to_string()));
         }
         lock(&self.opened).insert(entry_name.to_owned());
+        Ok(config)
+    }
+
+    /// The vault of the entry `entry_name`, as what keeps logins.
+    ///
+    /// # Errors
+    ///
+    /// There is no such entry, it is no vault of Guácara's, or its settings are refused.
+    pub(crate) fn logins(&self, entry_name: &str) -> Result<GuacaraSecrets, String> {
+        let settings = self.settings();
+        let entry = settings
+            .entries
+            .get(entry_name)
+            .ok_or_else(|| format!("there is no provider entry {entry_name}"))?;
+        let catalog = self.catalog();
+        if self.is_closed(&catalog, entry) {
+            return Err(super::closed::WHY.to_owned());
+        }
+        let config = self.configured(&catalog, &settings, entry_name, entry, 0)?;
         let home = lock(&self.home).clone();
         let place = self.place(entry_name);
-        catalog.instance(&entry.provider, &place, home.as_deref(), &config)
+        catalog.logins(&entry.provider, &place, home.as_deref(), &config)
+    }
+
+    /// Whether the entry `entry_name`, which was locked, is open now: by what the host holds, asking nobody.
+    pub(crate) fn opens_by_itself(&self, entry_name: &str) -> bool {
+        matches!(
+            self.open_in(&self.settings(), entry_name, 0, false),
+            Ok(Opened::Yes)
+        )
     }
 
     /// What the vault an entry opens is kept under in this program: the host's home and the entry, so that an entry has one at a time.
@@ -653,6 +705,16 @@ impl Vault {
                     settings.accounts
                 ));
             }
+            let keeps_logins = settings
+                .entries
+                .get(&settings.accounts)
+                .is_some_and(|entry| catalog.keeps_logins(&entry.provider));
+            if !keeps_logins {
+                return Err(format!(
+                    "[secrets] accounts names {}, which keeps single secrets and no logins: name an entry of system, file or another vault of Guácara's",
+                    settings.accounts
+                ));
+            }
         }
         for (name, entry) in settings.entries.iter().filter(|(name, _)| written(name)) {
             if entry.provider == name.as_str()
@@ -712,8 +774,10 @@ impl Vault {
                     ));
                 }
             }
+            let mut config = entry.config.clone();
+            super::rests::place(&entry.provider, &mut config, lock(&self.home).as_deref());
             catalog
-                .check(&entry.provider, &entry.config)
+                .check(&entry.provider, &config)
                 .map_err(|why| format!("{name}: {why}"))?;
         }
         Ok(())

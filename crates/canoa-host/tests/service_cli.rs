@@ -194,11 +194,10 @@ fn an_empty_password_and_a_refused_address_leave_nothing_behind() {
     assert!(!contains(&fixture.everything(), PASSWORD));
 }
 
-/// With `CANOA_CREDENTIAL_STORE=memory`, which `Scratch` sets for every test, a canoa.cfg that leaves `[secrets]` at its default
-/// keeps the password in the process's memory: the next process does not have it, and nothing rests in a file or in the operating
-/// system's store.
+/// With `GUACARA_NO_REAL_STORE`, which every test's hosts have, a canoa.cfg that leaves `[secrets]` at its default keeps the
+/// password in the vault file of the host's home, as on a computer with no store: the next process has it, and no file shows it.
 #[test]
-fn a_password_kept_while_the_credential_store_is_in_memory_ends_with_the_process() {
+fn a_password_kept_where_there_is_no_credential_store_rests_in_the_homes_own_vault() {
     let fixture = Fixture::new();
     std::fs::write(&fixture.config, "").expect("canoa.cfg");
     let added = fixture.add("work", PASSWORD);
@@ -210,8 +209,5 @@ fn a_password_kept_while_the_credential_store_is_in_memory_ends_with_the_process
     let listed = fixture.canoa(&["service", "mail", "accounts"], "");
     assert!(listed.status.success(), "{}", text(&listed.stderr));
     let answer: Value = serde_json::from_str(text(&listed.stdout).trim()).expect("JSON");
-    assert_ne!(
-        answer["accounts"][0]["state"], "password stored",
-        "the password outlived the process that was given it"
-    );
+    assert_eq!(answer["accounts"][0]["state"], "password stored");
 }

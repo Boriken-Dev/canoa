@@ -160,7 +160,7 @@ fn why(error: &ProviderError) -> String {
 
 /// Where a login lives in the account's directory, for the kinds whose provider renews it by looking at that directory: the
 /// credential holding the file's text, and the file's name, as the agent's description provider says.
-fn login_file(harness: &str, kind: &str) -> Option<canoa::vendor::LoginFile> {
+pub(crate) fn login_file(harness: &str, kind: &str) -> Option<canoa::vendor::LoginFile> {
     crate::vendors::behave(harness, |vendor| vendor.login_file(kind.to_owned()))
         .and_then(Result::ok)
         .flatten()
@@ -177,6 +177,9 @@ fn renew(
     let held = built
         .hold_account(name, "usage", false)
         .map_err(|refusal| refusal.client_reason())?;
+    if let Some(copies) = held.copies() {
+        return copies.renew();
+    }
     let grant = held.provider_grant();
     // The harness a call is read through is the one whose provider made an own kind, so it is the one that knows where that login lives.
     if let Some(login) = login_file(built.id(), &grant.kind) {

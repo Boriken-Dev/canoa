@@ -12,7 +12,7 @@ void ownEnvironment() {
   for (final name in ownVariables().keys.where(notForATest)) {
     _set(name, null);
   }
-  _set('CANOA_CREDENTIAL_STORE', 'memory');
+  _set('GUACARA_NO_REAL_STORE', '1');
 }
 
 /// Gives this process, and so a host run in it, homes under [folder] and a `PATH` of the system's folders alone. A host

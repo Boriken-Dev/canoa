@@ -445,6 +445,7 @@ mod format_tests {
             id: "id-1".to_owned(),
             settings: None,
             route: None,
+            keeping: crate::config::AccountKeeping::default(),
         }
     }
 

@@ -418,11 +418,7 @@ fn a_reading_one_process_kept_serves_a_login_folder_listing() {
     host.record_reading(&login, Ok(&report(vec![window("week", &[], 82)])));
     let config = crate::config::Config::from_str_in("", &dir.0).expect("empty configuration");
     let root = dir.0.join("accounts");
-    let store = crate::accounts::Accounts::with_store(
-        root.clone(),
-        Box::new(crate::accounts::store::FileStore::new(root)),
-    )
-    .expect("account store");
+    let store = crate::accounts::Accounts::in_files(&root);
     let report = super::super::readings::through(&list, || {
         crate::options::usage_in_folder(&config, harness, &folder, &store)
     })

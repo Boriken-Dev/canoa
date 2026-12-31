@@ -1303,19 +1303,17 @@ mod tests {
     fn no_process_is_started_by_std_outside_this_module() {
         // native.rs starts Canoa for the browser from the relay, a process of its own that is not inside an application.
         // launcher.rs starts the Office launcher detached, to outlive the command that started it.
-        // accounts/store/real_store.rs is test code: it lists Windows' credentials with `cmdkey` to show a test left none.
         // container_entry.rs does not start a process: the container's first process becomes the host, as the person, in place.
         // signals.rs does not start a process either: the host, already stopped, is replaced by a shell that ends by the signal.
         // terminal/pty_unix.rs lists a terminal's processes with `ps` on macOS, which has no `/proc`, to end them with it.
         // cli/run.rs starts a run's runner, this program again, detached so it outlives the command; run/detach.rs only sets
         // how that start leaves the caller's job.
         // cli/link.rs starts the host `canoa link` links to the same way, this program again, detached.
-        const OWN: [&str; 11] = [
+        const OWN: [&str; 10] = [
             "profile/launch.rs",
             "accounts/private.rs",
             "native.rs",
             "launcher.rs",
-            "accounts/store/real_store.rs",
             "container_entry.rs",
             "signals.rs",
             "terminal/pty_unix.rs",

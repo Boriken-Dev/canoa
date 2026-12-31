@@ -1532,7 +1532,8 @@ fn give_harness<C: Channel>(
             report
         }),
         account.as_ref().is_some_and(Held::rotates),
-    );
+    )
+    .on_copies(account.as_ref().and_then(|held| held.copies().cloned()));
     let accounted;
     let scope = match &account {
         Some(held) => {

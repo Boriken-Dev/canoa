@@ -47,8 +47,5 @@ fn the_environment_of_a_test_process_is_its_own() {
         "the host's home is {}",
         host.dir().display()
     );
-    assert_eq!(
-        std::env::var("CANOA_CREDENTIAL_STORE").as_deref(),
-        Ok("memory")
-    );
+    assert_eq!(std::env::var("GUACARA_NO_REAL_STORE").as_deref(), Ok("1"));
 }

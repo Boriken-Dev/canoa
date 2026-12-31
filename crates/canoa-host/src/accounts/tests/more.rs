@@ -1,4 +1,4 @@
-//! Tests of the renewal chain, validation, private directories, sweeps, the release race and the stores' names.
+//! Tests of the renewal chain, validation, private directories, sweeps and the release race.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
@@ -6,7 +6,6 @@
 )]
 
 use super::*;
-use crate::accounts::store;
 
 fn place(held: &Held) {
     held.spawner(|_| {})
@@ -53,8 +52,8 @@ fn every_renewal_of_one_hold_is_stored_in_the_order_of_its_sequence() {
         &renewal("a", 1, 3, "4", Some("2026-11-12T10:00:00Z")),
     );
     let record = stored(&accounts, "a");
-    assert_eq!(record.revision, 4);
-    assert_eq!(record.credentials["credentials_file"], "{\"access\":\"4\"}");
+    assert_eq!(record.revision, "4");
+    assert_eq!(held(&record), "{\"access\":\"4\"}");
 
     // The same event heard again changes nothing.
     accounts.renewed(
@@ -62,7 +61,7 @@ fn every_renewal_of_one_hold_is_stored_in_the_order_of_its_sequence() {
         "a",
         &renewal("a", 1, 2, "3", Some("2026-11-12T02:00:00Z")),
     );
-    assert_eq!(stored(&accounts, "a").revision, 4);
+    assert_eq!(stored(&accounts, "a").revision, "4");
 
     // Another provider instance that began from the first copy is a stale report, however late its expiry.
     accounts.renewed(
@@ -71,8 +70,8 @@ fn every_renewal_of_one_hold_is_stored_in_the_order_of_its_sequence() {
         &renewal("a", 1, 1, "stale", Some("2027-01-01T00:00:00Z")),
     );
     let record = stored(&accounts, "a");
-    assert_eq!(record.revision, 4);
-    assert_eq!(record.credentials["credentials_file"], "{\"access\":\"4\"}");
+    assert_eq!(record.revision, "4");
+    assert_eq!(held(&record), "{\"access\":\"4\"}");
 
     // A chain stops where another source replaced the copy: the first source's next report is then stale.
     accounts.renewed(
@@ -80,13 +79,13 @@ fn every_renewal_of_one_hold_is_stored_in_the_order_of_its_sequence() {
         "a",
         &renewal("a", 4, 2, "5", Some("2026-11-13T00:00:00Z")),
     );
-    assert_eq!(stored(&accounts, "a").revision, 5);
+    assert_eq!(stored(&accounts, "a").revision, "5");
     accounts.renewed(
         1,
         "a",
         &renewal("a", 1, 4, "6", Some("2026-11-14T00:00:00Z")),
     );
-    assert_eq!(stored(&accounts, "a").revision, 5);
+    assert_eq!(stored(&accounts, "a").revision, "5");
 }
 
 #[test]
@@ -105,7 +104,7 @@ fn a_report_of_an_earlier_expiry_from_a_source_that_did_not_chain_is_ignored() {
         "a",
         &renewal("a", 1, 1, "older", Some("2026-11-11T09:00:00Z")),
     );
-    assert_eq!(stored(&accounts, "a").revision, 1);
+    assert_eq!(stored(&accounts, "a").revision, "1");
 }
 
 #[test]
@@ -126,8 +125,8 @@ fn a_renewal_that_is_empty_or_lacks_what_the_stored_login_has_is_never_stored() 
         accounts.renewed(1, "a", &AccountRenewal::new("a", 1, sequence, credentials));
     }
     let record = stored(&accounts, "a");
-    assert_eq!(record.revision, 1);
-    assert_eq!(record.credentials["credentials_file"], "{\"access\":\"1\"}");
+    assert_eq!(record.revision, "1");
+    assert_eq!(held(&record), "{\"access\":\"1\"}");
 }
 
 #[test]
@@ -232,8 +231,7 @@ fn what_a_crash_left_in_the_accounts_directory_is_swept_when_it_opens() {
     fs::write(state.join(".credentials.json"), "x").expect("restored");
     fs::write(own.join("placed"), note).expect("restored");
     drop(accounts);
-    let reopened =
-        Accounts::with_store(root.clone(), Box::new(FileStore::new(root))).expect("opens");
+    let reopened = Accounts::in_files(&root);
     assert!(
         !state.join(".credentials.json").exists(),
         "a file a crash left was kept"
@@ -281,131 +279,6 @@ fn a_file_a_new_holder_placed_survives_the_old_holder_letting_go() {
         );
         drop(new);
     }
-}
-
-#[test]
-fn instances_making_the_sealing_key_at_once_end_with_one_key_all_can_use() {
-    for _ in 0..20 {
-        let dir = Dir::new();
-        let root = dir.0.join("accounts");
-        let handles: Vec<_> = (0..4)
-            .map(|n| {
-                let root = root.clone();
-                std::thread::spawn(move || {
-                    let store = FileStore::new(root);
-                    let id = format!("id{n}");
-                    store.put(&id, id.as_bytes()).map(|()| store.get(&id))
-                })
-            })
-            .collect();
-        for handle in handles {
-            handle
-                .join()
-                .expect("ends")
-                .expect("writes")
-                .expect("reads");
-        }
-        let store = FileStore::new(&root);
-        for n in 0..4 {
-            let id = format!("id{n}");
-            assert_eq!(store.get(&id).expect("reads"), Some(id.into_bytes()));
-        }
-    }
-}
-
-#[test]
-fn an_id_with_hash_signs_does_not_collide_with_another_accounts_chunks() {
-    let store = KeyringStore::new(format!("in-memory.{}", line!()));
-    store.put("x", b"first").expect("puts");
-    // "x#1#0" is the name the first account's first chunk would have.
-    let put = store.put("x#1#0", b"second");
-    let first = store.get("x");
-    let second = store.get("x#1#0");
-    store.remove("x").expect("removes");
-    store.remove("x#1#0").expect("removes");
-    put.expect("puts");
-    assert_eq!(first.expect("reads"), Some(b"first".to_vec()));
-    assert_eq!(second.expect("reads"), Some(b"second".to_vec()));
-}
-
-/// Windows' store roams a credential with the profile unless it is made local.
-#[cfg(windows)]
-#[test]
-fn the_windows_credential_is_local_to_this_machine() {
-    let real = super::RealStore::new();
-    let store = real.store();
-    store
-        .put("account-one", b"x")
-        .expect("the operating system's store holds a credential");
-    let persistence = store.persistence_of("account-one");
-    store.remove("account-one").expect("removes");
-    assert_eq!(persistence.as_deref(), Some("Local"));
-}
-
-#[test]
-fn two_homes_have_two_services_and_no_id_is_in_a_name() {
-    let one = store::service_for(Path::new("/home/a"));
-    let two = store::service_for(Path::new("/home/b"));
-    assert_ne!(one, two);
-    assert!(one.starts_with("dev.boriken.canoa."), "{one}");
-    assert!(!store::tag("x#1#0").contains('#'));
-}
-
-#[test]
-fn a_chunk_a_failed_write_left_and_every_old_generation_are_removed_with_the_account() {
-    let store = KeyringStore::new(format!("in-memory.{}", line!()));
-    let big = vec![b'a'; 9_000];
-    store.put("x", &big).expect("puts");
-    // The record shrinks: the new generation has fewer chunks, and the old one's go.
-    store.put("x", b"small").expect("puts");
-    assert_eq!(store.get("x").expect("reads"), Some(b"small".to_vec()));
-    // A write that stopped half way left chunks under the next generation: the next put clears them, those past its own
-    // count included.
-    for number in 0..3 {
-        store
-            .entry(&KeyringStore::chunk_user("x", 3, number))
-            .expect("an entry")
-            .set_secret(b"left over")
-            .expect("planted");
-    }
-    store.put("x", b"third").expect("puts");
-    // Windows' Credential Manager under load shows a deleted entry for a moment longer: each check waits, bounded, for the
-    // store to agree.
-    let gone = |user: String| {
-        let entry = store.entry(&user).expect("an entry");
-        (0..20).any(|_| {
-            let gone = entry.get_secret().is_err();
-            if !gone {
-                std::thread::sleep(std::time::Duration::from_millis(250));
-            }
-            gone
-        })
-    };
-    assert!(
-        gone(KeyringStore::chunk_user("x", 3, 2)),
-        "a chunk of the failed write was kept"
-    );
-    store.remove("x").expect("removes");
-    assert!(
-        gone(KeyringStore::chunk_user("x", 1, 0)),
-        "an old generation's chunk was kept"
-    );
-    assert!(store.get("x").expect("reads").is_none());
-}
-
-#[test]
-fn an_index_that_cannot_be_read_is_not_written_over() {
-    let store = KeyringStore::new(format!("in-memory.{}", line!()));
-    store.put("x", b"first").expect("puts");
-    store
-        .entry(&KeyringStore::index_user("x"))
-        .expect("an entry")
-        .set_secret(b"not an index")
-        .expect("damaged");
-    let refused = store.put("x", b"second");
-    let removed = store.remove("x");
-    assert!(refused.is_err(), "a damaged index was written over");
-    removed.expect("a damaged account can still be removed");
 }
 
 #[test]

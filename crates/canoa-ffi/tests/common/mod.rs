@@ -8,8 +8,8 @@ pub mod peer;
 #[path = "../../../canoa-host/src/test_isolation.rs"]
 pub mod isolation;
 
-/// Makes the process's environment the test's own: no login of the person's is read, every credential the host stores is kept in
-/// its memory (`CANOA_CREDENTIAL_STORE`) and out of the operating system's store, and a request to an address that is not loopback
+/// Makes the process's environment the test's own: no login of the person's is read, every credential the host stores is kept in a
+/// file of its home (`GUACARA_NO_REAL_STORE`) and out of the operating system's store, and a request to an address that is not loopback
 /// reaches a guard that ends the process. Done once, before the first host starts.
 pub fn memory_credentials() {
     isolation::ensure();

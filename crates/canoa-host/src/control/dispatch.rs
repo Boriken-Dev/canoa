@@ -889,6 +889,16 @@ pub(super) static ROUTES: &[Route] = &[
         Control::r_accounts,
     ),
     rpc(
+        "accounts/keep",
+        Access::Require(Grant::ConfigWrite),
+        Control::r_accounts,
+    ),
+    rpc(
+        "accounts/free",
+        Access::Require(Grant::Accounts),
+        Control::r_accounts,
+    ),
+    rpc(
         "accounts/entries",
         Access::Require(Grant::Accounts),
         Control::r_accounts,

@@ -423,6 +423,7 @@ fn offered(provides: &[&str], endpoint: bool) -> kind::Offered {
         id: "id".to_owned(),
         settings: None,
         route: None,
+        keeping: crate::config::AccountKeeping::default(),
     };
     ("a".to_owned(), account, info)
 }

@@ -1,5 +1,6 @@
-//! A connection's channel on an account: the account named in the answer to `initialize`, and, for an account whose
-//! credentials rotate, one session at a time, counted from what the provider answers and not from what the client asks.
+//! A connection's channel on an account: the account named in the answer to `initialize`; for a login that is for one session at a
+//! time, one, counted from what the provider answers and not from what the client asks; and for a session on a copy of the login, the
+//! host's own words when the copy ended.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
@@ -8,16 +9,19 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use coqui_transport::{Channel, Failure};
 use serde_json::{Value, json};
 
 use super::ACCOUNT_META;
+use super::copies::Copies;
 
 /// ACP's invalid-params code, which a refused session answers.
 const INVALID_PARAMS: i64 = -32602;
+/// ACP's code of a failure inside the agent.
+const INTERNAL_ERROR: i64 = -32603;
 /// How long an answer to the client waits for room before the client is taken to have stopped reading.
 const REPLY_LIMIT: Duration = Duration::from_secs(10);
 const REPLY_POLL: Duration = Duration::from_millis(20);
@@ -56,10 +60,13 @@ pub(crate) struct Gated<'a, C: Channel + ?Sized> {
     inner: &'a C,
     /// What to put under [`ACCOUNT_META`] in the answer to `initialize`: the account's name and kind.
     report: Option<Value>,
-    /// Whether the account's credentials rotate, so that a second session is refused.
+    /// Whether the account's login is for one session at a time, so that a second is refused.
     one_session: bool,
     reported: AtomicBool,
     sessions: Mutex<Sessions>,
+    /// The copies of the login the session runs on one of, and the turns under way on it.
+    copies: Option<Arc<Copies>>,
+    turns: Mutex<BTreeSet<String>>,
 }
 
 impl<'a, C: Channel + ?Sized> Gated<'a, C> {
@@ -71,6 +78,51 @@ impl<'a, C: Channel + ?Sized> Gated<'a, C> {
             one_session,
             reported: AtomicBool::new(false),
             sessions: Mutex::new(Sessions::default()),
+            copies: None,
+            turns: Mutex::default(),
+        }
+    }
+
+    /// This gate, answering a turn that failed because the copy it ran on ended in the host's words, which say why no new one came, and
+    /// not in the harness's, which know nothing of a copy.
+    pub(crate) fn on_copies(mut self, copies: Option<Arc<Copies>>) -> Self {
+        self.copies = copies;
+        self
+    }
+
+    /// The answer in the host's words, when `value` answers a turn that did not go on for want of a login.
+    // typed-boundary: free-form an answer of the agent's own, of which only the error is written
+    fn login_ended(&self, value: &Value) -> Option<Value> {
+        let copies = self.copies.as_ref()?;
+        if value.get("method").is_some() {
+            return None;
+        }
+        let id = value.get("id")?;
+        let mut turns = self.turns.lock().unwrap_or_else(PoisonError::into_inner);
+        if !turns.remove(&id.to_string()) {
+            return None;
+        }
+        drop(turns);
+        let refused = value["result"]["stopReason"] == "refusal";
+        if value.get("error").is_none() && !refused {
+            return None;
+        }
+        let words = copies.ended()?;
+        Some(json!({"jsonrpc": "2.0", "id": id, "error": {
+            "code": INTERNAL_ERROR, "message": words,
+        }}))
+    }
+
+    /// Notes a turn that `message` begins.
+    // typed-boundary: free-form any of the client's messages, of which only the method and the id are read
+    fn begins(&self, message: &[u8]) {
+        if self.copies.is_some()
+            && let Ok(value) = serde_json::from_slice::<Value>(message)
+            && value["method"] == "session/prompt"
+            && let Some(id) = value.get("id")
+        {
+            let mut turns = self.turns.lock().unwrap_or_else(PoisonError::into_inner);
+            turns.insert(id.to_string());
         }
     }
 
@@ -146,6 +198,9 @@ impl<C: Channel + ?Sized> Channel for Gated<'_, C> {
         if self.one_session && value.get("method").is_none() {
             self.answered(&value);
         }
+        if let Some(ended) = self.login_ended(&value) {
+            return self.inner.send(ended.to_string().as_bytes());
+        }
         let Some(report) = &self.report else {
             return self.inner.send(message);
         };
@@ -174,6 +229,7 @@ impl<C: Channel + ?Sized> Channel for Gated<'_, C> {
         let Some(message) = self.inner.receive(timeout)? else {
             return Ok(None);
         };
+        self.begins(&message);
         if !self.one_session {
             return Ok(Some(message));
         }
@@ -201,10 +257,10 @@ impl<C: Channel + ?Sized> Channel for Gated<'_, C> {
                 drop(sessions);
                 let answer = json!({"jsonrpc": "2.0", "id": id, "error": {
                     "code": INVALID_PARAMS,
-                    "message": "this account rotates its credentials, so one session at a time may use it: close the first before opening another",
+                    "message": "one session at a time may use this account's login: close the first before opening another",
                 }});
                 self.reply(answer.to_string().as_bytes())?;
-                tracing::info!("a second session was refused on an account that rotates");
+                tracing::info!("a second session was refused on a login that is for one at a time");
                 return Err(Failure::Timeout);
             }
             sessions.pending.insert(id.to_string(), pending);

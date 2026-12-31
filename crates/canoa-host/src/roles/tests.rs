@@ -19,7 +19,6 @@ use serde_json::{Value, json};
 use super::switch::{Hands, Idle, Imported, Mover, NOTICE_META, Switch, TurnEnd};
 use super::{Gather, MEMORY, pool_of};
 use crate::accounts::Accounts;
-use crate::accounts::store::FileStore;
 use crate::config::{Config, RoleMember};
 use crate::options::limits::Endpoints;
 use crate::pools::gather::tests::{Dir, login_of, standin};
@@ -159,7 +158,7 @@ fn world(work: Value, work2: Value) -> World {
 fn world_in(file: &str, work: Value, work2: Value) -> World {
     let dir = Dir::new();
     let root = dir.0.join("accounts");
-    let store = Accounts::with_store(root.clone(), Box::new(FileStore::new(root))).expect("opens");
+    let store = Accounts::in_files(&root);
     for (id, token) in [("id-work", "tok-work"), ("id-work2", "tok-work2")] {
         store
             .store_login(
@@ -692,8 +691,7 @@ mod hub {
     ) -> (Arc<Hub>, Arc<Told>, Arc<Store>, Dir) {
         let dir = Dir::new();
         let root = dir.0.join("accounts");
-        let store =
-            Accounts::with_store(root.clone(), Box::new(FileStore::new(root))).expect("opens");
+        let store = Accounts::in_files(&root);
         let history = Arc::new(Store::open(
             Some(dir.0.join("history")),
             crate::config::HistoryConfig::default(),
@@ -807,8 +805,7 @@ mod hub {
     fn serving(hub: &Arc<Hub>, file: &str, dir: &Dir) -> String {
         let config = Config::from_str_in(file, std::path::Path::new("")).expect("parses");
         let root = dir.0.join("accounts");
-        let store =
-            Accounts::with_store(root.clone(), Box::new(FileStore::new(root))).expect("opens");
+        let store = Accounts::in_files(&root);
         let role = &config.roles["planner"];
         let endpoints = Endpoints::default();
         let gather =

@@ -193,11 +193,9 @@ impl<'a> Keeper<'a> {
                 let home = self
                     .home
                     .ok_or("this host has no home to keep a secret in")?;
-                crate::accounts::keeping(self.config, home, &|service| {
-                    crate::accounts::store::probe(service)
-                })
-                .map(|(vault, entry, _)| (vault, entry))
-                .map_err(|error| error.0)
+                crate::accounts::keeping(self.config, home, &crate::secrets::rests::system_store)
+                    .map(|(vault, entry, _)| (vault, entry))
+                    .map_err(|error| error.0)
             })
             .as_ref()
             .map_err(Clone::clone)

@@ -716,6 +716,16 @@ pub(super) enum AccountsCommand {
         #[command(flatten)]
         config: ConfigArgs,
     },
+    /// End somebody's hold on an account's login, whichever program or computer has it, so that another may use it. A session of
+    /// theirs that still runs takes the login again within half a minute, unless somebody else has it by then.
+    Free {
+        /// The account's name.
+        name: String,
+        /// The hold, as `canoa accounts list` shows it.
+        hold: String,
+        #[command(flatten)]
+        config: ConfigArgs,
+    },
     /// Forget an account: its stored credential and its state, and its block in canoa.cfg. Nothing is signed out at the
     /// provider.
     Remove {

@@ -1,4 +1,4 @@
-//! Tests of the host's accounts: the stores, the newer-wins rule, the lease and the endpoint check.
+//! Tests of the host's accounts: where the logins rest, the newer-wins rule, the lease and the endpoint check.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
@@ -11,8 +11,6 @@ use std::time::SystemTime;
 
 use coqui_acp_api::{AccountKindInfo, AccountLoss, AccountRenewal, Credentials};
 
-use super::store::real_store::RealStore;
-use super::store::{FileStore, KeyringStore, SecretStore};
 use super::*;
 use crate::config::AccountConfig;
 
@@ -45,128 +43,8 @@ impl Drop for Dir {
     }
 }
 
-/// More than any one entry of the operating system's store holds: a Codex `auth.json` is several kilobytes.
-fn large() -> Vec<u8> {
-    (0..9_000_u32)
-        .map(|n| b'a' + u8::try_from(n % 26).expect("a letter"))
-        .collect()
-}
-
-#[test]
-fn the_file_store_round_trips_a_large_record_and_holds_no_plaintext() {
-    let dir = Dir::new();
-    let store = FileStore::new(&dir.0);
-    assert!(store.get("one").expect("reads").is_none());
-    let bytes = large();
-    store.put("one", &bytes).expect("writes");
-    assert_eq!(store.get("one").expect("reads"), Some(bytes.clone()));
-    for entry in fs::read_dir(&dir.0).expect("lists") {
-        let path = entry.expect("an entry").path();
-        let text = fs::read(&path).expect("reads");
-        assert!(
-            !text.windows(40).any(|window| window == &bytes[..40]),
-            "{} holds the record in the clear",
-            path.display()
-        );
-    }
-    store.put("one", b"shorter").expect("replaces");
-    assert_eq!(store.get("one").expect("reads"), Some(b"shorter".to_vec()));
-    store.remove("one").expect("removes");
-    assert!(store.get("one").expect("reads").is_none());
-    store.remove("one").expect("a second removal is no error");
-}
-
-#[test]
-fn a_sealed_file_does_not_open_under_another_account_or_another_key() {
-    let dir = Dir::new();
-    let store = FileStore::new(&dir.0);
-    store.put("one", b"secret").expect("writes");
-    let sealed = fs::read_dir(&dir.0)
-        .expect("lists")
-        .map(|entry| entry.expect("an entry").path())
-        .find(|path| path.extension().is_some_and(|ext| ext == "sealed"))
-        .expect("the sealed file");
-    // The same file under another id is another account's: its id is part of what is sealed.
-    let copy = FileStore::new(&dir.0).path_of("two");
-    fs::copy(&sealed, &copy).expect("copies");
-    assert!(store.get("two").is_err(), "opened under another id");
-    // Another key does not open it either.
-    let other = Dir::new();
-    fs::copy(&sealed, FileStore::new(&other.0).path_of("one")).expect("copies");
-    assert!(FileStore::new(&other.0).get("one").is_err());
-}
-
-#[cfg(unix)]
-#[test]
-fn the_file_store_keeps_its_key_and_files_to_the_owner() {
-    use std::os::unix::fs::PermissionsExt as _;
-    let dir = Dir::new();
-    let store = FileStore::new(&dir.0);
-    store.put("one", b"secret").expect("writes");
-    for entry in fs::read_dir(&dir.0).expect("lists") {
-        let path = entry.expect("an entry").path();
-        let mode = fs::metadata(&path).expect("metadata").permissions().mode();
-        assert_eq!(mode & 0o077, 0, "{} is readable by others", path.display());
-    }
-}
-
-/// The operating system's store, under a service of this run's own that is emptied afterwards, however the test ends. It
-/// needs a credential store, which a headless Linux has none of: there it is ignored, and the file store is the one tested.
-#[test]
-#[cfg_attr(
-    any(target_os = "linux", target_os = "macos"),
-    ignore = "needs the operating system's credential store: a Secret Service session on Linux, a default keychain on macOS (the test's HOME is a new folder, which has none)"
-)]
-fn the_operating_systems_store_round_trips_a_record_over_the_blob_limit() {
-    let real = RealStore::new();
-    let store = real.store();
-    let bytes = large();
-    store
-        .put("account-one", &bytes)
-        .unwrap_or_else(|error| panic!("the store refused a record: {error}"));
-    let read = store.get("account-one");
-    // Replacing leaves one generation, and removing leaves none.
-    let replaced = store.put("account-one", &bytes[..5_000]);
-    let after = store.get("account-one");
-    store.remove("account-one").expect("removes");
-    let gone = store.get("account-one");
-    assert_eq!(read.expect("reads"), Some(bytes.clone()));
-    replaced.expect("replaces");
-    assert_eq!(after.expect("reads"), Some(bytes[..5_000].to_vec()));
-    assert!(gone.expect("reads").is_none());
-}
-
-/// An account a store instance only read counts as shown to it: when the platform store then answers "no such credential"
-/// for its index, a put through that instance refuses rather than writing generation 1 over the live record.
-#[test]
-fn a_store_that_only_read_an_account_does_not_write_over_it_when_its_index_goes_missing() {
-    let service = format!("in-memory.{}", line!());
-    let writer = KeyringStore::new(service.clone());
-    let reader = KeyringStore::new(service);
-    writer.put("account-read", b"first").expect("writes");
-    assert_eq!(
-        reader.get("account-read").expect("reads"),
-        Some(b"first".to_vec())
-    );
-    // The index entry alone goes, as it reads when the platform store answers a miss under load.
-    writer
-        .entry(&KeyringStore::index_user("account-read"))
-        .expect("an entry")
-        .delete_credential()
-        .expect("deletes the index");
-    let refused = reader.put("account-read", b"second");
-    assert!(
-        refused.is_err(),
-        "a put wrote generation 1 over an account the instance had read"
-    );
-}
-
 fn accounts(dir: &Dir) -> Arc<Accounts> {
-    Accounts::with_store(
-        dir.0.join("accounts"),
-        Box::new(FileStore::new(dir.0.join("accounts"))),
-    )
-    .expect("opens")
+    Accounts::in_files(&dir.0.join("accounts"))
 }
 
 fn credentials(access: &str) -> Credentials {
@@ -185,6 +63,11 @@ fn renewal(
     let mut renewal = AccountRenewal::new(id, from, sequence, credentials(access));
     renewal.expires_at = expires.map(str::to_owned);
     renewal
+}
+
+/// The one credential of `record` these tests keep.
+fn held(record: &Record) -> &str {
+    record.parts["credentials_file"].expose()
 }
 
 fn stored(accounts: &Accounts, id: &str) -> Record {
@@ -215,11 +98,12 @@ fn a_lost_login_marks_the_account_and_keeps_the_stored_copy_for_the_next_start()
     accounts.lost(
         1,
         "a",
+        1,
         &AccountLoss::new("a", 1, "the harness deleted its login"),
     );
     let record = stored(&accounts, "a");
     assert!(record.needs_sign_in);
-    assert_eq!(record.credentials["credentials_file"], "{\"access\":\"1\"}");
+    assert_eq!(held(&record), "{\"access\":\"1\"}");
 
     // The next start is handed the stored copy.
     let config = config("a");
@@ -267,7 +151,9 @@ fn an_account_that_rotates_is_held_by_one_connection_at_a_time() {
         Runs::plain("claude"),
         "the second",
     ) {
-        Err(Refusal::InUse(holder)) => assert_eq!(holder, "the first"),
+        Err(Refusal::InUse(holder)) => {
+            assert!(holder.starts_with("the first (Canoa on "), "{holder}")
+        }
         other => panic!("a second holder: {other:?}"),
     }
     assert!(accounts.held("a"));
@@ -287,6 +173,10 @@ fn an_account_that_rotates_is_held_by_one_connection_at_a_time() {
     drop(second);
 
     // A kind that does not rotate is shared.
+    accounts
+        .store_login("b", &credentials("1"), None)
+        .expect("stored");
+    let config = self::config("b");
     let mut shared = AccountKindInfo::new("claude-login", "Claude");
     shared.state_dir = true;
     let one = accounts
@@ -445,22 +335,8 @@ fn config(id: &str) -> AccountConfig {
         id: id.to_owned(),
         settings: None,
         route: None,
+        keeping: crate::config::AccountKeeping::default(),
     }
-}
-
-/// What the chunking is for: Windows' Credential Manager holds at most 2560 bytes in one credential.
-#[cfg(windows)]
-#[test]
-fn windows_refuses_one_credential_over_2560_bytes() {
-    let real = RealStore::new();
-    let _turn = super::store::one_at_a_time();
-    let entry = real.store().entry("limit").expect("an entry");
-    let at_limit = entry.set_secret(&vec![b'x'; 2560]);
-    let _ = entry.delete_credential();
-    let over = entry.set_secret(&vec![b'x'; 2561]);
-    let _ = entry.delete_credential();
-    at_limit.expect("2560 bytes are held");
-    assert!(over.is_err(), "2561 bytes were held in one credential");
 }
 
 mod more;
@@ -491,73 +367,14 @@ fn directories_made_at_the_same_moment_are_different() {
     assert_eq!(distinct.len(), made.len(), "two directories got one name");
 }
 
-/// A read of a stored account while another thread writes it over never fails and never finds it gone.
-#[test]
-fn a_file_account_read_while_it_is_written_over_is_always_there() {
-    const READERS: usize = 4;
-    const WRITES: usize = 2_000;
-    let dir = Dir::new();
-    let store = FileStore::new(&dir.0);
-    store.put("one", b"first").expect("written");
-    let writing = std::sync::atomic::AtomicBool::new(true);
-    let failures = std::sync::Mutex::new(Vec::new());
-    let reads = AtomicU64::new(0);
-    std::thread::scope(|scope| {
-        for _ in 0..READERS {
-            scope.spawn(|| {
-                while writing.load(Ordering::Relaxed) {
-                    reads.fetch_add(1, Ordering::Relaxed);
-                    match store.get("one") {
-                        Ok(Some(_)) => {}
-                        other => failures
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner)
-                            .push(format!("{other:?}")),
-                    }
-                }
-            });
-        }
-        // The readers stop whatever way the writer ends, so a failed write is reported and never leaves them spinning.
-        struct Done<'a>(&'a std::sync::atomic::AtomicBool);
-        impl Drop for Done<'_> {
-            fn drop(&mut self) {
-                self.0.store(false, Ordering::Relaxed);
-            }
-        }
-        let _done = Done(&writing);
-        let deadline = std::time::Instant::now() + core::time::Duration::from_secs(300);
-        for round in 0..WRITES {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "only {round} of {WRITES} writes finished in 300 s"
-            );
-            store
-                .put("one", format!("round {round}").as_bytes())
-                .unwrap_or_else(|error| panic!("write {round} failed: {error:?}"));
-        }
-    });
-    let failures = failures
-        .into_inner()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    assert!(
-        failures.is_empty(),
-        "{} of {} reads failed, first: {:?}",
-        failures.len(),
-        reads.load(Ordering::Relaxed),
-        failures.first()
-    );
-}
-
 fn a_record() -> Record {
     let mut record = Record::default();
-    record.revision = 3;
+    record.parts = parts_of(&credentials("3"));
     record
 }
 
-fn no_bus(_: &str) -> Result<(), StoreError> {
-    Err(StoreError(
-        "the operating system's credential store is not available (no session bus)".into(),
-    ))
+fn no_bus() -> Result<(), String> {
+    Err("the operating system's credential store is not available (no session bus)".to_owned())
 }
 
 /// The configuration a host with `text` for canoa.cfg has.
@@ -566,7 +383,7 @@ fn config_of(text: &str) -> crate::config::Config {
 }
 
 #[test]
-fn auto_keeps_accounts_in_sealed_files_and_says_why_when_the_store_does_not_answer() {
+fn auto_keeps_accounts_in_a_sealed_file_and_says_why_when_the_store_does_not_answer() {
     let dir = Dir::new();
     let accounts = Accounts::open_probing(&config_of(""), &dir.0, &no_bus).expect("opens on files");
     let note = accounts.note().expect("a note");
@@ -576,12 +393,13 @@ fn auto_keeps_accounts_in_sealed_files_and_says_why_when_the_store_does_not_answ
     );
     assert!(note.contains("no session bus"), "{note}");
     assert!(accounts.save("one", &a_record()).is_ok());
-    assert_eq!(
-        accounts.load("one").expect("reads").expect("held").revision,
-        3
+    assert_eq!(held(&stored(&accounts, "one")), "{\"access\":\"3\"}");
+    assert!(holds_a_vault(&dir.0));
+    let sealed = fs::read(dir.0.join("secrets").join("vault.guacara")).expect("read");
+    assert!(
+        !sealed.windows(6).any(|part| part == b"access"),
+        "in the clear"
     );
-    assert!(holds_secret_files_in(&dir.0));
-    assert!(!holds_files_in(&dir.0), "the earlier folder is not written");
 }
 
 #[test]
@@ -624,55 +442,10 @@ accounts = \"file\"
 #[test]
 fn auto_uses_the_operating_systems_store_when_it_answers() {
     let dir = Dir::new();
-    let accounts = Accounts::open_probing(&config_of(""), &dir.0, &|_| Ok(())).expect("opens");
+    let accounts = Accounts::open_probing(&config_of(""), &dir.0, &|| Ok(())).expect("opens");
     assert!(accounts.note().is_none());
     // Nothing is written to the operating system's store: the choice is what is checked.
-    assert_eq!(accounts.store.describe(), "a secret provider's store");
-}
-
-#[test]
-fn accounts_kept_before_the_move_are_moved_into_the_provider_when_they_are_first_read_and_keep_working()
- {
-    let dir = Dir::new();
-    // An earlier host's sealed file in the accounts folder.
-    let earlier = FileStore::new(dir.0.join("accounts"));
-    let mut record = a_record();
-    record
-        .credentials
-        .insert("TOKEN".to_owned(), "an-earlier-secret-zq9".to_owned());
-    earlier
-        .put("one", &serde_json::to_vec(&record).expect("a record"))
-        .expect("kept by the earlier host");
-    assert!(holds_files_in(&dir.0));
-    let accounts = Accounts::open_probing(
-        &config_of("[secrets]\naccounts = \"file\"\n"),
-        &dir.0,
-        &no_bus,
-    )
-    .expect("opens");
-    let read = accounts.load("one").expect("reads").expect("still held");
-    assert_eq!(read.revision, 3);
-    assert_eq!(
-        read.credentials.get("TOKEN").map(String::as_str),
-        Some("an-earlier-secret-zq9")
-    );
-    assert!(!holds_files_in(&dir.0), "the earlier copy is gone");
-    assert!(holds_secret_files_in(&dir.0), "the provider holds it now");
-    // It is read from the provider from now on, and is no more where it was.
-    assert!(earlier.get("one").expect("asks").is_none());
-    assert_eq!(
-        accounts.load("one").expect("reads").expect("held").revision,
-        3
-    );
-    // Removing an account clears the provider and any place that still held it.
-    earlier
-        .put("two", &serde_json::to_vec(&a_record()).expect("a record"))
-        .expect("another");
-    accounts.forget_credentials("one").expect("forgotten");
-    accounts.forget_credentials("two").expect("forgotten");
-    assert!(accounts.load("one").expect("reads").is_none());
-    assert!(accounts.load("two").expect("reads").is_none());
-    assert!(earlier.get("two").expect("asks").is_none());
+    assert_eq!(accounts.entry, "system");
 }
 
 #[test]
@@ -693,114 +466,15 @@ fn an_explicit_file_choice_is_noted_and_an_entry_the_person_made_is_not() {
     let other = Dir::new();
     let folder = other.0.join("mine");
     let text = format!(
-        "[secrets]\naccounts = \"mine\"\n[secrets.providers.mine]\nprovider = \"file\"\ndirectory = {:?}\n",
+        "[secrets]\naccounts = \"mine\"\n[secrets.providers.mine]\nprovider = \"file\"\npath = {:?}\ncreate = true\n",
         folder.to_string_lossy().replace('\\', "/")
     );
     let chosen = Accounts::open_probing(&config_of(&text), &other.0, &no_bus).expect("opens");
     assert!(chosen.note().is_none());
-    chosen.save("one", &a_record()).expect("saved");
-    assert!(store::holds_files(&folder), "it rests where the entry says");
-    assert!(!holds_secret_files_in(&other.0));
-}
-
-/// An earlier host's record in the operating system's store, under the service of this home alone, is moved the same way. The entry is
-/// made for the test, under a service nothing else uses, and is gone when it ends.
-#[test]
-#[cfg_attr(
-    target_os = "linux",
-    ignore = "needs the operating system's credential store: a Secret Service session on Linux"
-)]
-fn an_account_the_operating_systems_store_held_under_the_homes_own_service_is_moved_too() {
-    let dir = Dir::new();
-    let earlier = KeyringStore::new(store::service_for(&dir.0));
-    let mut record = a_record();
-    record
-        .credentials
-        .insert("TOKEN".to_owned(), "an-os-secret-zq9".to_owned());
-    earlier
-        .put("one", &serde_json::to_vec(&record).expect("a record"))
-        .expect("the operating system's store holds a record");
-    let accounts = Accounts::open_probing(
-        &config_of("[secrets]\naccounts = \"file\"\n"),
-        &dir.0,
-        &no_bus,
-    )
-    .expect("opens");
-    let read = accounts.load("one").expect("reads").expect("still held");
-    assert_eq!(
-        read.credentials.get("TOKEN").map(String::as_str),
-        Some("an-os-secret-zq9")
-    );
-    assert!(
-        earlier.get("one").expect("asks").is_none(),
-        "the earlier copy is gone"
-    );
-    assert!(holds_secret_files_in(&dir.0));
-    accounts.forget_credentials("one").expect("forgotten");
-}
-
-/// Two homes of one user, the same account id in both: each keeps its own value and lists only its own secrets, since the operating
-/// system's store is kept under a service of the home. The entries are made under services of these homes alone and removed.
-#[test]
-#[cfg_attr(
-    target_os = "linux",
-    ignore = "needs the operating system's credential store: a Secret Service session on Linux"
-)]
-fn two_homes_with_the_same_account_id_keep_separate_values_and_list_only_their_own() {
-    use crate::secrets::catalog::Catalog;
-    use crate::secrets::vault::Vault;
-
-    let first = Dir::new();
-    let second = Dir::new();
-    let text = "[secrets]\naccounts = \"system\"\n";
-    let open =
-        |home: &Dir| Accounts::open_probing(&config_of(text), &home.0, &|_| Ok(())).expect("opens");
-    let (a, b) = (open(&first), open(&second));
-    let record = |revision: u64, token: &str| {
-        let mut record = a_record();
-        record.revision = revision;
-        record
-            .credentials
-            .insert("TOKEN".to_owned(), token.to_owned());
-        record
-    };
-    a.save("alone-a", &record(1, "first-home-zq9"))
-        .expect("the operating system's store holds a record");
-    a.save("same", &record(1, "first-home-zq9")).expect("saved");
-    b.save("alone-b", &record(2, "second-home-zq9"))
-        .expect("saved");
-    b.save("same", &record(2, "second-home-zq9"))
-        .expect("saved");
-    let token = |accounts: &Accounts| {
-        accounts
-            .load("same")
-            .expect("reads")
-            .expect("held")
-            .credentials
-            .get("TOKEN")
-            .cloned()
-    };
-    assert_eq!(token(&a).as_deref(), Some("first-home-zq9"));
-    assert_eq!(token(&b).as_deref(), Some("second-home-zq9"));
-    let listed = |home: &Dir| {
-        let vault = Vault::standalone(Catalog::built_in(), config_of(text).secrets, &home.0);
-        let mut names: Vec<String> = vault
-            .rows()
-            .into_iter()
-            .filter(|row| row.provider == "system")
-            .map(|row| row.name)
-            .collect();
-        names.sort();
-        names
-    };
-    assert_eq!(listed(&first), ["accounts/alone-a", "accounts/same"]);
-    assert_eq!(listed(&second), ["accounts/alone-b", "accounts/same"]);
-    for (accounts, ids) in [(&a, ["alone-a", "same"]), (&b, ["alone-b", "same"])] {
-        for id in ids {
-            accounts.forget_credentials(id).expect("forgotten");
-        }
-    }
-    assert!(listed(&first).is_empty() && listed(&second).is_empty());
+    // It is opened with a password of the person's, which nobody gave here.
+    let locked = chosen.save("one", &a_record()).expect_err("locked");
+    assert!(!locked.to_string().is_empty());
+    assert!(!holds_a_vault(&other.0));
 }
 
 #[test]
@@ -811,8 +485,8 @@ fn the_sealed_files_are_under_the_home_of_the_host_that_keeps_them() {
     let a = Accounts::open_probing(&config_of(text), &first.0, &no_bus).expect("opens");
     let b = Accounts::open_probing(&config_of(text), &second.0, &no_bus).expect("opens");
     a.save("same", &a_record()).expect("saved");
-    assert!(holds_secret_files_in(&first.0));
-    assert!(!holds_secret_files_in(&second.0));
+    assert!(holds_a_vault(&first.0));
+    assert!(!holds_a_vault(&second.0));
     assert!(b.load("same").expect("reads").is_none());
 }
 
@@ -834,13 +508,9 @@ fn an_entry_that_keeps_nothing_it_is_given_cannot_hold_the_accounts() {
     assert!(unknown.is_err());
 }
 
-fn holds_files_in(home: &std::path::Path) -> bool {
-    store::holds_files(&home.join("accounts"))
-}
-
-/// Whether the home's folder for sealed secrets holds one.
-fn holds_secret_files_in(home: &std::path::Path) -> bool {
-    store::holds_files(&home.join("secrets"))
+/// Whether the home's own vault is there.
+fn holds_a_vault(home: &std::path::Path) -> bool {
+    home.join("secrets").join("vault.guacara").is_file()
 }
 
 #[test]
@@ -943,6 +613,7 @@ fn a_harness_is_given_the_address_and_the_key_form_the_account_names_for_the_sta
             .expect("a table"),
         )),
         route: None,
+        keeping: crate::config::AccountKeeping::default(),
     };
     let catalog = |standard: &str, credential: &str| {
         let mut catalog = AccountCatalog::new();
@@ -957,6 +628,7 @@ fn a_harness_is_given_the_address_and_the_key_form_the_account_names_for_the_sta
             harness,
             catalog: Some(catalog),
             makers: None,
+            provider: None,
         };
         let held = accounts
             .begin("gw", &account, &info, runs, "holder")
@@ -989,32 +661,6 @@ fn a_harness_is_given_the_address_and_the_key_form_the_account_names_for_the_sta
     let (settings, keys) = run("claude", &catalog("anthropic-api", "api_key"));
     assert_eq!(settings, json!({"base_url": "https://gw.example"}));
     assert_eq!(keys, ["auth_token"], "the key as a bearer token");
-}
-
-/// A name that is absent while a file made beside it is still there is a write in progress, not a missing account.
-#[test]
-fn a_file_account_absent_while_its_replacement_is_being_put_in_place_is_waited_for() {
-    let dir = Dir::new();
-    let store = FileStore::new(&dir.0);
-    store.put("one", b"first").expect("written");
-    let path = store.path_of("one");
-    let beside = dir.0.join(format!(
-        "{}.tmp.1",
-        path.file_stem().expect("a stem").to_string_lossy()
-    ));
-    let sealed = fs::read(&path).expect("read");
-    fs::write(&beside, &sealed).expect("beside");
-    fs::remove_file(&path).expect("absent");
-    std::thread::scope(|scope| {
-        scope.spawn(|| {
-            std::thread::sleep(core::time::Duration::from_millis(150));
-            fs::rename(&beside, &path).expect("put in place");
-        });
-        assert_eq!(store.get("one").expect("read"), Some(b"first".to_vec()));
-    });
-    // With nothing beside it, an absent file is an account that is not there.
-    fs::remove_file(&path).expect("removed");
-    assert_eq!(store.get("one").expect("read"), None);
 }
 
 #[test]

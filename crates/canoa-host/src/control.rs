@@ -1447,6 +1447,7 @@ fn serve_requests<'scope, 'env, C: Channel>(
 use canoa::owned_files::restrict;
 pub(crate) use canoa::owned_files::{owned_dir, owned_file, private_dir};
 
+mod account_keeping;
 pub(crate) mod accounts;
 mod accounts_rows;
 #[cfg(test)]

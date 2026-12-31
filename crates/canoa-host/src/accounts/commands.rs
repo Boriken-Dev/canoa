@@ -192,16 +192,27 @@ pub(crate) fn accounts_of(cfg: Cfg<'_>) -> Result<Arc<Accounts>, Failed> {
     Accounts::open(cfg.config, cfg.home.dir()).map_err(|error| Failed::run(error.to_string()))
 }
 
-fn state_of(
-    accounts: &Accounts,
-    account: &AccountConfig,
-) -> (String, u64, Option<String>, Option<super::Record>) {
+/// How an account's login stands.
+#[derive(Default)]
+struct Stands {
+    state: String,
+    revision: u64,
+    record: Option<super::Record>,
+    holders: Vec<super::Holding>,
+}
+
+fn state_of(accounts: &Accounts, account: &AccountConfig) -> Stands {
+    let only = |state: String| Stands {
+        state,
+        ..Stands::default()
+    };
     if account.kind == coqui_acp_api::HARNESS_LOGIN {
-        return ("signed in where it runs".to_owned(), 0, None, None);
+        return only("signed in where it runs".to_owned());
     }
     match accounts.load(&account.id) {
-        Ok(None) => ("needs sign-in".to_owned(), 0, None, None),
+        Ok(None) => only("needs sign-in".to_owned()),
         Ok(Some(record)) => {
+            let holders = accounts.holders(&account.id).unwrap_or_default();
             let state = if record.needs_sign_in {
                 "needs sign-in"
             } else if accounts.held(&account.id) {
@@ -209,14 +220,14 @@ fn state_of(
             } else {
                 "signed in"
             };
-            (
-                state.to_owned(),
-                record.revision,
-                record.expires_at.clone(),
-                Some(record),
-            )
+            Stands {
+                state: state.to_owned(),
+                revision: accounts.number_of(&account.id, &record.revision),
+                record: Some(record),
+                holders,
+            }
         }
-        Err(error) => (format!("unreadable: {error}"), 0, None, None),
+        Err(error) => only(format!("unreadable: {error}")),
     }
 }
 
@@ -266,6 +277,20 @@ pub(crate) struct Row {
     pub(crate) note: Option<String>,
     /// The network route the account's own requests leave by; `None` for the host's.
     pub(crate) route: Option<String>,
+    /// The entry of `[secrets.providers]` and the item that keep the login, when canoa.cfg names them for this account.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) vault: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) item: Option<String>,
+    /// How many may use the login at once, as canoa.cfg says, else as the login does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) uses_at_once: Option<u64>,
+    /// Whether sessions run on copies that cannot renew the login.
+    #[serde(skip_serializing_if = "core::ops::Not::not")]
+    pub(crate) session_copies: bool,
+    /// Who holds the login now, here and on other computers that share its vault.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) holders: Vec<super::Holding>,
     /// Whether this saved account matches the CLI's login of the same harness.
     #[serde(skip_serializing_if = "core::ops::Not::not")]
     pub(crate) machine_login: bool,
@@ -318,7 +343,14 @@ fn rows_of(cfg: Cfg<'_>, accounts: &Arc<Accounts>) -> Vec<Row> {
         .accounts
         .iter()
         .map(|(name, account)| {
-            let (state, revision, expires_at, record) = state_of(accounts, account);
+            let Stands {
+                state,
+                revision,
+                record,
+                holders,
+            } = state_of(accounts, account);
+            let said_uses = record.as_ref().and_then(|record| record.uses_at_once);
+            let expires_at = record.as_ref().and_then(|record| record.expires_at.clone());
             let kind = catalogs.kind(account);
             let made = catalogs.made(&account.kind).map(|(made, _)| made);
             let agent = made.as_ref().and_then(|made| made.harness.clone());
@@ -326,14 +358,14 @@ fn rows_of(cfg: Cfg<'_>, accounts: &Arc<Accounts>) -> Vec<Row> {
                 let harness = agent.as_deref()?;
                 let record = record.as_ref().filter(|record| !record.needs_sign_in)?;
                 let file = LoginFile::of(harness, &account.kind)?;
-                let saved = record.credentials.get(file.credential());
+                let saved = record.parts.get(file.credential());
                 let local = machine_files.entry(file).or_insert_with(|| {
                     matches!(catalogs.login(harness), Some(kind::Login::SignedIn(None)))
                         .then(|| file.machine())
                 });
                 Some(local.as_ref()?.matches(
                     file,
-                    saved.map(String::as_str),
+                    saved.map(|saved| saved.expose().as_str()),
                     &accounts.state_dir(&account.id),
                 ))
             })()
@@ -397,13 +429,18 @@ fn rows_of(cfg: Cfg<'_>, accounts: &Arc<Accounts>) -> Vec<Row> {
                 via: None,
                 note: None,
                 route: account.route.clone(),
+                vault: account.keeping.vault.clone(),
+                item: account.keeping.item.clone(),
+                uses_at_once: account.keeping.uses_at_once.or(said_uses),
+                session_copies: account.keeping.session_copies,
+                holders,
                 machine_login,
             }
         })
         .collect();
     for (harness, kind) in catalogs.locals() {
         let account = AccountConfig::local(&harness);
-        let (state, revision, expires_at, _) = state_of(accounts, &account);
+        let stands = state_of(accounts, &account);
         let login = catalogs.login(&harness);
         let (via, note) = login
             .as_ref()
@@ -417,15 +454,20 @@ fn rows_of(cfg: Cfg<'_>, accounts: &Arc<Accounts>) -> Vec<Row> {
             agent: Some(harness.clone()),
             fits: vec![harness],
             unfit: Vec::new(),
-            state,
-            revision,
-            expires_at,
+            state: stands.state,
+            revision: stands.revision,
+            expires_at: None,
             automatic: true,
             via,
             note,
             warnings: Vec::new(),
             disabled: None,
             route: None,
+            vault: None,
+            item: None,
+            uses_at_once: None,
+            session_copies: false,
+            holders: Vec::new(),
             machine_login: false,
         });
     }
@@ -546,6 +588,12 @@ pub(crate) fn list(env: &Env<'_>, format: Format) -> Result<(), Failed> {
             for warning in &row.warnings {
                 env.front
                     .print(&format!("non-default: {warning}"))
+                    .map_err(Failed::run)?;
+            }
+            for holder in &row.holders {
+                let does = if holder.renews { "renewed" } else { "used" };
+                env.front
+                    .print(&format!("  {does} by {}, hold {}", holder.name, holder.id))
                     .map_err(Failed::run)?;
             }
         }
@@ -894,7 +942,16 @@ pub(crate) fn add_with(
     let id = new_id()?;
     let expires = outcome.expires_at.clone();
     accounts
-        .store_login(&id, outcome.credentials.expose(), expires)
+        .keep_signed_in(
+            &id,
+            super::Signed {
+                name,
+                kind: &outcome.kind,
+                username: outcome.label.as_deref(),
+            },
+            outcome.credentials.expose(),
+            expires,
+        )
         .map_err(|error| Failed::run(error.to_string()))?;
     let account = AccountConfig {
         owner: None,
@@ -902,6 +959,7 @@ pub(crate) fn add_with(
         id: id.clone(),
         settings: (!settings.is_empty()).then(|| Settings::new(settings)),
         route: None,
+        keeping: crate::config::AccountKeeping::default(),
     };
     if let Err(failed) = append_account(
         &crate::config_store::FileStore::at(cfg.config_path),
@@ -1013,8 +1071,13 @@ pub(crate) fn login_with(
         )));
     }
     accounts
-        .store_login(
+        .keep_signed_in(
             &account.id,
+            super::Signed {
+                name,
+                kind: &account.kind,
+                username: outcome.label.as_deref(),
+            },
             outcome.credentials.expose(),
             outcome.expires_at.clone(),
         )
@@ -1040,6 +1103,33 @@ pub(crate) fn remove(env: &Env<'_>, name: &str) -> Result<(), Failed> {
     env.front
         .print(&format!("removed {name}"))
         .map_err(Failed::run)
+}
+
+pub(crate) fn free(env: &Env<'_>, name: &str, holder: &str) -> Result<(), Failed> {
+    free_with(env.cfg(), name, holder)?;
+    env.front
+        .print(&format!("freed {name} of {holder}"))
+        .map_err(Failed::run)
+}
+
+/// Ends the hold `holder` of the login of the account `name`, whichever program or computer has it. A session that still runs takes
+/// its use again with its next extension, unless somebody else has it by then.
+pub(crate) fn free_with(cfg: Cfg<'_>, name: &str, holder: &str) -> Result<(), Failed> {
+    let account = cfg
+        .config
+        .accounts
+        .get(name)
+        .ok_or_else(|| Failed::usage(format!("no account called {name}")))?;
+    let accounts = accounts_of(cfg)?;
+    let holders = accounts.holders(&account.id);
+    let holders = holders.map_err(|error| Failed::run(error.to_string()))?;
+    if !holders.iter().any(|each| each.id == holder) {
+        return Err(Failed::usage(format!(
+            "nobody holds the login of {name} as {holder}: the account's list says who does"
+        )));
+    }
+    let freed = accounts.free(&account.id, holder);
+    freed.map_err(|error| Failed::run(error.to_string()))
 }
 
 /// Removes the account `name`, which no entry may offer and no connection may hold.

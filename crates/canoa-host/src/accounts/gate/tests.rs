@@ -187,3 +187,26 @@ fn an_account_that_does_not_rotate_has_no_limit() {
         answers(&gate, &opened(id, &format!("s{id}")));
     }
 }
+
+#[test]
+fn a_turn_that_failed_because_the_copy_ended_is_answered_in_the_hosts_words() {
+    let (_kept, copies) = crate::accounts::copies::tests::ended();
+    let memory = Memory::default();
+    let gate = Gated::new(&memory, None, false).on_copies(Some(copies));
+    let failed = |id: u64| json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32603, "message": "Log out and sign in again."}});
+    let prompt = request(1, "session/prompt", &json!({"sessionId": "s"}));
+    assert!(client_sends(&gate, &memory, &prompt));
+    answers(&gate, &failed(1));
+    // An answer to anything else is the agent's own.
+    let other = request(2, "session/set_mode", &json!({"sessionId": "s"}));
+    assert!(client_sends(&gate, &memory, &other));
+    answers(&gate, &failed(2));
+    let sent = memory.sent.lock().unwrap_or_else(PoisonError::into_inner);
+    let said = sent[0]["error"]["message"].as_str().expect("words");
+    assert!(
+        said.contains("account work") && said.contains("the service says no"),
+        "{said}"
+    );
+    assert!(!said.contains("Log out"), "{said}");
+    assert_eq!(sent[1]["error"]["message"], "Log out and sign in again.");
+}

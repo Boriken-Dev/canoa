@@ -18,7 +18,6 @@ use coqui_acp_api::{
 use super::{Interaction, SignInError, logged, sign_in};
 use crate::accounts::Accounts;
 use crate::accounts::commands::Signing;
-use crate::accounts::store::FileStore;
 use crate::config::{AccountConfig, Config, Settings};
 use crate::makers::Makers;
 use crate::network::tests::Dir;
@@ -231,6 +230,7 @@ fn account(route: Option<&str>) -> AccountConfig {
         id: "id-one".to_owned(),
         settings: None,
         route: route.map(str::to_owned),
+        keeping: crate::config::AccountKeeping::default(),
     }
 }
 
@@ -240,11 +240,7 @@ fn signed_in(
     spec: impl Into<Option<SpawnSpec>>,
 ) -> Result<String, String> {
     let dir = Dir::new("login-route");
-    let accounts = Accounts::with_store(
-        dir.0.join("accounts"),
-        Box::new(FileStore::new(dir.0.join("accounts"))),
-    )
-    .expect("opens");
+    let accounts = Accounts::in_files(&dir.0.join("accounts"));
     let provider = Printing(spec.into());
     let makers = Makers::default();
     let signing = Signing {
@@ -346,11 +342,7 @@ fn a_repeat_sign_in_hands_the_provider_the_accounts_own_settings() {
     let mut stored = account(None);
     stored.settings =
         Some(Settings::from_json(settings.as_object().expect("an object")).expect("settings"));
-    let accounts = Accounts::with_store(
-        dir.0.join("accounts"),
-        Box::new(FileStore::new(dir.0.join("accounts"))),
-    )
-    .expect("opens");
+    let accounts = Accounts::in_files(&dir.0.join("accounts"));
     let makers = Makers::default();
     let given = |account: Option<(&Config, &AccountConfig)>| {
         sign_in(

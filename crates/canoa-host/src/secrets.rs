@@ -23,6 +23,7 @@ mod closed;
 mod guacara_tests;
 pub(crate) mod handle;
 pub(crate) mod prompt;
+pub(crate) mod rests;
 #[cfg(test)]
 pub(crate) mod safe;
 #[cfg(test)]

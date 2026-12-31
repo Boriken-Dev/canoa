@@ -16,7 +16,6 @@ use coqui_acp_api::{LoginPrompter as _, ProcessSpawner as _};
 use coqui_acp_litellm::standin::{self, Proxy, VIRTUAL_KEY};
 
 use crate::accounts::Accounts;
-use crate::accounts::store::FileStore;
 use crate::config::Config;
 use crate::kind;
 use crate::options::limits::Endpoints;
@@ -80,7 +79,7 @@ fn one_litellm_account_runs_both_harnesses_on_one_budget_and_a_spent_budget_stop
     let proxy = Proxy::start();
     let dir = Dir::new();
     let root = dir.0.join("accounts");
-    let store = Accounts::with_store(root.clone(), Box::new(FileStore::new(root))).expect("opens");
+    let store = Accounts::in_files(&root);
     // What a sign-in made: the key, and what renews it.
     store
         .store_login(
@@ -234,7 +233,7 @@ fn a_key_the_proxy_stopped_accepting_is_renewed_by_the_host_through_the_refresh_
     let proxy = Arc::new(Proxy::start());
     let dir = Dir::new();
     let root = dir.0.join("accounts");
-    let store = Accounts::with_store(root.clone(), Box::new(FileStore::new(root))).expect("opens");
+    let store = Accounts::in_files(&root);
     let request = coqui_acp_api::LoginRequest::new("litellm-sso", "unused").inputs(
         guatiao_serde::from_serde(serde_json::json!({"base_url": proxy.address}))
             .expect("settings"),
@@ -268,14 +267,20 @@ fn a_key_the_proxy_stopped_accepting_is_renewed_by_the_host_through_the_refresh_
     // What the host holds now is the renewed key and the next refresh token.
     let stored = store.load("id-lite").expect("reads").expect("a record");
     assert_eq!(
-        stored.credentials.get("api_key").map(String::as_str),
+        stored
+            .parts
+            .get("api_key")
+            .map(|part| part.expose().as_str()),
         Some("sk-issued-2")
     );
     assert_eq!(
-        stored.credentials.get("refresh_token").map(String::as_str),
+        stored
+            .parts
+            .get("refresh_token")
+            .map(|part| part.expose().as_str()),
         Some("refresh-2")
     );
-    assert_eq!(stored.revision, 2, "the sign-in, then the renewal");
+    assert_eq!(stored.revision, "2", "the sign-in, then the renewal");
     let lines: Vec<String> = proxy.seen().iter().map(|each| each.line.clone()).collect();
     assert_eq!(
         lines.iter().filter(|line| *line == "POST /token").count(),

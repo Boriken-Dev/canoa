@@ -384,13 +384,24 @@ impl Accounts {
             }
             "accounts/list" => {
                 let rows = commands::rows(cfg).map_err(|failed| refusal(&failed))?;
-                Ok(reply(&super::accounts_rows::Listed { accounts: &rows }))
+                Ok(reply(&super::accounts_rows::Listed {
+                    accounts: &rows,
+                    vaults: crate::accounts::vaults(&config, &self.home),
+                }))
             }
             "accounts/remove" => {
                 let RemoveParams { name } = read(method, params)?;
                 commands::remove_with(cfg, &name).map_err(|failed| refusal(&failed))?;
                 Ok(reply(&Removed { removed: true }))
             }
+            "accounts/keep" => super::account_keeping::keep(
+                &crate::config_store::LayeredStore::of(&self.layers),
+                cfg,
+                read(method, params)?,
+            )
+            .map(|answer| reply(&answer)),
+            "accounts/free" => super::account_keeping::free(cfg, &read(method, params)?)
+                .map(|answer| reply(&answer)),
             "accounts/entries" => Ok(reply(&super::accounts_rows::Entries {
                 entries: entries_of(&config, self.portal),
             })),

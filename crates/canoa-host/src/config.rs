@@ -41,10 +41,10 @@ mod today_tests;
 
 pub use assistant::{AssistantConfig, AssistantSource};
 pub use entries::{
-    AccountConfig, CACHE_LIFETIMES, ConfigError, DEFAULT_SHARED_IDLE_SECONDS, Entry, EntryKind,
-    HarnessOptions, HostProfile, ImportSearch, Listen, Origin, OverlayFolder, PoolConfig,
-    SETTING_SOURCES, Settings, TransportListen, WebConfig, WebMode, WebTls, cache_lifetime_label,
-    cache_lifetime_name, cache_lifetime_named,
+    AccountConfig, AccountKeeping, CACHE_LIFETIMES, ConfigError, DEFAULT_SHARED_IDLE_SECONDS,
+    Entry, EntryKind, HarnessOptions, HostProfile, ImportSearch, Listen, Origin, OverlayFolder,
+    PoolConfig, SETTING_SOURCES, Settings, TransportListen, WebConfig, WebMode, WebTls,
+    cache_lifetime_label, cache_lifetime_name, cache_lifetime_named,
 };
 pub(crate) use entries::{Bound, PoolIssue, usage_id};
 pub use entries::{Handover, RoleConfig, RoleMember, RunLimits};

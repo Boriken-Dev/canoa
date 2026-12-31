@@ -351,10 +351,10 @@ pub(crate) fn read_credential(
         })?
         .ok_or_else(|| format!("the account {account_name} holds no key: sign in to it again"))?;
     record
-        .credentials
+        .parts
         .get(credential)
+        .map(|key| key.expose().clone())
         .filter(|key| !key.is_empty())
-        .cloned()
         .ok_or_else(|| format!("the account {account_name} holds no key: sign in to it again"))
 }
 

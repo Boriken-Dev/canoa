@@ -323,7 +323,7 @@ final class HostSandbox {
     if (Platform.isWindows) 'PROGRAMDATA': systemDir,
     'AGENTIC_PEER_HOME': peerHome ?? this.peerHome,
     'CANOA_CONFIG': config ?? emptyConfigPath,
-    'CANOA_CREDENTIAL_STORE': 'memory',
+    'GUACARA_NO_REAL_STORE': '1',
     'PYTHON_MANAGER_AUTOMATIC_INSTALL': '0',
     'PSModuleAnalysisCachePath': '$root/ModuleAnalysisCache',
     'HTTP_PROXY': proxyUrl,

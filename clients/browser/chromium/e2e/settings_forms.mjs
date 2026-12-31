@@ -17,7 +17,7 @@
 // In Firefox, CANOA_E2E_FIREFOX=path/to/firefox and CANOA_E2E_BIDI=<caney>/tool/browser_test/bidi.mjs stand in for CANOA_E2E_BROWSER
 // (`firefox_driver.mjs` answers the calls the run makes over WebDriver BiDi): the same steps, with what Firefox reports on the wire.
 //
-// The page is the app's English one at 1280 x 800. The host keeps secrets in memory (`CANOA_CREDENTIAL_STORE=memory`), so nothing is
+// The page is the app's English one at 1280 x 800. The host keeps secrets in a file of its own home (`GUACARA_NO_REAL_STORE`), so nothing is
 // written to the person's own credential store. The page's key is admitted by the host on this computer (`office_local`) and then
 // marked as one of its owner's devices (`canoa own`), which is what lets the page read and change settings.
 import { execFileSync, spawn } from "node:child_process";
@@ -41,7 +41,7 @@ cpSync(web, site, { recursive: true });
 if (shots) mkdirSync(shots, { recursive: true });
 const configFile = path.join(work, "canoa.cfg");
 const home = path.join(work, "home");
-const env = { ...process.env, AGENTIC_PEER_HOME: home, CANOA_LOG: "info", CANOA_CREDENTIAL_STORE: "memory" };
+const env = { ...process.env, AGENTIC_PEER_HOME: home, CANOA_LOG: "info", GUACARA_NO_REAL_STORE: "1" };
 
 const results = [];
 const numbers = {};

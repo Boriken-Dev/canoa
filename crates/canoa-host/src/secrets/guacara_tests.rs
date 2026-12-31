@@ -43,13 +43,14 @@ fn vault(dir: &Dir, section: &Value, for_agent: bool) -> Arc<Vault> {
 }
 
 #[test]
-fn guacaras_providers_are_offered_beside_the_hosts_own() {
+fn guacaras_providers_are_offered_and_the_two_every_host_has_are_its_own() {
     let catalog = Catalog::carried_in(None);
     let listed = catalog.list();
     let ids: Vec<&str> = listed.iter().map(|each| each.id.as_str()).collect();
-    for id in ["system", "file", "guacara-system", "guacara-file"] {
+    for id in ["system", "file", "guacara-remote"] {
         assert!(ids.contains(&id), "{id} of {ids:?}");
     }
+    assert_eq!(ids.iter().filter(|id| id.contains("file")).count(), 1);
     let bitwarden = listed.iter().find(|each| each.id == "guacara-bitwarden");
     let bitwarden = bitwarden.expect("offered");
     assert_eq!(bitwarden.origin, BUILT_IN);
@@ -67,16 +68,16 @@ fn an_entry_is_refused_with_a_secret_written_in_it_or_a_setting_the_provider_lac
         let section = json!({"providers": {"mine": entry}});
         vault.check_section(&section, &section)
     };
-    let path = dir.0.join("mine.sealed").to_string_lossy().into_owned();
-    check(json!({"provider": "guacara-file", "path": path})).expect("good settings");
+    let path = dir.0.join("mine.guacara").to_string_lossy().into_owned();
+    check(json!({"provider": "file", "path": path})).expect("good settings");
     let written =
         json!({"provider": "guacara-bitwarden", "email": "a@example.org", "password": "marker"});
     let why = check(written).expect_err("a secret");
     assert!(why.contains("password") && !why.contains("marker"), "{why}");
-    let unknown = json!({"provider": "guacara-file", "path": path, "surprise": 1});
+    let unknown = json!({"provider": "file", "path": path, "surprise": 1});
     assert!(check(unknown).expect_err("unknown").contains("surprise"));
     assert!(
-        !dir.0.join("mine.sealed").exists(),
+        !dir.0.join("mine.guacara").exists(),
         "nothing is made by a check"
     );
 }
@@ -85,11 +86,11 @@ fn an_entry_is_refused_with_a_secret_written_in_it_or_a_setting_the_provider_lac
 fn a_command_an_agent_started_asks_no_other_program_for_its_vaults() {
     let dir = Dir::new("closed");
     let nobody = format!("pipe://canoa-test-nobody-{}", std::process::id());
-    let path = dir.0.join("mine.sealed").to_string_lossy().into_owned();
+    let path = dir.0.join("mine.guacara").to_string_lossy().into_owned();
     let section = json!({"providers": {
         "far": {"provider": "guacara-remote", "address": nobody},
         "open": {"provider": "guacara-remote", "address": nobody, "ask_for_agents": true},
-        "mine": {"provider": "guacara-file", "path": path},
+        "mine": {"provider": "file", "path": path},
     }});
     let read = |for_agent, entry: &str| {
         let read = vault(&dir, &section, for_agent).get_in(entry, "mail");
@@ -150,7 +151,7 @@ fn a_machine_that_shares_vaults_is_suggested_until_an_entry_names_it() {
     let section = json!({"providers": {"far": far("tcp://192.0.2.7:7722")}});
     let vault = vault(&dir, &section, false);
     assert!(vault.finds_nearby("guacara-remote"));
-    assert!(!vault.finds_nearby("guacara-file") && !vault.finds_nearby("system"));
+    assert!(!vault.finds_nearby("file") && !vault.finds_nearby("system"));
     let waited = Arc::new(Mutex::new(Vec::new()));
     let waits = Arc::clone(&waited);
     vault.hears(move |wait| {
@@ -243,9 +244,9 @@ fn changing(dir: &Dir, section: Value) -> (Arc<Vault>, Arc<Mutex<Value>>) {
     (vault, section)
 }
 
-fn sealed(dir: &Dir, more: &Value) -> Value {
-    let path = dir.0.join("mine.sealed").to_string_lossy().into_owned();
-    let mut entry = json!({"provider": "guacara-file", "path": path, "create": true});
+fn kept_in(dir: &Dir, more: &Value) -> Value {
+    let path = dir.0.join("mine.guacara").to_string_lossy().into_owned();
+    let mut entry = json!({"provider": "file", "path": path, "create": true});
     for (key, value) in more.as_object().cloned().unwrap_or_default() {
         entry[key] = value;
     }
@@ -265,11 +266,13 @@ fn a_vault_that_cannot_be_reached_or_is_not_made_says_why_in_the_list() {
     let dir = Dir::new("unread");
     let nobody = format!("pipe://canoa-test-nobody-{}", std::process::id());
     let far = json!({"provider": "guacara-remote", "address": nobody});
-    let section = json!({"providers": {"far": far, "mine": sealed(&dir, &json!({}))}});
+    let section = json!({"providers": {"far": far, "mine": kept_in(&dir, &json!({}))}});
     let listing = vault(&dir, &section, false).listing();
     let unread: Vec<(&str, &str)> = listing
         .unread
         .iter()
+        // The computer's own store, which the tests keep closed.
+        .filter(|each| each.provider != "system")
         .map(|each| (each.provider.as_str(), each.why.as_str()))
         .collect();
     let [("far", why), ("mine", new)] = unread[..] else {
@@ -280,11 +283,11 @@ fn a_vault_that_cannot_be_reached_or_is_not_made_says_why_in_the_list() {
 }
 
 #[test]
-fn a_sealed_file_is_made_opened_read_and_written_with_nothing_but_the_host() {
+fn a_vault_in_a_file_is_made_opened_read_and_written_with_nothing_but_the_host() {
     let dir = Dir::new("whole");
-    let file = dir.0.join("mine.sealed");
+    let file = dir.0.join("mine.guacara");
     let section = |entry: Value| json!({"providers": {"mine": entry}});
-    let (vault, settings) = changing(&dir, section(sealed(&dir, &json!({}))));
+    let (vault, settings) = changing(&dir, section(kept_in(&dir, &json!({}))));
     let lock = vault.lock_of("mine").expect("it can be locked");
     assert!(lock.state == LockState::Locked && lock.takes_secret && lock.makes_store);
     assert_eq!(vault.open_quietly("mine"), Ok(Opened::NeedsSecret));
@@ -301,7 +304,7 @@ fn a_sealed_file_is_made_opened_read_and_written_with_nothing_but_the_host() {
     let set = |value: Value| *settings.lock().unwrap_or_else(PoisonError::into_inner) = value;
     set(json!({}));
     assert!(vault.rows().is_empty());
-    set(section(sealed(&dir, &json!({}))));
+    set(section(kept_in(&dir, &json!({}))));
     let lock = vault.lock_of("mine").expect("it can be locked");
     assert!(lock.state == LockState::Locked && !lock.makes_store);
 }
@@ -309,22 +312,22 @@ fn a_sealed_file_is_made_opened_read_and_written_with_nothing_but_the_host() {
 #[test]
 fn a_secret_of_another_entry_makes_a_vault_only_when_the_person_unlocks_it() {
     let dir = Dir::new("makes");
-    let entry = sealed(&dir, &json!({"unlock_with": "file:vault-password"}));
+    let entry = kept_in(&dir, &json!({"unlock_with": "file:vault-password"}));
     let (vault, _) = changing(&dir, json!({"providers": {"mine": entry}}));
     vault
         .put_in("file", "vault-password", PASSWORD)
         .expect("kept");
     vault.get_in("mine", "api").expect_err("there is none yet");
-    assert!(!dir.0.join("mine.sealed").exists(), "a read makes nothing");
+    assert!(!dir.0.join("mine.guacara").exists(), "a read makes nothing");
     assert_eq!(vault.open_quietly("mine"), Ok(Opened::Yes));
-    assert!(dir.0.join("mine.sealed").exists());
+    assert!(dir.0.join("mine.guacara").exists());
 }
 
 #[test]
 fn an_item_two_entries_reach_is_listed_once() {
     let dir = Dir::new("twice");
     let both = json!({"providers": {
-        "one": sealed(&dir, &json!({})), "two": sealed(&dir, &json!({})),
+        "one": kept_in(&dir, &json!({})), "two": kept_in(&dir, &json!({})),
     }});
     let (vault, _) = changing(&dir, both);
     vault.unlock_typed("one", PASSWORD, "once").unwrap();

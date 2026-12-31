@@ -12,8 +12,8 @@ use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::{
     AccountKeeper, AccountModelsQuery, AccountOffer, AccountProvider, AccountProviderInfo,
     AccountRef, AccountUsage, AccountUsageQuery, AccountWatch, LoginOutcome, LoginPrompter,
-    LoginRequest, ModelListing, ProcessSpawner, RenewReport, RenewRequest, SignedInCheck,
-    SignedInQuery, WatchRequest,
+    LoginRequest, ModelListing, ProcessSpawner, RenewReport, RenewRequest, SessionCopy,
+    SessionCopyRequest, SignedInCheck, SignedInQuery, WatchRequest,
 };
 
 use crate::network::routes::{RouteFailure, Way, account_way};
@@ -76,6 +76,11 @@ impl coqui_acp_api::AccountProviderWrapper for Routed {
         prompter: Object<dyn LoginPrompter>,
     ) -> Result<LoginOutcome, ProviderError> {
         self.inner.login(request, spawner, prompter)
+    }
+
+    // It reads what it is given and reaches nothing.
+    fn session_copy(&self, request: SessionCopyRequest) -> Result<SessionCopy, ProviderError> {
+        self.inner.session_copy(request)
     }
 
     fn renew(

@@ -612,7 +612,19 @@ pub(crate) const DEDICATED: &[(&str, &[&str])] = &[
             "max_peers",
         ],
     ),
-    ("host.accounts.NAME", &["kind", "id", "settings", "route"]),
+    (
+        "host.accounts.NAME",
+        &[
+            "kind",
+            "id",
+            "settings",
+            "route",
+            "vault",
+            "item",
+            "uses_at_once",
+            "session_copies",
+        ],
+    ),
     (
         "network",
         &[

@@ -68,7 +68,7 @@ void main() {
 
     setUp(() async {
       // Asked before the host reads anything: on the person's own store it would list their credentials.
-      expect(ownVariables()['CANOA_CREDENTIAL_STORE'], 'memory');
+      expect(ownVariables()['GUACARA_NO_REAL_STORE'], '1');
       sandbox = await HostSandbox.start(prefix: 'canoa-secrets', inProcess: true);
       dir = sandbox.dir;
       cfg = '${dir.path}${Platform.pathSeparator}canoa.cfg';

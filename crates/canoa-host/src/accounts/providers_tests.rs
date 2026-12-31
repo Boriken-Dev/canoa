@@ -21,6 +21,7 @@ fn account(kind: &str, settings: Option<serde_json::Value>) -> AccountConfig {
         settings: settings
             .map(|value| Settings::literal(value.as_object().cloned().expect("a table"))),
         route: None,
+        keeping: crate::config::AccountKeeping::default(),
     }
 }
 

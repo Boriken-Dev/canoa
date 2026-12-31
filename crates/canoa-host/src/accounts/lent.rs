@@ -12,7 +12,8 @@ use coqui_acp_api::{
     AccountGrant, AccountKeeper, AccountKindInfo, AccountModelsQuery, AccountOffer,
     AccountProvider, AccountProviderInfo, AccountRef, AccountStandards, AccountUsage,
     AccountUsageQuery, AccountWatch, LoginOutcome, LoginPrompter, LoginRequest, ModelListing,
-    ProcessSpawner, RenewReport, RenewRequest, SignedInCheck, SignedInQuery, WatchRequest,
+    ProcessSpawner, RenewReport, RenewRequest, SessionCopy, SessionCopyRequest, SignedInCheck,
+    SignedInQuery, WatchRequest,
 };
 
 /// `inner`, called with the reach of the account each call is for.
@@ -155,6 +156,10 @@ impl AccountProvider for Lent {
         let origins = origins(kind, settings, &provided(kind, settings));
         let reach = crate::reach::host().for_account_provider(request.method.clone(), origins);
         self.inner.login(request, spawner, prompter, &reach)
+    }
+
+    fn session_copy(&self, request: SessionCopyRequest) -> Result<SessionCopy, ProviderError> {
+        self.inner.session_copy(request)
     }
 
     fn renew(

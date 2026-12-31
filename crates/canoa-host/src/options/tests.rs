@@ -20,7 +20,6 @@ use coqui_acp_api::{Credentials, ModelInfo, ModelListing, ProcessSpawner};
 use super::limits::Endpoints;
 use super::{Asking, NotRead, account_listing, account_listings, entry_with, through, unix_now};
 use crate::accounts::Accounts;
-use crate::accounts::store::FileStore;
 use crate::config::Config;
 use crate::gateways::Offer;
 
@@ -86,7 +85,7 @@ impl ModelGateway for Stand {
 fn an_account_a_gateway_serves_lists_the_models_of_the_gateway_through_the_same_choices() {
     let dir = Dir::new();
     let root = dir.0.join("accounts");
-    let store = Accounts::with_store(root.clone(), Box::new(FileStore::new(root))).expect("opens");
+    let store = Accounts::in_files(&root);
     store.gateways().serving(vec![
         Offer::new(
             Arc::new(Stand),
@@ -164,7 +163,7 @@ impl ModelGateway for PerAccount {
 fn the_models_of_a_pool_show_each_model_once_with_every_account_that_lists_it() {
     let dir = Dir::new();
     let root = dir.0.join("accounts");
-    let store = Accounts::with_store(root.clone(), Box::new(FileStore::new(root))).expect("opens");
+    let store = Accounts::in_files(&root);
     store.gateways().serving(vec![
         Offer::new(
             Arc::new(PerAccount),
@@ -603,7 +602,7 @@ fn scripted_with(
 ) -> Scripted {
     let dir = Dir::new();
     let root = dir.0.join("accounts");
-    let store = Accounts::with_store(root.clone(), Box::new(FileStore::new(root))).expect("opens");
+    let store = Accounts::in_files(&root);
     store
         .store_login(
             account_id,
@@ -769,7 +768,7 @@ fn a_good_model_list_stays_with_its_age_and_reason_after_empty_idless_or_error()
             .expect("read")
             .expect("kept")
             .revision,
-        2
+        "2"
     );
     let renewed = ask(t0 + 1_100);
     assert!(renewed.known, "{renewed:?}");
@@ -849,13 +848,10 @@ fn a_list_is_not_kept_for_an_account_whose_settings_name_another_server() {
     assert!(!moved.known && moved.stale_because.is_none(), "{moved:?}");
 }
 
-/// Holds the account `id` as a chat of another process does.
-fn held_by_a_chat(store: &Accounts, id: &str) -> std::fs::File {
-    let dir = store.account_dir(id);
-    std::fs::create_dir_all(&dir).expect("a directory");
-    let lease = std::fs::File::create(dir.join("lease")).expect("a lease file");
-    lease.try_lock().expect("held");
-    lease
+/// Holds the account `gw` of `config` as a chat on it does.
+fn held_by_a_chat(config: &Config, store: &Arc<Accounts>) -> crate::accounts::Lease {
+    let held = store.lease_alone(&config.accounts["gw"], "a chat");
+    held.expect("held")
 }
 
 /// What the composer is answered for the account `gw` at `now`, as a chat about to open on it asks.
@@ -885,15 +881,15 @@ fn a_listing_never_takes_a_login_that_rotates() {
     let never = list(t0);
     assert_eq!(behaviour.calls(), 0, "the login is not started");
     assert!(
-        !store.account_dir(id).join("lease").exists(),
-        "no lease is taken"
+        store.holders(id).expect("asked").is_empty(),
+        "no hold is taken"
     );
     assert_eq!(never.not_read, Some(NotRead::UntilChat));
     assert_eq!(
         never.listing.unknown_because.as_deref(),
         Some("its models are listed once a chat has opened on it")
     );
-    let lease = held_by_a_chat(&store, id);
+    let lease = held_by_a_chat(&config, &store);
     let held = list(t0 + 1);
     assert_eq!(held.not_read, Some(NotRead::InUse));
     assert_eq!(
@@ -905,7 +901,7 @@ fn a_listing_never_takes_a_login_that_rotates() {
 
     // What a chat on it listed is kept: as it is for ten minutes, held or not.
     assert!(composed(&config, &store, t0 + 10).known);
-    let lease = held_by_a_chat(&store, id);
+    let lease = held_by_a_chat(&config, &store);
     let fresh = list(t0 + 60);
     assert!(
         fresh.listing.known && fresh.stale_because.is_none() && fresh.not_read.is_none(),
@@ -952,8 +948,8 @@ fn a_held_accounts_list_of_another_server_is_not_shown() {
     };
     let t0 = 1_700_000_000;
     assert!(composed(&at("https://one.example"), &store, t0).known);
-    let _lease = held_by_a_chat(&store, id);
     let moved = at("https://two.example");
+    let _lease = held_by_a_chat(&moved, &store);
     let account = moved.accounts["gw"].clone();
     let listed = account_listing(&moved, ("gw", &account), &store, t0 + 700, |_| ());
     assert!(
@@ -997,7 +993,7 @@ fn the_machines_own_login_is_not_started_again_for_a_list_just_read() {
     let behaviour = Arc::new(Behaviour::default());
     let dir = Dir::new();
     let root = dir.0.join("accounts");
-    let store = Accounts::with_store(root.clone(), Box::new(FileStore::new(root))).expect("opens");
+    let store = Accounts::in_files(&root);
     let answer = Arc::new(std::sync::Mutex::new(Ok(ModelListing::of(vec![
         ModelInfo::new("model-alpha"),
     ]))));

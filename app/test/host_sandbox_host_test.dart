@@ -73,7 +73,7 @@ void main() {
       expect(env['PI_CODING_AGENT_DIR'], sandbox.piDir);
       expect(env['GROK_HOME'], sandbox.grokDir);
       expect(env['CANOA_INSTALLED_DIR'], sandbox.installedDir);
-      expect(env['CANOA_CREDENTIAL_STORE'], 'memory');
+      expect(env['GUACARA_NO_REAL_STORE'], '1');
       expect(env['CANOA_TEST_PROCESS'], '1');
       expect(env['HTTP_PROXY'], sandbox.proxyUrl);
       expect(env['HTTPS_PROXY'], sandbox.proxyUrl);

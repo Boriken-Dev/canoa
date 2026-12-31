@@ -15,7 +15,7 @@ use crate::config::{Config, RouteConfig};
 #[derive(FromValue, Debug)]
 #[map(crate = ::coqui_acp_api::guatiao)]
 pub(super) struct SetParams {
-    /// The secret's id, without `accounts/secret:` or the braces.
+    /// The secret's id, without `secret:` or the braces.
     pub(super) id: String,
     /// The scopes besides its owners that may read it; empty takes the grant away.
     pub(super) share_with: Vec<String>,

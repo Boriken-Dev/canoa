@@ -643,9 +643,10 @@ mod tests {
         let store = crate::accounts::Accounts::open(&config, &dir.0).expect("a store");
         for (id, key) in [("id-1", "first-key"), ("id-2", "second-key")] {
             let mut record = crate::accounts::Record::default();
-            record
-                .credentials
-                .insert("api_key".to_owned(), key.to_owned());
+            record.parts.insert(
+                "api_key".to_owned(),
+                coqui_acp_api::guatiao::Secret::new(key.to_owned()),
+            );
             store.save(id, &record).expect("saved");
         }
         let (info, source) = providers(&registries())

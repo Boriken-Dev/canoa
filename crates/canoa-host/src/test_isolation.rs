@@ -150,7 +150,7 @@ fn state() -> &'static Isolated {
             unsafe { std::env::set_var(name, &own) };
         }
         // SAFETY: as above.
-        unsafe { std::env::set_var("CANOA_CREDENTIAL_STORE", "memory") };
+        unsafe { std::env::set_var("GUACARA_NO_REAL_STORE", "1") };
         // Windows names no local application data folder for a `USERPROFILE` that holds none, and PowerShell then writes its
         // module cache into the folder it was started in, which for a test is the source tree.
         // SAFETY: as above.

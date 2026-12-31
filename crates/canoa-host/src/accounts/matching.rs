@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use coqui_acp_api::{AccountCatalog, AccountKindInfo};
+use coqui_acp_api::{AccountCatalog, AccountKindInfo, AccountProvider};
 
 use super::commands::provider_for;
 use crate::config::{AccountConfig, Config};
@@ -495,6 +495,8 @@ pub(crate) struct Runs<'a> {
     pub(crate) catalog: Option<&'a AccountCatalog>,
     /// The account makers in force; the bundled ones when the caller has none to name.
     pub(crate) makers: Option<&'a Makers>,
+    /// The harness's own account provider, which makes a session's copy of a login; none for a caller that has none.
+    pub(crate) provider: Option<&'a Arc<dyn AccountProvider>>,
 }
 
 impl<'a> Runs<'a> {
@@ -505,6 +507,7 @@ impl<'a> Runs<'a> {
             harness,
             catalog: None,
             makers: None,
+            provider: None,
         }
     }
 
@@ -590,6 +593,7 @@ mod tests {
             id: "id".to_owned(),
             settings: None,
             route: None,
+            keeping: crate::config::AccountKeeping::default(),
         }
     }
 
@@ -717,6 +721,7 @@ mod tests {
             harness: "pi",
             catalog: Some(&harness),
             makers: None,
+            provider: None,
         };
         assert!(runs.directory(&account("k"), &info));
         assert!(

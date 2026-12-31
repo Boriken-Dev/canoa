@@ -694,6 +694,7 @@ impl Harness {
             harness: &self.id,
             catalog: self.catalog.as_ref(),
             makers: Some(&self.makers),
+            provider: self.accounts_of.as_ref(),
         }
     }
 

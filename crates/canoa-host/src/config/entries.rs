@@ -35,6 +35,23 @@ pub struct AccountConfig {
     pub settings: Option<Settings>,
     /// The `network_route` the account's own requests leave by (model lists, usage, sign-in); the host's route when absent.
     pub route: Option<String>,
+    /// Where its login is kept and who may use it together.
+    pub keeping: AccountKeeping,
+}
+
+/// Where the login of an account is kept, and who may use it together.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct AccountKeeping {
+    /// The entry of `[secrets.providers]` whose vault keeps the login; the one `[secrets] accounts` names when absent.
+    pub vault: Option<String>,
+    /// The item of that vault, by its id; the account's id when absent.
+    pub item: Option<String>,
+    /// How many may use the login at once, which is written on it for every program that shares the vault. When absent it is what the
+    /// login says, and 1 for one that a renewal replaces and that says nothing.
+    pub uses_at_once: Option<u64>,
+    /// Whether sessions run on copies that cannot renew the login, while the host renews it, for a kind that has copies.
+    pub session_copies: bool,
 }
 
 impl AccountConfig {
@@ -47,6 +64,7 @@ impl AccountConfig {
             id: coqui_acp_api::LOCAL_ACCOUNT.to_owned(),
             settings: None,
             route: None,
+            keeping: AccountKeeping::default(),
         }
     }
 

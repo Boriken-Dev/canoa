@@ -134,7 +134,7 @@ fn a_program_a_watched_test_starts_is_refused_and_charged_to_it() {
             .arg(&request)
             .envs(watch.variables())
             .env("AGENTIC_PEER_HOME", folder.join("home"))
-            .env("CANOA_CREDENTIAL_STORE", "memory")
+            .env("GUACARA_NO_REAL_STORE", "1")
             .env_remove("NO_PROXY")
             .env_remove("no_proxy")
             .output()

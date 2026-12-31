@@ -17,7 +17,6 @@ use serde_json::{Value, json};
 
 use super::candidates;
 use crate::accounts::Accounts;
-use crate::accounts::store::FileStore;
 use crate::config::Config;
 use crate::options::limits::Endpoints;
 use crate::options::{harness_of, offering};
@@ -122,7 +121,7 @@ fn a_reading_one_process_kept_shares_the_providers_retry_after() {
 
     let dir = Dir::new();
     let root = dir.0.join("accounts");
-    let store = Accounts::with_store(root.clone(), Box::new(FileStore::new(root))).expect("opens");
+    let store = Accounts::in_files(&root);
     store
         .store_login(
             "id-work",
@@ -168,7 +167,7 @@ fn read(
 ) -> Vec<Standing> {
     let dir = Dir::new();
     let root = dir.0.join("accounts");
-    let store = Accounts::with_store(root.clone(), Box::new(FileStore::new(root))).expect("opens");
+    let store = Accounts::in_files(&root);
     for (id, token) in [("id-work", "tok-work"), ("id-work2", "tok-work2")] {
         store
             .store_login(

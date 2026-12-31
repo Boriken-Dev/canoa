@@ -1,7 +1,6 @@
 # Hand-built JSON per file and rule (tests/typed_boundaries.rs). Lower a count in the commit that removes the place;
 # regenerate with CANOA_WRITE_TYPED_BASELINE=1 cargo test -p canoa-host --test typed_boundaries.
 crates/canoa-host/src/accounts.rs json_macro 1
-crates/canoa-host/src/accounts.rs json_parse 1
 crates/canoa-host/src/accounts.rs value_sig 3
 crates/canoa-host/src/accounts/commands.rs json_macro 3
 crates/canoa-host/src/accounts/commands.rs value_sig 7
@@ -14,7 +13,6 @@ crates/canoa-host/src/accounts/gate.rs key_read 5
 crates/canoa-host/src/accounts/gate.rs value_sig 4
 crates/canoa-host/src/accounts/login.rs value_sig 2
 crates/canoa-host/src/accounts/standards.rs value_sig 2
-crates/canoa-host/src/accounts/store.rs json_parse 1
 crates/canoa-host/src/addresses.rs json_parse 1
 crates/canoa-host/src/approve/catalog.rs value_sig 1
 crates/canoa-host/src/approve/notice.rs json_macro 2
@@ -53,6 +51,7 @@ crates/canoa-host/src/contributions.rs json_fmt 1
 crates/canoa-host/src/control.rs json_macro 11
 crates/canoa-host/src/control.rs json_parse 8
 crates/canoa-host/src/control.rs key_read 5
+crates/canoa-host/src/control/account_keeping.rs value_sig 4
 crates/canoa-host/src/control/account_move.rs json_macro 3
 crates/canoa-host/src/control/account_move.rs value_sig 3
 crates/canoa-host/src/control/accounts.rs json_macro 2
@@ -303,7 +302,6 @@ crates/canoa-host/src/scope.rs json_macro 4
 crates/canoa-host/src/scope.rs json_parse 6
 crates/canoa-host/src/scope.rs key_read 7
 crates/canoa-host/src/secrets/ask.rs value_sig 2
-crates/canoa-host/src/secrets/builtin.rs json_parse 1
 crates/canoa-host/src/secrets/catalog.rs json_macro 1
 crates/canoa-host/src/secrets/catalog.rs value_sig 4
 crates/canoa-host/src/secrets/safe.rs json_parse 1

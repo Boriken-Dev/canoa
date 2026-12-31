@@ -12,7 +12,7 @@ use std::path::Path;
 
 /// Makes `path` and the directories above it that are missing, each private to the owner where the system lets that be
 /// said by a mode. On Windows what is made inherits its parent's ACL, which [`create_root`] has restricted.
-pub(super) fn create_dir(path: &Path) -> io::Result<()> {
+pub(crate) fn create_dir(path: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt as _;
@@ -29,7 +29,7 @@ pub(super) fn create_dir(path: &Path) -> io::Result<()> {
 
 /// As [`create_dir`] for the accounts directory itself, which on Windows is restricted to this user and the system the
 /// moment it is made; one that is refused is not used. A directory that is already there is left as it is.
-pub(super) fn create_root(path: &Path) -> io::Result<()> {
+pub(crate) fn create_root(path: &Path) -> io::Result<()> {
     #[cfg(windows)]
     {
         let existed = path.is_dir();
@@ -71,7 +71,7 @@ fn restrict(path: &Path) -> io::Result<()> {
 }
 
 /// A new file only this user can read, made only where nothing is.
-pub(super) fn create_file(path: &Path) -> io::Result<fs::File> {
+pub(crate) fn create_file(path: &Path) -> io::Result<fs::File> {
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -83,7 +83,7 @@ pub(super) fn create_file(path: &Path) -> io::Result<fs::File> {
 }
 
 /// A file only this user can read, made or truncated and written whole.
-pub(super) fn write_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn write_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
     use std::io::Write as _;
     let mut options = fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
@@ -96,7 +96,7 @@ pub(super) fn write_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 /// The lease file, which is locked and never read.
-pub(super) fn lease_file(path: &Path) -> io::Result<fs::File> {
+pub(crate) fn lease_file(path: &Path) -> io::Result<fs::File> {
     let mut options = fs::OpenOptions::new();
     options.create(true).truncate(false).read(true).write(true);
     #[cfg(unix)]

@@ -18,6 +18,7 @@ use canoa::session_service::{
     Answer, Context, ControlCall, Outcome, Refusal, Registration, Resume, ServiceHost, ServiceInfo,
     SessionService, ToolCall,
 };
+use coqui_acp_api::guatiao::Secret;
 use coqui_acp_api::guatiao::library::Registry;
 use coqui_acp_api::jsonrpc::Carried;
 use coqui_acp_api::mcp::{ToolCall as McpCall, ToolInfo, ToolList, ToolResult};
@@ -28,8 +29,8 @@ use serde_json::Value;
 /// A table of canoa.cfg held in memory as JSON.
 type Table = serde_json::Map<String, Value>;
 
+use crate::accounts::Accounts;
 use crate::accounts::commands::set_table;
-use crate::accounts::{Accounts, Record};
 use crate::config::{Config, Layers};
 use crate::control::Grant;
 use crate::generation::Generations;
@@ -275,7 +276,7 @@ impl ServiceHost for HostServices {
 
     fn secret(&self, id: &str, key: &str) -> Result<Option<String>, String> {
         let record = self.store()?.load(id).map_err(|error| error.to_string())?;
-        Ok(record.and_then(|record| record.credentials.get(key).cloned()))
+        Ok(record.and_then(|record| record.parts.get(key).map(|value| value.expose().clone())))
     }
 
     fn put_secret(&self, id: &str, key: &str, value: &str) -> Result<(), String> {
@@ -283,12 +284,10 @@ impl ServiceHost for HostServices {
         let mut record = store
             .load(id)
             .map_err(|error| error.to_string())?
-            .unwrap_or_else(|| {
-                let mut fresh = Record::default();
-                fresh.revision = 1;
-                fresh
-            });
-        record.credentials.insert(key.to_owned(), value.to_owned());
+            .unwrap_or_default();
+        record
+            .parts
+            .insert(key.to_owned(), Secret::new(value.to_owned()));
         store.save(id, &record).map_err(|error| error.to_string())
     }
 

@@ -63,6 +63,7 @@ fn rig_in(name: &str, with_config: bool) -> (Rig, std::path::PathBuf) {
     let store = Arc::new(TrustStore::open(Folder::at(&dir)));
     let host = Identity::generate(Method::WebCrypto).expect("a key");
     let hub = Hub::new(&host, &store);
+    hub.vault().set_home(&dir);
     let config = dir.join("canoa.cfg");
     let files = if with_config {
         std::fs::write(&config, "").expect("a canoa.cfg");
@@ -208,6 +209,7 @@ fn a_host_without_the_extension_has_no_secret_methods_and_reports_no_vaults() {
 
 #[test]
 fn the_list_names_where_each_secret_is_kept_and_what_it_is_called_and_never_what_it_is() {
+    let _store = crate::secrets::rests::naming_system_store(Ok(()));
     let rig = rig("list");
     let vault = rig.hub.vault();
     vault
@@ -243,7 +245,10 @@ fn the_list_names_where_each_secret_is_kept_and_what_it_is_called_and_never_what
         .iter()
         .filter_map(|provider| provider["id"].as_str())
         .collect();
-    assert_eq!(ids, ["file", "form", "system"]);
+    assert!(
+        ["file", "form", "system"].iter().all(|id| ids.contains(id)),
+        "{ids:?}"
+    );
     let names: Vec<&str> = providers["result"]["entries"]
         .as_array()
         .expect("entries")
@@ -273,7 +278,7 @@ fn a_secret_is_shown_when_asked_for_by_name_and_forgotten_when_told_to() {
         &rig.control,
         &Caller::Owner,
         "secrets/reveal",
-        json!({"provider": "system", "name": "api_key"}),
+        json!({"provider": "file", "name": "api_key"}),
     );
     assert_eq!(other["error"]["code"], NOT_FOUND, "{other}");
     let forgot = ask(
@@ -599,7 +604,7 @@ fn machines_that_share_vaults_are_answered_and_whether_each_setup_looks_is_writt
         found.expect("offered")["nearby"].clone()
     };
     assert_eq!(looks("guacara-remote"), "asked");
-    assert_eq!(looks("guacara-file"), Value::Null);
+    assert_eq!(looks("file"), Value::Null);
     let written = || std::fs::read_to_string(&config).expect("canoa.cfg");
     owner("secrets/look_nearby", json!({"always": true}));
     assert!(written().contains("look_nearby = true"), "{}", written());
@@ -702,152 +707,9 @@ fn an_entry_is_removed_unless_a_name_or_the_default_still_points_at_it() {
     assert!(missing["error"].is_object(), "{missing}");
 }
 
-/// The person's other programs' credentials, in the in-memory store that stands for the operating system's in a test: the real
-/// listing code runs over it, and no test reaches the real store.
-fn foreign(service: &str, users: &[(&str, &[u8])]) {
-    let store = crate::accounts::store::KeyringStore::new(service);
-    for (user, bytes) in users {
-        store
-            .entry(user)
-            .expect("an entry")
-            .set_secret(bytes)
-            .expect("kept");
-    }
-}
-
-#[test]
-fn the_system_vault_lists_what_canoa_holds_and_what_the_stores_other_programs_hold_and_reveals_either()
- {
-    let (rig, _config) = rig_in("os_entries", true);
-    let tag = format!("outside-{}", std::process::id());
-    let own = format!("{tag}.canoa");
-    // The in-memory store stands for the operating system's: a vault lists as another program's what is under its service and `.others`.
-    let service = format!("{own}.others");
-    foreign(
-        &service,
-        &[
-            ("alice", b"hunter2"),
-            ("bob", b"second"),
-            ("device", &[0xff, 0x00, 0xfe, 0x80, 0x01]),
-        ],
-    );
-    let set = ask(
-        &rig.control,
-        &Caller::Owner,
-        "secrets/configure",
-        json!({"name": "os", "provider": "system", "settings": {"service": own}}),
-    );
-    assert_eq!(set["result"]["saved"], true, "{set}");
-    rig.hub.vault().put_in("os", "deploy", VALUE).expect("kept");
-    rig.hub.vault().put_in("os", "token", "t0k").expect("kept");
-
-    let listed = ask(&rig.control, &Caller::Owner, "secrets/list", json!({}));
-    let rows: Vec<&Value> = listed["result"]["secrets"]
-        .as_array()
-        .expect("secrets")
-        .iter()
-        .filter(|row| {
-            row["provider"] == "os"
-                && row["name"].as_str().is_some_and(|name| {
-                    name == "deploy" || name == "token" || name.starts_with(&service)
-                })
-        })
-        .collect();
-    let by_name: Vec<(&str, bool)> = rows
-        .iter()
-        .map(|row| {
-            (
-                row["name"].as_str().unwrap(),
-                row["foreign"].as_bool().unwrap(),
-            )
-        })
-        .collect();
-    assert_eq!(
-        by_name,
-        [
-            ("deploy", false),
-            (format!("{service}/alice").as_str(), true),
-            (format!("{service}/bob").as_str(), true),
-            (format!("{service}/device").as_str(), true),
-            ("token", false),
-        ],
-        "five entries, three of them another program's"
-    );
-    assert!(
-        !listed.to_string().contains("hunter2"),
-        "a list holds no value"
-    );
-
-    let alice = ask(
-        &rig.control,
-        &Caller::Owner,
-        "secrets/reveal",
-        json!({"provider": "os", "name": format!("{service}/alice")}),
-    );
-    assert_eq!(alice["result"]["value"], "hunter2", "{alice}");
-    let binary = ask(
-        &rig.control,
-        &Caller::Owner,
-        "secrets/reveal",
-        json!({"provider": "os", "name": format!("{service}/device")}),
-    );
-    assert!(
-        binary["error"]["message"]
-            .as_str()
-            .is_some_and(|why| why.contains("not text")),
-        "{binary}"
-    );
-
-    // A key with no grant reaches none of it.
-    let denied = peer(&[Grant::ConfigRead]);
-    for method in ["secrets/list", "secrets/reveal"] {
-        let answer = ask(
-            &rig.control,
-            &denied,
-            method,
-            json!({"provider": "os", "name": format!("{service}/alice")}),
-        );
-        assert_eq!(answer["error"]["code"], DENIED, "{method}: {answer}");
-        assert!(!answer.to_string().contains("hunter2"));
-    }
-    // An agent's request for the same name is answered by no vault unless the person routed names to this one.
-    assert!(
-        rig.hub
-            .vault()
-            .recall("s1", &format!("{service}/alice"))
-            .is_none()
-    );
-
-    let gone = ask(
-        &rig.control,
-        &Caller::Owner,
-        "secrets/forget",
-        json!({"provider": "os", "name": format!("{service}/bob")}),
-    );
-    assert_eq!(gone["result"]["forgot"], true, "{gone}");
-    let again = ask(
-        &rig.control,
-        &Caller::Owner,
-        "secrets/reveal",
-        json!({"provider": "os", "name": format!("{service}/bob")}),
-    );
-    assert_eq!(again["error"]["code"], NOT_FOUND, "{again}");
-    for name in ["deploy", "token"] {
-        rig.hub.vault().forget_in("os", name).expect("forgotten");
-    }
-    let store = crate::accounts::store::KeyringStore::new(service);
-    for user in ["alice", "device"] {
-        store
-            .entry(user)
-            .expect("an entry")
-            .delete_credential()
-            .expect("removed");
-    }
-}
-
 #[test]
 fn the_operating_systems_store_is_not_offered_where_it_does_not_answer() {
-    let _no_store = crate::accounts::store::naming_os_store(Err(
+    let _no_store = crate::secrets::rests::naming_system_store(Err(
         "the operating system's credential store is not available (no session bus)".to_owned(),
     ));
     let rig = rig("no-store");
@@ -859,7 +721,10 @@ fn the_operating_systems_store_is_not_offered_where_it_does_not_answer() {
         .iter()
         .filter_map(|provider| provider["id"].as_str())
         .collect();
-    assert_eq!(ids, ["file", "form"], "{providers}");
+    assert!(
+        ids.contains(&"file") && !ids.contains(&"system"),
+        "{providers}"
+    );
     let names: Vec<&str> = result["entries"]
         .as_array()
         .expect("entries")
@@ -1057,12 +922,9 @@ fn a_wrong_password_is_refused_with_the_providers_words_and_leaves_it_locked_and
 
 #[test]
 fn another_entry_that_holds_the_password_unlocks_it_with_no_question() {
-    let keys =
-        std::env::temp_dir().join(format!("canoa-secrets-control-keys-{}", std::process::id()));
     let entries = format!(
-        "{}\n[secrets.providers.keys]\nprovider = \"file\"\ndirectory = {:?}\n",
+        "{}\n[secrets.providers.keys]\nprovider = \"file\"\n",
         safe_entry("ctl_from", "unlock_with = \"keys:keyring-password\""),
-        keys.to_string_lossy()
     );
     let rig = rig_with_safe("lock_from", &entries);
     rig.hub
@@ -1074,7 +936,6 @@ fn another_entry_that_holds_the_password_unlocks_it_with_no_question() {
     assert_eq!(ended["result"], json!({"unlocked": true}), "{ended}");
     assert!(sent.is_empty());
     assert_eq!(safe::given("ctl_from"), [Some(PASSWORD.to_owned())]);
-    let _ = std::fs::remove_dir_all(&keys);
 }
 
 #[test]
@@ -1144,14 +1005,8 @@ fn secrets_unlock_needs_the_secrets_grant_and_a_link() {
 #[test]
 fn an_entry_is_set_up_with_the_secret_that_unlocks_it_and_a_setup_that_cannot_work_is_refused() {
     let rig = rig_with_safe("configure_unlock", "");
-    let keys = std::env::temp_dir().join(format!(
-        "canoa-secrets-configure-keys-{}",
-        std::process::id()
-    ));
     let configure = |params: Value| ask(&rig.control, &Caller::Owner, "secrets/configure", params);
-    let saved = configure(
-        json!({"name": "keys", "provider": "file", "settings": {"directory": keys.to_string_lossy()}}),
-    );
+    let saved = configure(json!({"name": "keys", "provider": "file"}));
     assert_eq!(saved["result"]["saved"], true, "{saved}");
     let saved = configure(json!({
         "name": "safe", "provider": "safe", "settings": {"tag": "ctl_configure"},
@@ -1165,7 +1020,7 @@ fn an_entry_is_set_up_with_the_secret_that_unlocks_it_and_a_setup_that_cannot_wo
             "asks you each time",
         ),
         (
-            json!({"name": "other", "provider": "file", "unlock_with": "keys:x"}),
+            json!({"name": "other", "provider": "form", "unlock_with": "keys:x"}),
             "cannot be locked",
         ),
         (
@@ -1192,7 +1047,6 @@ fn an_entry_is_set_up_with_the_secret_that_unlocks_it_and_a_setup_that_cannot_wo
             .any(|entry| entry["name"] == "other"),
         "{listed}"
     );
-    let _ = std::fs::remove_dir_all(&keys);
 }
 
 #[test]

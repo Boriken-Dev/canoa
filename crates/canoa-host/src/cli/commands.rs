@@ -727,6 +727,9 @@ pub(super) fn accounts(command: AccountsCommand, front: &dyn Front) -> Result<()
             &run::inputs_of(&inputs)?,
             (config.format, until_stdin_closes),
         ),
+        AccountsCommand::Free { name, hold, config } => {
+            run::free(&account_env(&config, front)?, &name, &hold)
+        }
         AccountsCommand::Remove { name, config } => {
             run::remove(&account_env(&config, front)?, &name)
         }

@@ -59,7 +59,7 @@ pub mod isolation;
 
 /// The process's environment made the test's own (`test_isolation`, the same file the crate's unit tests use): the folders of
 /// Claude, Codex, Pi, Grok, the user's home and its data folders are fresh ones, no key that signs an agent in is set, and every
-/// credential a host stores is kept in its memory (`CANOA_CREDENTIAL_STORE`) and out of the operating system's store. The hosts
+/// credential a host stores is kept in a file of its home (`GUACARA_NO_REAL_STORE`) and out of the operating system's store. The hosts
 /// a test starts inherit it, and one it runs in its own process reads it. Done once, before the first host or directory of the
 /// run; a test that needs a login sets its variable after this.
 pub fn memory_credentials() {

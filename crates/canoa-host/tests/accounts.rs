@@ -122,7 +122,7 @@ impl Fixture {
     }
 
     /// As [`Fixture::canoa`]; `busless` leaves the process no session bus, as a service has none, and the real credential
-    /// store, which it cannot reach: the tests' in-memory store would answer for it and end with the process.
+    /// store, which it cannot reach.
     fn canoa_on(&self, args: &[&str], input: Option<&str>, busless: bool) -> Output {
         self.canoa_env(args, input, busless, &[])
     }
@@ -149,7 +149,7 @@ impl Fixture {
         if busless {
             command
                 .env_remove("DBUS_SESSION_BUS_ADDRESS")
-                .env_remove("CANOA_CREDENTIAL_STORE")
+                .env_remove("GUACARA_NO_REAL_STORE")
                 .env("XDG_RUNTIME_DIR", &self.scratch.0);
         }
         let mut child = command
@@ -1313,14 +1313,18 @@ fn a_rotated_login_is_stored_and_a_deleted_one_marks_the_account_for_a_sign_in()
 
         // The harness refreshes its login while the connection runs: the newer copy is stored.
         let file = login_file(&host.home()).expect("the login file the provider placed");
+        let before = list()["revision"].as_u64();
         std::fs::write(&file, rotated(2, 16)).expect("rotated");
-        waits_for("the rotated login is stored", || list()["revision"] == 2);
+        waits_for("the rotated login is stored", || {
+            list()["revision"].as_u64() > before
+        });
+        let stored = list()["revision"].clone();
         assert_eq!(list()["state"], "in use");
 
         // A login older than the stored one, as an older copy coming back would be, replaces nothing.
         std::fs::write(&file, rotated(1, 1)).expect("an older login");
         std::thread::sleep(Duration::from_millis(1500));
-        assert_eq!(list()["revision"], 2, "{}", list());
+        assert_eq!(list()["revision"], stored, "{}", list());
 
         // The harness loses its login: the account needs a sign-in, and the copy the host holds stays.
         std::fs::remove_file(&file).expect("deleted");
@@ -1507,7 +1511,7 @@ fn an_account_is_removed_with_its_credential_and_its_block() {
     assert!(
         leftovers
             .iter()
-            .all(|name| name.to_string_lossy() == "store.key" || name.to_string_lossy() == "login"),
+            .all(|name| name.to_string_lossy() == "login"),
         "{leftovers:?}"
     );
 }
@@ -1660,12 +1664,8 @@ accounts = \"file\"
         out.contains("non-default: [secrets] accounts is auto and "),
         "{out}"
     );
-    // The `file` secret provider keeps what it seals in the home's `secrets` directory.
-    let sealed = std::fs::read_dir(fixture.home().join("secrets"))
-        .expect("secrets directory")
-        .flatten()
-        .any(|entry| entry.file_name().to_string_lossy().ends_with(".sealed"));
-    assert!(sealed, "the account is in a sealed file");
+    let vault = fixture.home().join("secrets").join("vault.guacara");
+    assert!(vault.is_file(), "the login is in the home's own vault");
 }
 
 #[test]

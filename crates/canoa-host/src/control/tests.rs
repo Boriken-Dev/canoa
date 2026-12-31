@@ -778,6 +778,7 @@ fn a_key_manages_accounts_only_with_the_accounts_grant() {
         ("accounts/catalog", json!({"provider": "claude_accounts"})),
         ("accounts/list", json!({})),
         ("accounts/remove", json!({"name": "work"})),
+        ("accounts/free", json!({"account": "work", "holder": "x"})),
         ("accounts/entries", json!({})),
         (
             "accounts/offer",

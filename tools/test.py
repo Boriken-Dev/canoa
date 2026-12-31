@@ -735,7 +735,7 @@ def says_a_session(name):
 def step_env(ctx, step):
     env = {name: value for name, value in ctx.environ.items() if not says_a_session(name)}
     # Dart hands a program it starts the environment it was itself started with, which no test can change from inside.
-    env["CANOA_CREDENTIAL_STORE"] = "memory"
+    env["GUACARA_NO_REAL_STORE"] = "1"
     env["PYTHONUTF8"] = "1"  # a child that prints a non-ASCII character must not die on the console's code page
     env["PYTHONIOENCODING"] = "utf-8"
     if office_js_unset(env):

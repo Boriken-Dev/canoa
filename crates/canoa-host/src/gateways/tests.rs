@@ -28,7 +28,6 @@ use super::*;
 use crate::accounts::commands::Signing;
 use crate::accounts::login::{Interaction, sign_in};
 use crate::accounts::matching::Runs;
-use crate::accounts::store::FileStore;
 use crate::accounts::{Accounts, Refusal};
 use crate::config::AccountConfig;
 use crate::makers::Makers;
@@ -184,15 +183,12 @@ fn config(_harness: &str) -> AccountConfig {
         id: "id-local".to_owned(),
         settings: Some(settings("local-model")),
         route: None,
+        keeping: crate::config::AccountKeeping::default(),
     }
 }
 
 fn accounts(dir: &Dir, offer: Offer) -> Arc<Accounts> {
-    let accounts = Accounts::with_store(
-        dir.0.join("accounts"),
-        Box::new(FileStore::new(dir.0.join("accounts"))),
-    )
-    .expect("opens");
+    let accounts = Accounts::in_files(&dir.0.join("accounts"));
     accounts.gateways().serving(vec![offer]);
     accounts
         .store_login("id-local", &Credentials::new(), None)
@@ -646,6 +642,7 @@ fn an_account_made_for_one_harness_runs_another_in_that_harness_s_own_kind_and_k
         id: "id-key".to_owned(),
         settings: None,
         route: None,
+        keeping: crate::config::AccountKeeping::default(),
     };
     accounts
         .store_login(
@@ -766,11 +763,7 @@ fn the_catalog_the_app_reads_is_the_one_the_host_writes() {
 fn the_libraries_own_gateway_answers_a_session_on_its_account_in_its_own_words_when_the_service_is_not_there()
  {
     let dir = Dir::new();
-    let accounts = Accounts::with_store(
-        dir.0.join("accounts"),
-        Box::new(FileStore::new(dir.0.join("accounts"))),
-    )
-    .expect("opens");
+    let accounts = Accounts::in_files(&dir.0.join("accounts"));
     accounts
         .store_login("id-local", &Credentials::new(), None)
         .expect("stored");

@@ -17,7 +17,6 @@ use serde_json::{Value, json};
 
 use super::Endpoints;
 use crate::accounts::Accounts;
-use crate::accounts::store::FileStore;
 use crate::config::Config;
 
 /// A directory of its own that goes with the test.
@@ -95,7 +94,7 @@ fn config(accounts: &str) -> Config {
 
 fn accounts(dir: &Dir) -> Arc<Accounts> {
     let root = dir.0.join("accounts");
-    Accounts::with_store(root.clone(), Box::new(FileStore::new(root))).expect("opens")
+    Accounts::in_files(&root)
 }
 
 fn login_file(expires_at_ms: i64) -> String {

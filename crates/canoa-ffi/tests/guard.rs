@@ -96,7 +96,7 @@ fn child(proxy: u16, is_test: bool, log: &std::path::Path) {
         ])
         .env(CHILD, &folder)
         .env("AGENTIC_PEER_HOME", folder.join("peer"))
-        .env("CANOA_CREDENTIAL_STORE", "memory")
+        .env("GUACARA_NO_REAL_STORE", "1")
         .env(guard::LOG_VARIABLE, log)
         .env_remove("NO_PROXY")
         .env_remove("no_proxy");

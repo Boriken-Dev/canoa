@@ -10,7 +10,7 @@ import 'fixtures/own_environment.dart';
 void main() {
   test('a host run in a test keeps credentials in memory and is told nothing of the session that runs it', () {
     final variables = ownVariables();
-    expect(variables['CANOA_CREDENTIAL_STORE'], 'memory');
+    expect(variables['GUACARA_NO_REAL_STORE'], '1');
     expect(variables.keys.where(notForATest), isEmpty);
   });
 }

@@ -95,10 +95,7 @@ fn a_harness_with_nothing_configured_is_not_signed_in_and_the_environment_is_the
         "the host's home is {}",
         host.dir().display()
     );
-    assert_eq!(
-        std::env::var("CANOA_CREDENTIAL_STORE").as_deref(),
-        Ok("memory")
-    );
+    assert_eq!(std::env::var("GUACARA_NO_REAL_STORE").as_deref(), Ok("1"));
     let temp = std::env::temp_dir();
     assert!(
         inside(&temp, root),

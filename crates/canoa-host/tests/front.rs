@@ -259,8 +259,8 @@ fn an_application_that_cannot_take_a_typed_secret_is_shown_the_page_and_refuses_
         !scratch
             .0
             .join("home")
-            .join("accounts")
-            .join("store.key")
+            .join("secrets")
+            .join("vault.guacara")
             .exists()
     );
 }
