@@ -136,20 +136,41 @@ final class DelegateHost {
   void say(Map<String, Object?> message) => incoming.add(jsonEncode(message));
 
   /// A permission request of the conversation's own agent (`parent`), or of the task [task] (the host's `TASK:CALL`).
-  void ask(int id, String title, {String? task, String call = 'c', Object? input = const {'file_path': 'a.txt'}}) => say({
-    'jsonrpc': '2.0',
-    'id': id,
-    'method': 'session/request_permission',
-    'params': {
-      'sessionId': 's1',
-      'toolCall': {'toolCallId': task == null ? 'p$id' : '$task:$call$id', 'title': title, 'kind': 'edit', 'rawInput': input},
-      'options': permissionOptions,
-      if (task != null)
-        '_meta': {
-          delegateMeta: {'taskId': task, 'title': 'Fix the tests', 'source': 'codex'},
-        },
-    },
-  });
+  /// [version] 2 puts the call under `subject`, as that version of the protocol does. [prefixed] false leaves the call id
+  /// without the task's id, so the task is found only from `_meta`. [child] names a built-in subagent as the one that asks.
+  void ask(
+    int id,
+    String title, {
+    String? task,
+    String call = 'c',
+    Object? input = const {'file_path': 'a.txt'},
+    int version = 1,
+    bool prefixed = true,
+    String? child,
+  }) {
+    final callId = task == null
+        ? 'p$id'
+        : prefixed
+        ? '$task:$call$id'
+        : '$call$id';
+    final tool = {'toolCallId': callId, 'title': title, 'kind': 'edit', 'rawInput': input};
+    say({
+      'jsonrpc': '2.0',
+      'id': id,
+      'method': 'session/request_permission',
+      'params': {
+        'sessionId': 's1',
+        if (version == 1) 'toolCall': tool,
+        if (version != 1) 'subject': {'type': 'tool_call', 'toolCall': tool},
+        'options': permissionOptions,
+        if (task != null || child != null)
+          '_meta': {
+            if (task != null) delegateMeta: {'taskId': task, 'title': 'Fix the tests', 'source': 'codex'},
+            if (child != null) 'dev.boriken.coqui.acp/child': {'id': child},
+          },
+      },
+    });
+  }
 
   Map<String, dynamic>? answerTo(int id) => sent.where((message) => message['id'] == id && message['method'] == null).firstOrNull;
 

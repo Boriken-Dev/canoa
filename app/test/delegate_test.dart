@@ -256,6 +256,34 @@ void main() {
       expect(find.textContaining('Asked by a subagent: Fix the tests (codex)'), findsOneWidget);
     });
 
+    test('a question of version 2 is the task\'s, and the answer reaches that request', () async {
+      final (host, session, store) = await start();
+      host.ask(10, 'Edit a.txt', task: 't1', version: 2);
+      await _settle();
+      final question = session.pendingPermissions.single;
+      expect(question.task!.id, 't1');
+      expect(question.task!.title, 'Fix the tests');
+      store.choosePermission(session, question.options.firstWhere((option) => option.kind == 'allow_once'));
+      await _settle();
+      expect(host.answerTo(10)?['result'], {'outcome': {'outcome': 'selected', 'optionId': 'allow-once'}});
+      expect(session.toolEntries, isEmpty, reason: 'a task\'s tool call is not a line of this conversation');
+    });
+
+    testWidgets('a question of version 2 shows on the task\'s card', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1100, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final store = SessionStore();
+      final host = DelegateHost();
+      await tester.runAsync(() => host.start(store));
+      await tester.pumpWidget(CanoaApp(store: store, config: const CanoaConfig()));
+      host.say(taskNotice('t1', taskEvent('t1', 'WORKING')));
+      host.ask(10, 'Edit a.txt', task: 't1', version: 2);
+      await tester.runAsync(_settle);
+      await tester.pump();
+      expect(find.byKey(const Key('task-asks')), findsOneWidget);
+      expect(find.textContaining('Asked by a subagent: Fix the tests (codex)'), findsOneWidget);
+    });
+
     test('allow for the session covers that task\'s next request of the kind and nobody else\'s', () async {
       final (host, session, store) = await start();
       host.ask(10, 'Edit a.txt', task: 't1');

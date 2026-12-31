@@ -455,6 +455,45 @@ fn the_host_asks_the_person_on_the_connection_and_the_answer_is_not_the_agents()
 }
 
 #[test]
+fn a_tasks_question_of_either_version_names_the_task_and_keeps_what_its_meta_said() {
+    let child = coqui_acp_harness::acp::CHILD_META_KEY;
+    for (at, mut params) in [
+        (
+            "/params/toolCall/toolCallId",
+            json!({"toolCall": {"toolCallId": "c1"}, "options": []}),
+        ),
+        (
+            "/params/subject/toolCall/toolCallId",
+            json!({"subject": {"type": "tool_call", "toolCall": {"toolCallId": "c1"}}, "options": []}),
+        ),
+    ] {
+        // The task's own agent may have said its own subagent asks.
+        params["_meta"][child] = json!({"id": "inner"});
+        let engine = engine(DelegateConfig::default());
+        let conn = engine.connect(info(false, 0));
+        let asking = Arc::clone(&conn);
+        let asked = std::thread::spawn(move || {
+            asking.ask("s1", &json!({"taskId": "task-1"}), params, &|| false)
+        });
+        let request = loop {
+            if let Some(message) = conn.drain().into_iter().next() {
+                break serde_json::from_slice::<Value>(&message).expect("JSON");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+        assert_eq!(
+            request.pointer(at).and_then(Value::as_str),
+            Some("task-1:c1"),
+            "{request}"
+        );
+        assert_eq!(request["params"]["_meta"][META]["taskId"], "task-1");
+        assert_eq!(request["params"]["_meta"][child]["id"], "inner");
+        conn.close();
+        assert!(asked.join().expect("no panic").is_none());
+    }
+}
+
+#[test]
 fn a_question_is_cancelled_when_the_connection_ends_or_the_task_is_stopped() {
     let engine = engine(DelegateConfig::default());
     let conn = engine.connect(info(false, 0));

@@ -1418,8 +1418,8 @@ impl Conn {
     }
 
     /// Asks the person, on this connection, a question a task's agent asked: `params` as the task's agent sent them, moved to the
-    /// parent's session and the task's tool call id, with `_meta` naming the task. The person's answer, or `None` when `stop`
-    /// says to give up or the connection ends first.
+    /// parent's session and the task's tool call id, with `_meta` naming the task beside what it held. The person's answer, or
+    /// `None` when `stop` says to give up or the connection ends first.
     pub(crate) fn ask(
         &self,
         session: &str,
@@ -1434,7 +1434,16 @@ impl Conn {
         let request_id = format!("canoa-delegate-{number}-{hex}");
         let object = params.as_object_mut()?;
         object.insert("sessionId".to_owned(), json!(session));
-        if let Some(call) = object.get_mut("toolCall").and_then(Value::as_object_mut) {
+        // Version 1 puts the call at `toolCall`, version 2 under `subject`. The task's id keeps its calls apart from the
+        // session's own.
+        let call = if object.contains_key("toolCall") {
+            object.get_mut("toolCall")
+        } else {
+            object
+                .get_mut("subject")
+                .and_then(|subject| subject.get_mut("toolCall"))
+        };
+        if let Some(call) = call.and_then(Value::as_object_mut) {
             let original = call
                 .get("toolCallId")
                 .and_then(Value::as_str)
@@ -1446,7 +1455,12 @@ impl Conn {
                 json!(format!("{task_id}:{original}")),
             );
         }
-        object.insert("_meta".to_owned(), json!({ META: task }));
+        let mut meta = match object.remove("_meta") {
+            Some(Value::Object(meta)) => meta,
+            _ => serde_json::Map::new(),
+        };
+        meta.insert(META.to_owned(), task.clone());
+        object.insert("_meta".to_owned(), Value::Object(meta));
         let request = json!({
             "jsonrpc": "2.0", "id": request_id, "method": "session/request_permission", "params": params,
         });
