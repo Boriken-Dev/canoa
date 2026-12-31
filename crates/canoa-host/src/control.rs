@@ -1031,32 +1031,26 @@ fn is_asks_watch(line: &[u8]) -> bool {
             .is_ok_and(|request| notify::is_asks_watch(&request.method))
 }
 
-/// Whether `line` is `accounts/sign_ins` asking to hear of every change on its link.
-fn is_sign_ins_watch(line: &[u8]) -> bool {
-    line.windows(b"accounts/sign_ins".len())
-        .any(|window| window == b"accounts/sign_ins")
-        && serde_json::from_slice::<Value>(line).is_ok_and(|request| {
-            request.get("id").is_some()
-                && request.get("method").and_then(Value::as_str) == Some("accounts/sign_ins")
-                && request
-                    .get("params")
-                    .and_then(|params| params.get("watch"))
-                    .is_some_and(|watch| watch.as_bool() == Some(true))
-        })
+/// A request that asks to hear of every later change on its link.
+#[derive(serde::Deserialize)]
+struct WatchCall {
+    #[serde(rename = "id")]
+    _id: serde::de::IgnoredAny,
+    method: String,
+    params: WatchParams,
 }
 
-/// Whether `line` is `store/jobs` asking to hear of every change on its link.
-fn is_jobs_watch(line: &[u8]) -> bool {
-    line.windows(b"store/jobs".len())
-        .any(|window| window == b"store/jobs")
-        && serde_json::from_slice::<Value>(line).is_ok_and(|request| {
-            request.get("id").is_some()
-                && request.get("method").and_then(Value::as_str) == Some("store/jobs")
-                && request
-                    .get("params")
-                    .and_then(|params| params.get("watch"))
-                    .is_some_and(|watch| watch.as_bool() == Some(true))
-        })
+#[derive(serde::Deserialize)]
+struct WatchParams {
+    watch: bool,
+}
+
+/// Whether `line` is `method` asking to hear of every change on its link.
+fn is_watch(line: &[u8], method: &str) -> bool {
+    line.windows(method.len())
+        .any(|window| window == method.as_bytes())
+        && serde_json::from_slice::<WatchCall>(line)
+            .is_ok_and(|call| call.method == method && call.params.watch)
 }
 
 impl Control {
@@ -1433,9 +1427,9 @@ fn serve_requests<'scope, 'env, C: Channel>(
                     Some(control.notify_link(caller, notices, &line))
                 } else if is_asks_watch(&line) {
                     Some(control.asks_watch(caller, notices, &line))
-                } else if is_jobs_watch(&line) {
+                } else if is_watch(&line, "store/jobs") {
                     Some(control.jobs_watch(caller, jobs, &line))
-                } else if is_sign_ins_watch(&line) {
+                } else if is_watch(&line, "accounts/sign_ins") {
                     Some(control.sign_ins_watch(caller, sign_ins, &line))
                 } else if running.load(Ordering::SeqCst) < IN_FLIGHT {
                     running.fetch_add(1, Ordering::SeqCst);

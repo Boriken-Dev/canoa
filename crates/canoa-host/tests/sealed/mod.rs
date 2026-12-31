@@ -24,7 +24,7 @@ pub enum Typed {
     Declines,
     /// Answers with the values sealed again after they were bound, so the binding covers other bytes.
     Forged(&'static [(&'static str, &'static str)]),
-    /// Closes the link instead of answering.
+    /// Stops the sign-in when it asks something.
     Leaves,
 }
 
@@ -274,14 +274,10 @@ fn settle(
     if id.is_empty() {
         return None;
     }
-    let asking = row.get("question").is_some() || !follow.seen_page.is_empty();
-    if !asking || follow.answered || follow.cancelled {
+    if row.get("question").is_none() || follow.answered || follow.cancelled {
         return None;
     }
     if matches!(typed, Typed::Leaves) {
-        if follow.seen_page.is_empty() && row.get("question").is_none() {
-            return None;
-        }
         let cancel = json!({"jsonrpc": "2.0", "id": follow.cancel_id, "method": "accounts/sign_in_cancel", "params": {"id": id}});
         app.traffic.push(cancel.to_string());
         super::linked::send(link, &cancel);

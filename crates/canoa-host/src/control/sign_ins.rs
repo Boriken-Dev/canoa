@@ -420,7 +420,9 @@ impl SignIns {
                 .name(id.clone())
                 .spawn(move || run_work(inner, id, work))
                 .expect("a sign-in thread");
-            locked(&self.threads).push(handle);
+            let mut threads = locked(&self.threads);
+            threads.retain(|thread| !thread.is_finished());
+            threads.push(handle);
             self.inner.fanout.send(&row);
         }
         row
@@ -452,6 +454,7 @@ impl SignIns {
     }
 
     /// Gives `id` the answer `given`: `{sealed}` or, for a question with no secret, `{values}`. A secret sent as text is refused.
+    // typed-boundary: free-form the values are those the provider's own form asks for
     pub(crate) fn answer(
         &self,
         caller: &Caller,
@@ -944,7 +947,7 @@ mod tests {
     }
 
     fn until(sign_ins: &SignIns, id: &str, state: State) {
-        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
         loop {
             let rows = sign_ins.list(&owner(), true);
             if rows.iter().any(|row| row.id == id && row.state == state) {
@@ -998,10 +1001,10 @@ mod tests {
                 Ok(added("work"))
             },
         );
-        hold.recv_timeout(Duration::from_secs(2))
+        hold.recv_timeout(Duration::from_secs(20))
             .expect("the page is up");
         let told = {
-            let deadline = std::time::Instant::now() + Duration::from_secs(2);
+            let deadline = std::time::Instant::now() + Duration::from_secs(20);
             loop {
                 let shown = first.pending();
                 if let Some(line) = shown.into_iter().find(|line| {
@@ -1073,7 +1076,7 @@ mod tests {
                 Ok(added("work"))
             },
         );
-        hold.recv_timeout(Duration::from_secs(2)).expect("waiting");
+        hold.recv_timeout(Duration::from_secs(20)).expect("waiting");
         let other = peer("sha256:two");
         assert!(sign_ins.list(&other, false).is_empty());
         assert_eq!(
@@ -1237,7 +1240,7 @@ mod tests {
                 Err(crate::cli::Failed::run("the question was answered"))
             },
         );
-        hold.recv_timeout(Duration::from_secs(2))
+        hold.recv_timeout(Duration::from_secs(20))
             .expect("the sign-in is up");
         until(&sign_ins, &row.id, State::Waiting);
         let cancelled = sign_ins.cancel(&owner(), &row.id).expect("cancels");

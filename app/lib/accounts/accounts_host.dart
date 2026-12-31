@@ -365,7 +365,12 @@ final class _SignInRun {
     unawaited(_host._cancel(_id));
   }
 
+  /// The wait before a lost link is tried again, doubled up to the longest while the host stays away.
+  static const _firstPause = Duration(milliseconds: 200);
+  static const _longestPause = Duration(seconds: 5);
+
   Future<void> _loop() async {
+    var pause = _firstPause;
     while (run.running) {
       final ControlClient client;
       try {
@@ -373,9 +378,11 @@ final class _SignInRun {
       } on Object {
         if (!run.running) return;
         run.lost();
-        await Future<void>.delayed(const Duration(milliseconds: 200));
+        await Future<void>.delayed(pause);
+        pause = pause * 2 > _longestPause ? _longestPause : pause * 2;
         continue;
       }
+      pause = _firstPause;
       _client = client;
       // Before the watch is asked, so a row the host sends as the watch begins is heard.
       final heard = client.pushes.listen(_pushed);

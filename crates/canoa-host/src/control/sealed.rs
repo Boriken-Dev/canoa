@@ -22,6 +22,7 @@ fn locked<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// The params of the request that puts `form` to the person, sealed to the key `asker` asks, and what opens the answer.
+// typed-boundary: free-form the request's params are the secret relay's own message, handed on whole
 pub(super) fn form_params(
     asker: &Asker,
     form: &LoginForm,
@@ -36,6 +37,7 @@ pub(super) fn form_params(
 }
 
 /// What the person typed, from the application's `result` to the request `asked`: opened, and checked to be bound to it.
+// typed-boundary: free-form the application's sealed answer, which the secret relay reads
 pub(super) fn open_answer(
     asker: &Asker,
     asked: Asked,
