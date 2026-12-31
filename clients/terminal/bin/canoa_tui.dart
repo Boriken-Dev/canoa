@@ -1,269 +1,223 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:canoa_terminal/chat.dart';
-import 'package:canoa_terminal/console.dart';
-import 'package:canoa_terminal/keys.dart';
-import 'package:canoa_terminal/renderer.dart';
+import 'package:caney_tui/caney_tui.dart';
 import 'package:coqui_acp/coqui_acp.dart';
 import 'package:coqui_acp_chat/coqui_acp_chat.dart';
 
-Size measure() {
-  try {
-    if (stdout.hasTerminal)
-      return (
-        columns: stdout.terminalColumns.clamp(1, 10000),
-        rows: stdout.terminalLines.clamp(1, 10000),
-      );
-  } on StdoutException {
-    // Some consoles have no size while minimized.
-  }
-  return (columns: 80, rows: 24);
-}
-
 Future<void> main(List<String> args) async {
+  var plain = false;
+  if (args.isNotEmpty && args.first == '--plain') {
+    plain = true;
+    args = args.sublist(1);
+  }
   if (args.isEmpty) {
     stderr.writeln(tr('usage'));
-    exitCode = 64;
-    return;
+    exit(64);
   }
-  final done = Completer<void>();
-  Object? uncaught;
-  runZonedGuarded(() => run(args, done, () => uncaught), (error, stack) {
-    if (!done.isCompleted) {
-      uncaught = error;
-      exitCode = 1;
-      done.complete();
-    }
-  });
-  await done.future;
+  exit(await run(args, plain: plain));
 }
 
-Future<void> run(
-  List<String> args,
-  Completer<void> done,
-  Object? Function() uncaught,
-) async {
-  final screen = Renderer(
-    stdout.write,
-    measure(),
-    color:
-        !Platform.environment.containsKey('NO_COLOR') &&
-        Platform.environment['TERM'] != 'dumb',
-  );
+Future<int> run(List<String> args, {required bool plain}) async {
   final store = ChatStore();
-  final signals = <StreamSubscription<ProcessSignal>>[];
+  final ready = Completer<void>();
   Process? child;
   AcpChatConnection? link;
-  StreamSubscription<Stroke>? input;
-  Timer? resize;
-  void Function()? restore;
   Conversation? conversation;
   Object? failure;
   Future<void>? errors;
   var tail = '';
   int? status;
-  void stop([int code = 0]) {
-    if (done.isCompleted) return;
-    exitCode = code;
-    done.complete();
-  }
+  var left = false;
+  var ending = 0;
+  late final TerminalProgram program;
 
-  void render() {
-    if (done.isCompleted) return;
-    final chat = conversation;
-    if (chat == null) {
-      screen.draw([], [
-        [Span(tr('connecting'))],
-      ]);
-    } else {
-      chat.draw();
-      if (chat.session.status == ChatStatus.disconnected) stop(1);
+  Future<void> noted() async {
+    final agent = child;
+    final reading = errors;
+    try {
+      await Future.wait<void>([
+        if (agent != null)
+          agent.exitCode.then<void>((code) {
+            status = code;
+          }),
+        if (reading != null) reading,
+      ]).timeout(const Duration(milliseconds: 200));
+    } on TimeoutException {
+      // Whatever has arrived is the reason we can give.
     }
   }
 
-  Timer? repaint;
-  void schedule() {
-    repaint ??= Timer(const Duration(milliseconds: 16), () {
-      repaint = null;
-      render();
-    });
+  void quit(int code) {
+    if (left) return;
+    left = true;
+    ending = code;
+    program.leave(code);
   }
 
-  Future<void> connect() async {
-    final agent = await Process.start(args.first, args.skip(1).toList());
-    child = agent;
-    if (done.isCompleted) {
-      agent.kill();
-      return;
-    }
-    errors = agent.stderr
-        .transform(const Utf8Decoder(allowMalformed: true))
-        .forEach((part) {
-          tail += part;
-          if (tail.length > 4096) tail = tail.substring(tail.length - 4096);
-        });
-    unawaited(
-      agent.stdin.done.catchError((Object error) {
-        failure = error;
-        stop(1);
-      }),
-    );
-    unawaited(agent.exitCode.then((_) => stop(1)));
-    final connection = AcpChatConnection.routed(
-      store,
-      (decide, ask) => AcpClient(
-        incoming: agent.stdout
-            .transform(utf8.decoder)
-            .transform(const LineSplitter()),
-        send: (line) async {
-          agent.stdin.writeln(line);
-          await agent.stdin.flush();
-        },
-        decider: (request) => decide(visibleRequest(request)),
-        textFlush: 1,
-      ),
-    );
-    link = connection;
-    await connection.client.initialize();
-    final cwd = Directory.current.absolute.path;
-    final opened = await connection.client.openSession(cwd: cwd);
-    if (done.isCompleted) return;
-    final session =
-        store.add(title: '', agent: args.first, sessionId: opened.id, cwd: cwd)
-          ..applyOpened(opened)
-          ..attach(connection);
-    conversation = Conversation(session, screen);
-    session.addListener(() {
-      if (session.pendingPermissions.isNotEmpty ||
-          session.currentTurn == null) {
-        render();
-      } else {
-        schedule();
-      }
-    });
-    render();
+  Future<void> fail(Object? cause) {
+    if (left) return Future<void>.value();
+    left = true;
+    ending = 1;
+    failure ??= cause;
+    return () async {
+      await noted();
+      program.leave(1);
+    }();
   }
 
-  try {
-    restore = rawConsole();
-    late final Future<void> ready;
-    input = keys(consoleBytes()).listen((stroke) async {
-      if (conversation?.exits(stroke.key) ??
-          (stroke.key == Key.eof || stroke.key == Key.interrupt)) {
-        stop();
+  List<Line> farewell(Object? error) {
+    if (ending == 0 && error == null) return const [];
+    final cause = failure ?? error;
+    final reason = clean(tail).trim().split(RegExp(r'\s+')).join(' ');
+    final why = reason.isNotEmpty
+        ? reason
+        : switch (cause) {
+            ProcessException e => '${e.executable} · ${e.message}',
+            _ when status != null && (cause == null || status != 0) => tr(
+              'exit_status',
+            ).replaceFirst('{}', '$status'),
+            _ => cause?.toString().split('\n').first ?? tr('closed'),
+          };
+    return [
+      [
+        Span(
+          '${tr(conversation == null ? 'error' : 'closed')} · ${oneRow(why, 320)}',
+        ),
+      ],
+    ];
+  }
+
+  program = TerminalProgram(
+    plain: plain,
+    draw: (screen) {
+      final chat = conversation;
+      if (chat == null) {
+        screen.draw(const [], [
+          [Span(tr('connecting'))],
+        ]);
         return;
       }
-      await ready;
-      if (done.isCompleted) return;
-      final chat = conversation!;
-      unawaited(chat.press(stroke));
-      if (stroke.key == Key.text && chat.session.pendingPermissions.isEmpty) {
-        schedule();
-      } else {
-        render();
+      chat.size = screen.size;
+      chat.render(screen.draw);
+      if (chat.session.status == ChatStatus.disconnected) unawaited(fail(null));
+    },
+    press: (stroke) async {
+      final id = keyTable.idOf(stroke);
+      final chat = conversation;
+      if ((chat == null || chat.exits(stroke)) &&
+          (id == 'exit' || id == 'interrupt')) {
+        quit(0);
+        return;
       }
-    }, onDone: () => stop());
-    screen.start();
-    render();
-    void resized() {
-      final size = measure();
-      if (screen.size != size) {
-        screen.size = size;
-        render();
+      if (chat == null) {
+        await ready.future;
+        if (left) return;
       }
-    }
+      final readyChat = conversation;
+      if (readyChat == null || left) return;
+      if (readyChat.exits(stroke)) {
+        quit(0);
+        return;
+      }
+      try {
+        await readyChat.press(stroke);
+      } on StateError catch (error) {
+        // The stop is already on the screen. Nothing is attached to hear it, and the next Ctrl+C leaves.
+        if (error.message != 'No active connected ACP session') rethrow;
+      }
+    },
+    farewell: farewell,
+  );
 
-    signals.add(
-      ProcessSignal.sigint.watch().listen((_) {
-        final chat = conversation;
-        if (chat == null || chat.exits(Key.interrupt)) {
-          stop();
-        } else {
-          unawaited(chat.press((key: Key.interrupt, text: '')));
-          render();
-        }
-      }),
-    );
-    if (!Platform.isWindows) {
-      signals.add(ProcessSignal.sigwinch.watch().listen((_) => resized()));
-      for (final signal in [ProcessSignal.sigterm, ProcessSignal.sighup]) {
-        signals.add(signal.watch().listen((_) => stop()));
-      }
-    } else if (stdout.hasTerminal) {
-      resize = Timer.periodic(
-        const Duration(milliseconds: 150),
-        (_) => resized(),
-      );
-    }
-    ready = connect();
-    await Future.any([ready, done.future]);
-    await done.future;
-  } catch (error) {
-    failure = error;
-    stop(1);
-  } finally {
-    try {
-      repaint?.cancel();
-      resize?.cancel();
-      for (final signal in signals) {
-        unawaited(signal.cancel());
-      }
-      // A read of standard input that is under way may never say that it ended, and nothing below may wait for it.
-      await input?.cancel().timeout(
-        const Duration(milliseconds: 200),
-        onTimeout: () {},
-      );
+  final code = await program.run(
+    start: () async {
+      program.redraw();
       try {
-        if (child case final agent? when exitCode != 0) {
-          // The standard streams can close before the process handle signals.
-          await Future.wait([
-            agent.exitCode.then((code) {
-              status = code;
-            }),
-            if (errors != null) errors!,
-          ]).timeout(const Duration(milliseconds: 200), onTimeout: () => []);
-        }
-        final cause = failure ?? uncaught();
-        final reason = clean(tail).trim().split(RegExp(r'\s+')).join(' ');
-        final why = reason.isNotEmpty
-            ? reason
-            : switch (cause) {
-                ProcessException e => '${e.executable} · ${e.message}',
-                _ when status != null && (cause == null || status != 0) => tr(
-                  'exit_status',
-                ).replaceFirst('{}', '$status'),
-                _ => cause?.toString().split('\n').first ?? tr('closed'),
-              };
-        screen.draw(
-          exitCode == 0
-              ? []
-              : [
-                  [
-                    Span(
-                      tr(conversation == null ? 'error' : 'closed') +
-                          ' · ' +
-                          oneRow(why, 320),
-                    ),
-                  ],
-                ],
-          [],
+        final agent = await Process.start(args.first, args.skip(1).toList());
+        child = agent;
+        final errDone = Completer<void>();
+        errors = errDone.future;
+        agent.stderr
+            .transform(const Utf8Decoder(allowMalformed: true))
+            .listen(
+              (part) {
+                tail += part;
+                if (tail.length > 4096) {
+                  tail = tail.substring(tail.length - 4096);
+                }
+              },
+              onError: (Object _) {
+                if (!errDone.isCompleted) errDone.complete();
+              },
+              onDone: () {
+                if (!errDone.isCompleted) errDone.complete();
+              },
+              cancelOnError: true,
+            );
+        unawaited(() async {
+          try {
+            await agent.stdin.done;
+          } catch (error) {
+            await fail(error);
+          }
+        }());
+        unawaited(
+          agent.exitCode.then((code) {
+            status = code;
+            unawaited(fail(null));
+          }),
         );
+        final connection = AcpChatConnection.routed(
+          store,
+          (decide, ask) => AcpClient(
+            incoming: agent.stdout
+                .transform(utf8.decoder)
+                .transform(const LineSplitter()),
+            send: (line) async {
+              agent.stdin.writeln(line);
+              await agent.stdin.flush();
+            },
+            decider: (request) => decide(visibleRequest(request)),
+            textFlush: 1,
+          ),
+        );
+        link = connection;
+        await connection.client.initialize();
+        final cwd = Directory.current.absolute.path;
+        final opened = await connection.client.openSession(cwd: cwd);
+        if (left) return;
+        final session =
+            store.add(
+                title: '',
+                agent: args.first,
+                sessionId: opened.id,
+                cwd: cwd,
+              )
+              ..applyOpened(opened)
+              ..attach(connection);
+        conversation = Conversation(session);
+        session.addListener(program.redraw);
+        program.redraw();
+      } catch (error) {
+        await fail(error);
       } finally {
-        screen.restore();
+        if (!ready.isCompleted) ready.complete();
       }
-    } finally {
-      try {
-        // Before anything is waited for: a wait that never ends would let the process end with the terminal as it is.
-        restore?.call();
-      } finally {
-        child?.kill();
-        store.dispose();
-        await Future.wait(
-          [stdout.flush(), if (link != null) link!.close()],
-        ).timeout(const Duration(milliseconds: 500), onTimeout: () => const []);
-      }
-    }
+    },
+  );
+  try {
+    child?.kill();
+    store.dispose();
+    final connection = link;
+    await Future.wait<void>([
+      stdout.flush(),
+      if (connection != null) connection.close(),
+    ]).timeout(const Duration(milliseconds: 500));
+  } on TimeoutException {
+    // The terminal is already as it was.
   }
-  exit(exitCode);
+  return code;
 }

@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 **After this update:** logins, mail passwords and secrets kept by an earlier build are not read, so sign in to your accounts and set those secrets again; in canoa.cfg write `file` for `guacara-file`, `system` for `guacara-system`, and `path` in place of `directory`.
 
+The terminal chat prints plain lines when you pass `--plain`, when TERM is dumb, or when its output is not a terminal.
+
 ### Added
 - **A Grok account shows its usage and its models.** Its plan's allowance is read with no chat open, and a new chat on it offers the models its login may use.
 - **An account's login can be kept in a vault you choose, and used from more than one computer.** `vault` and `item` of `[host.accounts.NAME]` ("Login and vault" in the account's menu, in Accounts) name another entry of `[secrets.providers]`, such as the vault another machine shares. Who uses the login is kept with it: a session that finds no room is told which program, computer and session has it, `canoa accounts list` and the app show who that is, and `canoa accounts free NAME HOLD` ends a hold. `uses_at_once` says how many may use it, one for a login whose renewal ends the copy before it. A login renewed on one computer reaches the sessions of the others as it is written. A vault that is locked or out of reach refuses a new session by name, and what runs goes on.

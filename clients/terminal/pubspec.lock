@@ -60,7 +60,7 @@ packages:
     source: git
     version: "0.0.0-alpha.0"
   characters:
-    dependency: "direct main"
+    dependency: "direct dev"
     description:
       name: characters
       sha256: faf38497bda5ead2a8c7615f4f7939df04333478bf32e4173fcb06d428b5716b
@@ -111,8 +111,8 @@ packages:
     dependency: "direct main"
     description:
       path: "bindings/dart/coqui_acp"
-      ref: "d24bf1c3ced0a433c5ca9c1396e0a5e334ca5ccb"
-      resolved-ref: "d24bf1c3ced0a433c5ca9c1396e0a5e334ca5ccb"
+      ref: d24bf1c3ced0a433c5ca9c1396e0a5e334ca5ccb
+      resolved-ref: d24bf1c3ced0a433c5ca9c1396e0a5e334ca5ccb
       url: "https://github.com/Boriken-Dev/coqui-acp.git"
     source: git
     version: "0.0.0-alpha.0"
@@ -120,8 +120,8 @@ packages:
     dependency: "direct main"
     description:
       path: "bindings/dart/coqui_acp_chat"
-      ref: "d24bf1c3ced0a433c5ca9c1396e0a5e334ca5ccb"
-      resolved-ref: "d24bf1c3ced0a433c5ca9c1396e0a5e334ca5ccb"
+      ref: d24bf1c3ced0a433c5ca9c1396e0a5e334ca5ccb
+      resolved-ref: d24bf1c3ced0a433c5ca9c1396e0a5e334ca5ccb
       url: "https://github.com/Boriken-Dev/coqui-acp.git"
     source: git
     version: "0.0.0-alpha.0"
@@ -150,7 +150,7 @@ packages:
     source: hosted
     version: "2.9.0"
   ffi:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: ffi
       sha256: "6d7fd89431262d8f3125e81b50d3847a091d846eafcd4fdb88dd06f36d705a45"
@@ -453,14 +453,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.2.1"
-  xterm2_core:
-    dependency: "direct dev"
-    description:
-      name: xterm2_core
-      sha256: "36bb8b0db005ec9e187a5e9f79bb82a8159343579a6b4dea734cabe7c0eeecea"
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.1.0"
   yaml:
     dependency: transitive
     description:

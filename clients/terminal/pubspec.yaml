@@ -4,8 +4,6 @@ environment:
   sdk: ^3.11.0
 
 dependencies:
-  characters: ^1.4.1
-  ffi: ^2.1.3
   coqui_acp:
     git:
       url: https://github.com/Boriken-Dev/coqui-acp.git
@@ -31,5 +29,5 @@ dependency_overrides:
       ref: 67dc6a7d620de87f0a3b7db3c3d274115ca3b37b
 
 dev_dependencies:
+  characters: ^1.4.1
   test: ^1.26.3
-  xterm2_core: ^1.1.0

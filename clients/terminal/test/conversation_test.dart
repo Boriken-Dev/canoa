@@ -1,18 +1,27 @@
 import 'package:canoa_terminal/chat.dart';
-import 'package:canoa_terminal/keys.dart';
-import 'package:canoa_terminal/renderer.dart';
+import 'package:caney_core/chords.dart';
+import 'package:caney_tui/caney_tui.dart';
 import 'package:coqui_acp/coqui_acp.dart';
 import 'package:coqui_acp_chat/coqui_acp_chat.dart';
 import 'package:test/test.dart';
 import 'screen.dart';
 
+const _enter = Stroke.chord(Chord('Enter'));
+const _interrupt = Stroke.chord(Chord('C', control: true));
+
 void main() {
   late ChatSession session;
   late Screen screen;
+  late Renderer renderer;
   late Conversation chat;
+  void draw() {
+    chat.size = renderer.size;
+    chat.render(renderer.draw);
+  }
+
   void update(String kind, Map<String, dynamic> data) {
     session.apply(AcpSessionUpdate('s', {'sessionUpdate': kind, ...data}));
-    chat.draw();
+    draw();
   }
 
   void chunk(String text) => update('agent_message_chunk', {
@@ -23,8 +32,7 @@ void main() {
     'status': status,
     'title': title,
   });
-  Future<void> key(Key k, [String text = '']) =>
-      chat.press((key: k, text: text));
+  Future<void> key(Stroke stroke) => chat.press(stroke);
   void ask() {
     session.askPermission(
       visibleRequest(
@@ -41,13 +49,14 @@ void main() {
         ),
       ),
     );
-    chat.draw();
+    draw();
   }
 
   setUp(() {
     session = ChatSession(id: 's');
     screen = Screen((columns: 60, rows: 6));
-    chat = Conversation(session, Renderer(screen.write, screen.size));
+    renderer = Renderer(screen.write, screen.size);
+    chat = Conversation(session);
     update('state_update', {'state': 'running'});
   });
   test('blocks reach history while a turn runs', () {
@@ -77,7 +86,7 @@ void main() {
   });
   test('question keeps its full context once and marks invisible text', () {
     ask();
-    chat.draw();
+    draw();
     expect(
       screen.lines.join(),
       contains('test<U+0009>/bin<U+200F> a<U+0000>b<U+FEFF>'),
@@ -108,81 +117,105 @@ void main() {
         ),
       ),
     );
-    chat.draw();
+    draw();
     expect(
       screen.lines,
       containsAllInOrder(['│ echo a<U+E00A>1  Allow once', '│ rm b']),
     );
   });
-  test('every file of an edit is named in the request, and how many are not', () {
-    final many = const ChatLimits().toolBlocks + 2;
-    session.askPermission(
-      visibleRequest(
-        AcpPermissionRequest(
-          sessionId: 's',
-          toolCallId: 't',
-          title: 'Edit the parts',
-          toolCall: {
-            'content': [
-              for (var i = 1; i <= many; i++)
-                {'type': 'diff', 'path': 'src/part$i.js', 'newText': '$i'},
+  test(
+    'every file of an edit is named in the request, and how many are not',
+    () {
+      final many = const ChatLimits().toolBlocks + 2;
+      session.askPermission(
+        visibleRequest(
+          AcpPermissionRequest(
+            sessionId: 's',
+            toolCallId: 't',
+            title: 'Edit the parts',
+            toolCall: {
+              'content': [
+                for (var i = 1; i <= many; i++)
+                  {'type': 'diff', 'path': 'src/part$i.js', 'newText': '$i'},
+              ],
+            },
+            options: const [
+              AcpPermissionOption(
+                optionId: 'a',
+                name: 'yes',
+                kind: 'allow_once',
+              ),
             ],
-          },
-          options: const [
-            AcpPermissionOption(optionId: 'a', name: 'yes', kind: 'allow_once'),
-          ],
+          ),
         ),
-      ),
-    );
-    chat.draw();
-    expect(
-      screen.lines,
-      containsAllInOrder([
-        for (var i = 1; i <= many - 2; i++) '│ src/part$i.js',
-        '2 more changes are not listed.',
-      ]),
-    );
-  });
+      );
+      draw();
+      expect(
+        screen.lines,
+        containsAllInOrder([
+          for (var i = 1; i <= many - 2; i++) '│ src/part$i.js',
+          '2 more changes are not listed.',
+        ]),
+      );
+    },
+  );
   test('typing through a question preserves the draft', () async {
     ask();
-    await key(Key.text, '1');
-    await key(Key.enter);
+    await key(const Stroke.typed('1'));
+    await key(_enter);
     expect(session.pendingPermissions, isNotEmpty);
-    expect(chat.composer.text, '1\n');
+    expect(chat.input.text, '1\n');
     await Future<void>.delayed(const Duration(milliseconds: 720));
-    await key(Key.text, '1');
-    await key(Key.enter);
-    chat.draw();
+    await key(const Stroke.typed('1'));
+    await key(_enter);
+    draw();
     expect(session.pendingPermissions, isEmpty);
     expect(screen.lines, contains('› 1'));
-    expect(chat.composer.text, '1\n');
+    expect(chat.input.text, '1\n');
+  });
+  test('a paste never answers a question', () async {
+    ask();
+    await Future<void>.delayed(const Duration(milliseconds: 720));
+    await key(const Stroke.pasted('1\n'));
+    expect(session.pendingPermissions, isNotEmpty);
+    expect(chat.input.text, isEmpty);
+    expect(chat.input.before, isEmpty);
   });
   test('an agent that does not stop can be left with Ctrl+C again', () async {
-    await key(Key.text, 'draft');
-    expect(chat.exits(Key.interrupt), isFalse);
+    await key(const Stroke.typed('draft'));
+    expect(chat.exits(_interrupt), isFalse);
     // The session here has no agent behind it to be told.
-    await expectLater(key(Key.interrupt), throwsStateError);
+    await expectLater(key(_interrupt), throwsStateError);
     expect(screen.lines.join(), contains(tr('stopping')));
-    expect(chat.exits(Key.interrupt), isFalse, reason: 'the key is still held');
+    expect(chat.exits(_interrupt), isFalse, reason: 'the key is still held');
     await Future<void>.delayed(const Duration(milliseconds: 520));
-    expect(chat.exits(Key.interrupt), isTrue);
+    expect(chat.exits(_interrupt), isTrue);
     update('state_update', {'state': 'idle'});
-    expect(chat.exits(Key.interrupt), isFalse, reason: 'the draft goes first');
+    expect(chat.exits(_interrupt), isFalse, reason: 'the draft goes first');
+  });
+  test('Ctrl+C clears an idle draft, and the next one leaves', () async {
+    update('state_update', {'state': 'idle'});
+    await key(const Stroke.typed('draft'));
+    expect(chat.exits(_interrupt), isFalse);
+    await key(_interrupt);
+    expect(chat.input.text, isEmpty);
+    expect(chat.exits(_interrupt), isTrue);
   });
   test('small windows refuse even a confirmed choice', () async {
-    screen.resize(chat.screen.size = (columns: 60, rows: 2));
+    renderer.size = (columns: 60, rows: 2);
+    screen.resize(renderer.size);
     ask();
     await Future<void>.delayed(const Duration(milliseconds: 710));
-    await key(Key.text, '1');
-    await key(Key.enter);
+    await key(const Stroke.typed('1'));
+    await key(_enter);
     expect(session.pendingPermissions, isNotEmpty);
     expect(screen.lines.join(), contains('too small'));
   });
   test('selection has a sign', () async {
     ask();
     await Future<void>.delayed(const Duration(milliseconds: 710));
-    await key(Key.text, '1');
-    chat.draw();
-    expect(screen.lines, contains('> 1  ' + tr('allow_once')));
+    await key(const Stroke.typed('1'));
+    draw();
+    expect(screen.lines, contains('> 1  ${tr('allow_once')}'));
   });
 }

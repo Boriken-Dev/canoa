@@ -1,9 +1,9 @@
+import 'dart:async';
 import 'dart:io';
-import 'package:characters/characters.dart';
+
+import 'package:caney_tui/caney_tui.dart';
 import 'package:coqui_acp/coqui_acp.dart';
 import 'package:coqui_acp_chat/coqui_acp_chat.dart' hide Choice;
-import 'keys.dart';
-import 'renderer.dart';
 
 // The chat model folds controls in short descriptions into spaces, so they are spelled out before it. A line break becomes this
 // private character, which the text cannot hold itself: `disclose` spells that one out too.
@@ -35,10 +35,30 @@ AcpPermissionRequest visibleRequest(AcpPermissionRequest q) =>
       options: q.options,
     );
 
+/// How many rows [lines] take when each is clipped to [columns]. The renderer wraps on words, and
+/// nothing on the screen reports that height, so a line that wraps only on a space can be counted short.
+int _rowsOf(Iterable<Line> lines, int columns) {
+  var rows = 0;
+  for (final line in lines) {
+    var text = [for (final span in line) span.text].join();
+    if (text.isEmpty) {
+      rows++;
+      continue;
+    }
+    while (true) {
+      rows++;
+      final clip = oneRow(text, columns);
+      if (clip.isEmpty || clip.length >= text.length) break;
+      text = text.substring(clip.length);
+    }
+  }
+  return rows;
+}
+
 const words = {
   'usage': (
-    'Usage: canoa_tui PROGRAM [ARG ...]',
-    'Uso: canoa_tui PROGRAMA [ARG ...]',
+    'Usage: canoa_tui [--plain] PROGRAM [ARG ...]',
+    'Uso: canoa_tui [--plain] PROGRAMA [ARG ...]',
   ),
   'connecting': ('Connecting…', 'Conectando…'),
   'ready': (
@@ -67,7 +87,10 @@ const words = {
   ),
   'plan': ('Plan', 'Plan'),
   'permission': ('Permission', 'Permiso'),
-  'left_out': ('% more changes are not listed.', 'Faltan % cambios en la lista.'),
+  'left_out': (
+    '% more changes are not listed.',
+    'Faltan % cambios en la lista.',
+  ),
   'choose': (
     'Choose a number, then {enter} · {stop_turn_esc} to stop',
     'Elige un número y pulsa {enter} · {stop_turn_esc} para detener',
@@ -85,12 +108,41 @@ const words = {
     'El agente necesita un formulario. Pulsa {stop_turn_esc} para detener.',
   ),
 };
+
+/// The keys the hints name. [Choice] and [InputLine] read the stroke themselves.
+final keyTable = KeyTable(const [
+  KeySpec(id: 'enter', what: 'Send or confirm', keys: 'Enter'),
+  KeySpec(id: 'newline', what: 'Insert a line break', keys: 'Alt+Enter'),
+  KeySpec(
+    id: 'shift_newline',
+    what: 'Insert a line break',
+    keys: 'Shift+Enter',
+  ),
+  KeySpec(id: 'stop_turn_esc', what: 'Stop the turn', keys: 'Esc'),
+  KeySpec(id: 'interrupt', what: 'Stop, clear or exit', keys: 'Ctrl+C'),
+  KeySpec(id: 'exit', what: 'Exit with an empty message', keys: 'Ctrl+D'),
+  KeySpec(
+    id: 'recall_prompt',
+    what: 'Recall a message or select an option',
+    keys: 'Up',
+  ),
+  KeySpec(id: 'next_prompt', what: 'Next message or option', keys: 'Down'),
+  KeySpec(id: 'left', what: 'Move left', keys: 'Left'),
+  KeySpec(id: 'right', what: 'Move right', keys: 'Right'),
+  KeySpec(id: 'home', what: 'Start of message', keys: 'Home'),
+  KeySpec(id: 'end', what: 'End of message', keys: 'End'),
+  KeySpec(id: 'word_left', what: 'Previous word', keys: 'Ctrl+Left'),
+  KeySpec(id: 'word_right', what: 'Next word', keys: 'Ctrl+Right'),
+  KeySpec(id: 'erase', what: 'Erase the previous character', keys: 'Backspace'),
+  KeySpec(id: 'delete', what: 'Erase the next character', keys: 'Delete'),
+]);
+
 final _spanish = Platform.localeName.toLowerCase().startsWith('es');
 String tr(String key) {
   final pair = words[key]!;
   return (_spanish ? pair.$2 : pair.$1).replaceAllMapped(
     RegExp(r'\{(\w+)\}'),
-    (m) => shortcuts.firstWhere((spec) => spec.id == m[1]).keys,
+    (m) => keyTable.keys(m[1]!),
   );
 }
 
@@ -149,13 +201,23 @@ const _plan = {
   PlanStatus.cancelled: '–',
 };
 
+String _optionName(AcpPermissionOption option) => switch (option.kind) {
+  'allow_once' ||
+  'allow_always' ||
+  'reject_once' ||
+  'reject_always' => tr(option.kind),
+  _ => disclose(option.name),
+};
+
 class Conversation {
-  Conversation(this.session, this.screen);
+  Conversation(this.session);
   final ChatSession session;
-  final Renderer screen;
-  final composer = Composer();
+
+  /// The screen's size for this frame. The program sets it before [render].
+  TerminalSize size = (columns: 80, rows: 24);
+  final input = InputLine(prompt: '› ');
   PermissionQuestion? _question;
-  Choice _choice = Choice();
+  Choice _choice = Choice(const []);
   bool _fits = false;
   final _quiet = Stopwatch();
   ChatMessage? _stream;
@@ -166,12 +228,13 @@ class Conversation {
   /// The turn that was asked to stop, and since when: an agent that does not stop must not keep the person here.
   ChatTurn? _stopping;
   final _asked = Stopwatch();
+  void Function(Iterable<Line> finished, Iterable<Line> live)? _paint;
 
   Iterable<Line> _message(ChatMessage m) sync* {
     if (m.tool case final tool?) {
       yield [
         Span(
-          oneRow('${_tool[tool.status]} ${tool.title}', screen.size.columns),
+          oneRow('${_tool[tool.status]} ${tool.title}', size.columns),
           Style.code,
         ),
       ];
@@ -186,27 +249,8 @@ class Conversation {
   }
 
   Iterable<Line> _prompt(PermissionQuestion q) sync* {
-    yield [Span(oneRow(disclose(q.title), screen.size.columns), Style.bold)];
-    String label(int i) {
-      final option = q.options[i];
-      final name = switch (option.kind) {
-        'allow_once' ||
-        'allow_always' ||
-        'reject_once' ||
-        'reject_always' => tr(option.kind),
-        _ => disclose(option.name),
-      };
-      return '${i + 1}  $name';
-    }
-
-    for (var i = 0; i < q.options.length; i++) {
-      yield [
-        Span(
-          (_choice.selected == i ? '> ' : '  ') + label(i),
-          _choice.selected == i ? Style.cursor : Style.normal,
-        ),
-      ];
-    }
+    yield [Span(oneRow(disclose(q.title), size.columns), Style.bold)];
+    yield* _choice.lines();
     yield [Span(tr(_choice.selected == null ? 'choose' : 'confirm'))];
   }
 
@@ -235,7 +279,10 @@ class Conversation {
     return end;
   }
 
-  void draw() {
+  void render(
+    void Function(Iterable<Line> finished, Iterable<Line> live) paint,
+  ) {
+    _paint = paint;
     final messages = session.messages;
     final active = session.currentTurn;
     final fixed = <Line>[], live = <Line>[];
@@ -310,7 +357,11 @@ class Conversation {
     }
     final pending = session.pendingPermissions.firstOrNull;
     if (_question != pending) {
-      _choice = Choice();
+      _choice = Choice(
+        pending == null
+            ? const []
+            : [for (final option in pending.options) _optionName(option)],
+      );
       _question = pending;
       _quiet
         ..reset()
@@ -333,7 +384,9 @@ class Conversation {
           }
         }
         if (pending.changesLeftOut > 0) {
-          fixed.add([Span(tr('left_out').replaceFirst('%', '${pending.changesLeftOut}'))]);
+          fixed.add([
+            Span(tr('left_out').replaceFirst('%', '${pending.changesLeftOut}')),
+          ]);
         }
         if (pending.reason case final reason?) {
           fixed.addAll(_barred(reason));
@@ -342,11 +395,11 @@ class Conversation {
     }
     if (pending != null) {
       final rows = _prompt(pending).toList();
-      _fits = screen.height(rows) <= screen.size.rows;
+      _fits = _rowsOf(rows, size.columns) <= size.rows;
       if (_fits) {
         live.addAll(rows);
       } else {
-        live.add([Span(oneRow(tr('small'), screen.size.columns))]);
+        live.add([Span(oneRow(tr('small'), size.columns))]);
       }
     } else if (session.pendingQuestions.isNotEmpty) {
       live.add([Span(tr('question'))]);
@@ -362,32 +415,29 @@ class Conversation {
           ),
         ),
       ]);
-      final tail = composer.after.characters;
-      live.add([
-        Span('› ${composer.before}'),
-        Span(
-          tail.firstOrNull == '\n' ? ' ' : tail.firstOrNull ?? ' ',
-          Style.cursor,
-        ),
-        Span(
-          tail.firstOrNull == '\n' ? composer.after : tail.skip(1).toString(),
-        ),
-      ]);
+      live.addAll(input.lines());
     }
-    screen.draw(fixed, live);
+    paint(fixed, live);
   }
 
-  /// Whether [key] ends the program: with nothing written, or with Ctrl+C again where the agent did not stop. A held key is not again.
-  bool exits(Key key) {
+  void _repaint() {
+    final paint = _paint;
+    if (paint != null) render(paint);
+  }
+
+  /// Whether [stroke] ends the program: with nothing written, or with Ctrl+C again where the agent did not stop. A held key is not again.
+  bool exits(Stroke stroke) {
+    final id = keyTable.idOf(stroke);
     final turn = session.currentTurn;
-    if (key == Key.interrupt && turn != null) {
+    if (id == 'interrupt' && turn != null) {
       return turn == _stopping && _asked.elapsedMilliseconds >= 500;
     }
-    return composer.text.isEmpty && (key == Key.eof || key == Key.interrupt);
+    return input.text.isEmpty && (id == 'exit' || id == 'interrupt');
   }
 
   Future<void> press(Stroke stroke) async {
-    if (stroke.key == Key.escape || stroke.key == Key.interrupt) {
+    final id = keyTable.idOf(stroke);
+    if (id == 'stop_turn_esc' || id == 'interrupt') {
       if (session.currentTurn case final turn?) {
         if (turn != _stopping) {
           _stopping = turn;
@@ -395,10 +445,11 @@ class Conversation {
             ..reset()
             ..start();
         }
-        draw();
+        _repaint();
         await session.cancel();
-      } else if (stroke.key == Key.interrupt) {
-        composer.clear();
+      } else if (id == 'interrupt') {
+        input.clear();
+        _repaint();
       }
       return;
     }
@@ -406,19 +457,49 @@ class Conversation {
       if (!_fits) return;
       if (_quiet.elapsedMilliseconds < 700) {
         _quiet.reset();
-        composer.press(
-          stroke.key == Key.enter ? (key: Key.newline, text: '') : stroke,
-        );
+        // Enter would send. The draft keeps it as a new line until the question takes keys.
+        if (id == 'enter') {
+          input.before += '\n';
+        } else {
+          input.press(stroke);
+        }
+        _repaint();
         return;
       }
-      final answer = _choice.press(stroke, q.options.length);
+      final answer = _choice.press(stroke);
       if (answer != null &&
           identical(q, session.pendingPermissions.firstOrNull)) {
         session.choosePermission(q.options[answer]);
       }
+      _repaint();
     } else if (session.pendingQuestions.isEmpty) {
-      final prompt = composer.press(stroke);
-      if (prompt != null) await session.send(prompt);
+      final prompt = input.press(stroke);
+      if (prompt != null) {
+        await session.send(prompt);
+        await _untilSettled();
+      }
+    }
+  }
+
+  /// The running turn, until it ends. A piped line stays until its answer is on the screen.
+  Future<void> _untilSettled() async {
+    while (true) {
+      final turn = session.currentTurn;
+      if (turn == null || !turn.isRunning) return;
+      final done = Completer<void>();
+      void watch() {
+        final current = session.currentTurn;
+        if (current == null ||
+            !identical(current, turn) ||
+            !current.isRunning) {
+          session.removeListener(watch);
+          if (!done.isCompleted) done.complete();
+        }
+      }
+
+      session.addListener(watch);
+      watch();
+      await done.future;
     }
   }
 }

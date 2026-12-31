@@ -1,10 +1,10 @@
+import 'package:caney_tui/caney_tui.dart';
 import 'package:characters/characters.dart';
-import 'package:canoa_terminal/renderer.dart';
 
 /// The viewport ends at the bottom of the buffer. Older rows are scrollback.
 class Screen {
   Screen(this.size);
-  Size size;
+  TerminalSize size;
   final lines = <String>[''];
   int row = 0, column = 0, frames = 0, paints = 0;
   bool synced = false, visible = true, paste = false;
@@ -14,7 +14,7 @@ class Screen {
   bool wrap = true;
   int wrappedPaints = 0;
 
-  void resize(Size value) {
+  void resize(TerminalSize value) {
     // Shrinking can discard unused space below the cursor first.
     while (lines.length > row + 1 &&
         lines.last.isEmpty &&
