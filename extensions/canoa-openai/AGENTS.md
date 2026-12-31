@@ -2,7 +2,7 @@
 
 Header-file-style reference for `canoa-openai`, which offers OpenAI speech and SDK services. It ships inside the package and is self-contained. Development documentation lives with the source at <https://github.com/Boriken-Dev/canoa>.
 
-MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published (`publish = false`). `#![forbid(unsafe_code)]`. Depends on `canoa` (features `speech`, `speech-builtin`, `sdk`), `coqui-acp-api`, `coqui-acp-openai`, `guatiao`, `guatiao-intake` and `serde_json`.
+MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published (`publish = false`). Feature `testing`: `testing::MODELS` and `testing::OPENAPI`, what OpenAI answered for `GET /v1/models` and its API description, trimmed, as this crate's tests read them, for a host's tests. `#![forbid(unsafe_code)]`. Depends on `canoa` (features `speech`, `speech-builtin`, `sdk`), `coqui-acp-api`, `coqui-acp-openai`, `guatiao`, `guatiao-intake` and `serde_json`.
 
 What a host loads is `library` (below). The host names none of it: it carries the library as it carries any other, reads the description through the `account_speech` kind, offers each of the person's accounts whose kind it names and lends the key while a recording runs.
 
@@ -31,8 +31,9 @@ pub struct OpenAiVoices;                // a `speech_output`, id "speech_say_ope
 pub struct OpenAiVoiceSettings { pub api_key: Option<Secret<String>>, pub model: Option<String>, pub voice: Option<String>, pub models: Vec<String>, pub timeout_seconds: u32 }
 
 pub mod description {                   // OpenAI's API description, read for speech
-    pub const DESCRIPTION: &str;        // https://raw.githubusercontent.com/openai/openai-openapi/main/openapi.json
-    pub const REPOSITORY: &str;         // https://raw.githubusercontent.com/openai/openai-openapi/: the place the content host is declared to reach (any branch or tag)
+    pub const DESCRIPTION: &str;        // github://openai/openai-openapi/openapi.json?ref=main
+    pub const REPOSITORY: &str;         // github://openai/openai-openapi/: the place the content host is declared to reach (any branch or tag)
+    pub const MOST: u64;                // 32 MiB: the most the description is read for
     pub struct Speech { pub voices: Vec<String>, pub shutdowns: BTreeMap<String, String> }   // shutdowns: model id to YYYY-MM-DD
     pub fn read(document: &str) -> Result<Speech, String>;
     pub struct Transcription { pub models: Vec<String>, pub shutdowns: BTreeMap<String, String> }   // CreateTranscriptionRequest's `model`

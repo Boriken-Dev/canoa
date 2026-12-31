@@ -95,7 +95,7 @@ reads a file anywhere the person's account can (an absolute path); the source de
 of that id (the host finds a source by the id it is described under); `item`, `section` and `tab` are the ids the profile, Settings and the
 panel keep, and the provider's own id stays Guatiao's (`<module>_<class in snake case>`).
 
-Models (`VendorInfo`, `StandardTitle`, `ModeTitle`, `ExtensionInfo`, `ExtensionType`, `SpeechInfo`, `ProviderInfo`, `Held`, `ItemEffect`, `NetworkEffect`, `ReaderInfo`) are dataclasses with `to_data()`: the
+Models (`VendorInfo`, `StandardTitle`, `ModeTitle`, `ExtensionInfo`, `ExtensionType`, `SpeechInfo`, `ProviderInfo`, `Held`, `ItemEffect`, `RouteEffect`, `ReaderInfo`) are dataclasses with `to_data()`: the
 plain map the host reads, an absent (`None`) field left out. The host checks what a provider answers and says why it refuses it in
 its log; the SDK checks only what a missing attribute makes impossible.
 

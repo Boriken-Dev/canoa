@@ -2,7 +2,7 @@
 
 Header-file-style reference for `canoa-piper`: Piper for a Canoa host (the Store program that installs its text-to-speech command line, the Store type that lists it, the voices page of that type, and the `speech_output` provider that speaks with the installed copy), so it can be used without reading its source. It ships inside the package and is self-contained. Development documentation lives with the source at <https://github.com/Boriken-Dev/canoa>.
 
-MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published (`publish = false`). `#![forbid(unsafe_code)]`. Depends on `canoa` (features `store`, `speech-builtin`), `coqui-acp-api`, `guatiao`, `guatiao-intake` and `serde_json`.
+MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published (`publish = false`). Feature `testing`: `testing::VOICES_ALL` and `testing::TREES`, Piper's voice listing and its file trees at one revision, as this crate's tests read them, for a host's tests. `#![forbid(unsafe_code)]`. Depends on `canoa` (features `store`, `speech-builtin`), `coqui-acp-api`, `guatiao`, `guatiao-intake` and `serde_json`.
 
 What a host loads is `library` (below). The host names none of it: it carries the library as it carries any other, lists the type and its voices through the generic Store calls, and offers the provider under the type's id (`piper`) once the program is installed, from the settings `PiperModels::service` answers.
 

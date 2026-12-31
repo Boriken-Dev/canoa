@@ -48,10 +48,12 @@ pub fn LayerId::new(kind: LayerKind, name: impl Into<String>) -> LayerId
 
 #[non_exhaustive] pub struct Delegate { pub default: Option<String>, pub sources: Option<Vec<String>>, pub max_running: Option<u32> }   // Default; a layer's `[delegate]` (an overlay's `[harness.ID.delegate]` for the harness it is read for): suggestions the host applies only where its own settings allow. `max_running` is 0..=i32::MAX, sources unique and plain
 #[non_exhaustive] pub struct EffectiveDelegate { pub default: Option<Sourced<String>>, pub sources: Option<Sourced<Vec<String>>>, pub max_running: Option<Sourced<u32>> }   // Default; a later layer wins per key; the view's `delegate` holds each with its layer
-#[non_exhaustive] pub struct Profile { pub model, effort, mode: Option<String>, pub context: Option<Context>, pub delegate: Delegate, pub unset: Vec<Scalar>, pub env: IndexMap<String, Change<EnvValue>>, pub skills: IndexMap<String, Change<Skill>>, pub mcp: IndexMap<String, Change<McpServer>>, pub contexts: Vec<Context> }   // Default; contexts only from an AOS overlay
+#[non_exhaustive] pub struct EffectiveAccess { pub sandbox: Option<Sourced<Sandbox>>, pub network: Option<Sourced<bool>>, pub approvals: Option<Sourced<Approvals>> }   // Default; `resolved()` is the `Access` to run an agent with, a part no layer set being `Access::STANDARD`'s
+#[non_exhaustive] pub struct AccessSetting { pub sandbox: Option<Sandbox>, pub network: Option<bool>, pub approvals: Option<Approvals> }   // Default, Copy; what a layer says of the access every harness is run with, part by part; only the person's own layers may set it
+#[non_exhaustive] pub struct Profile { pub model, effort, mode: Option<String>, pub context: Option<Context>, pub delegate: Delegate, pub access: AccessSetting, pub unset: Vec<Scalar>, pub env: IndexMap<String, Change<EnvValue>>, pub skills: IndexMap<String, Change<Skill>>, pub mcp: IndexMap<String, Change<McpServer>>, pub contexts: Vec<Context> }   // Default; contexts only from an AOS overlay
 pub fn Profile::from_str(text: &str, kind: LayerKind) -> Result<Profile, ProfileError>    // touches no file, reads no variable
 pub fn Profile::from_table(table: guatiao::Map, kind: LayerKind) -> Result<Profile, ProfileError>   // a table already read, such as canoa.cfg's `[profile]`; a refusal is never `Parse`
-#[non_exhaustive] pub enum EnvValue { Value(String), FromEnv(String), FromFile(String), Text(String), Path(String), Reference { reference: String, optional: bool }, Paths(Vec<(String, bool)>) }   // Debug never shows a Value's or Text's text; the last four only from an AOS overlay
+#[non_exhaustive] pub enum EnvValue { Value(String), FromEnv(String), FromFile(String), Text(String), Path(String), Reference { reference: String, optional: bool }, Paths(Vec<(String, bool)>), Template(String) }   // Debug never shows a Value's or Text's text; `Text` to `Paths` only from an AOS overlay; `Template`: text with `{secret:ID}` in it, each read from the host's store when a session starts
 #[non_exhaustive] pub enum Context { Text(String), File(String), Template(String) }   // Template: an overlay's context file, `${NAME}` replaced when the context is assembled; rules stay `File`
 #[non_exhaustive] pub struct Skill { pub path: String }   pub fn Skill::new(path) -> Skill
 #[non_exhaustive] pub enum McpServer { Stdio { command, args, env }, Http { url, headers }, Sse { url, headers } }
@@ -61,8 +63,7 @@ pub fn Profile::from_table(table: guatiao::Map, kind: LayerKind) -> Result<Profi
 #[non_exhaustive] pub struct Layer { pub id: LayerId, pub dir: Option<PathBuf>, pub profile: Profile, pub aos: Option<Box<AosLayer>> }
 pub fn Layer::new(id: LayerId, dir: Option<PathBuf>, profile: Profile) -> Layer
 pub fn merge(layers: &[Layer]) -> Effective
-#[non_exhaustive] pub struct Effective { pub model, effort, mode: Option<Sourced<String>>, pub context: Option<Sourced<Context>>, pub delegate: EffectiveDelegate, pub env, skills, mcp: IndexMap<String, Sourced<_>>, pub removed: Vec<Removed>, pub contexts: Vec<Sourced<Context>>, pub overlays: Vec<OverlayReport>, pub aos: Vec<AosLayer> }
-#[non_exhaustive] pub struct Refused { pub key: String, pub layer: LayerId, pub reads: String }
+#[non_exhaustive] pub struct Effective { pub model, effort, mode: Option<Sourced<String>>, pub context: Option<Sourced<Context>>, pub delegate: EffectiveDelegate, pub access: EffectiveAccess, pub env, skills, mcp: IndexMap<String, Sourced<_>>, pub removed: Vec<Removed>, pub contexts: Vec<Sourced<Context>>, pub overlays: Vec<OverlayReport>, pub aos: Vec<AosLayer> }
 #[non_exhaustive] pub struct Sourced<T> { pub value: T, pub layer: LayerId, pub dir: Option<PathBuf> }
 #[non_exhaustive] pub struct Removed { pub key: String, pub layer: LayerId, pub was: LayerId }
 pub fn Effective::view(&self) -> serde_json::Value          // references as written, never resolved
@@ -76,8 +77,8 @@ pub fn OverlaySource::parse_git(source: &str) -> Result<OverlaySource, ProfileEr
 #[non_exhaustive] pub struct OverlayInput<'a> { pub identity, root, os: &'a str, pub harness: Option<&'a str>, pub pinned: bool, pub tree: &'a [aos::TreeEntry] }
 pub fn OverlayInput::new(identity, root, os, tree) -> OverlayInput   // no harness, not pinned
 pub fn overlay_layer(input: &OverlayInput<'_>) -> Result<Layer, OverlayRefusal>   // reads nothing but input.tree
-#[non_exhaustive] pub struct AosLayer { pub identity, root, os, digest: String, pub pinned: bool, pub manifest: Map<String, Value>, pub files: BTreeSet<String>, pub texts: BTreeMap<String, Vec<u8>>, pub references: Vec<(String, String, bool)>, pub not_applied: Vec<String>, pub elsewhere: Vec<coqui_aos::SkillEntry>, pub allowed: Option<String>, pub packages: BTreeMap<String, String>, pub state: Option<String> }
-#[non_exhaustive] pub struct OverlayReport { pub layer: LayerId, pub digest: String, pub not_applied: Vec<String>, pub non_defaults: Vec<coqui_aos::NonDefaultSetting> }   pub fn OverlayReport::view(&self) -> Value
+#[non_exhaustive] pub struct AosLayer { pub identity, root, os, digest: String, pub pinned: bool, pub manifest: Map<String, Value>, pub files: BTreeSet<String>, pub texts: BTreeMap<String, Vec<u8>>, pub not_applied: Vec<String>, pub elsewhere: Vec<coqui_aos::SkillEntry>, pub mcp_skills: Vec<(String, String)>, pub allowed: Option<String>, pub packages: BTreeMap<String, String>, pub state: Option<String> }
+#[non_exhaustive] pub struct OverlayReport { pub layer: LayerId, pub digest: String, pub not_applied: Vec<String>, pub non_defaults: Vec<coqui_aos::NonDefaultSetting>, pub reports: Vec<(String, String)> }   pub fn OverlayReport::view(&self) -> Value
 #[non_exhaustive] pub struct OverlayRefusal { pub code: &'static str, pub subject: String }   // code: name, digest, manifest, invalid, env-file, reserved
 
 #[non_exhaustive] pub enum ProfileError { Parse { line, column }, Shape { key: String, what: String }, Invalid { key: String, rule: Rule }, Resolve { key: String, what: &'static str } }

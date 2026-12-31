@@ -45,7 +45,7 @@ A session's programs are given the authority's certificate (alone, and with `rus
 ## Starting processes (`canoa_host::spawn`)
 
 ```rust
-pub enum Stdio { Inherit /* default */, Null, Piped }
+pub enum Stdio { Inherit /* default */, Null, Piped, Pipe(std::io::PipeWriter) }
 pub struct Command;   // std's, with what the host uses: new, arg(s), env, envs, env_remove, current_dir, stdin/stdout/stderr(Stdio), own_group(), reaches(urls), network(Arc<Network>), spawn(), output(); Windows: creation_flags
 pub struct Child { pub stdin: Option<ChildStdin>, pub stdout: Option<ChildStdout>, pub stderr: Option<ChildStderr> }   // id, try_wait, peek, wait, kill, end_group
 pub struct Agents;    // coqui_acp_bridge::agent::Spawner: how an agent's process is started

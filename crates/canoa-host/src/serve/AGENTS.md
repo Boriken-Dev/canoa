@@ -5,7 +5,6 @@
 A serving host with a state directory, no portal, also binds the link pipe (`serve/linked.rs`: `links.sock` or its named pipe), where `canoa link` proves `links.key` and the host proves the home's Noise key. A connection there is served as `Local` is, over one cabuya multiplexer with a stream for each link, and each link has a client id of its own (`KEY#N`) in a shared session, so linked programs and the application take part side by side. `canoa link` itself ends before it dials or starts a host when its environment has `canoa::brand::AGENT_STARTED` (`agent_mark.rs`: on what the host and its runners start, off a terminal's shell and an opener, and nothing of it sent to an environment that is another computer). After the proof the host sends one sealed message, `welcome` or why not: a caller whose process (the system's word, `serve/caller.rs`) is below this host, other than through a terminal's shell or an opener, or below a live run's runner, is refused.
 
 ```rust
-pub const MAX_LINE: usize = 16 * 1024 * 1024;
 pub const MAX_UNPROVEN: usize = 64;
 pub const PROOF_LIMIT: Duration = 15 s;
 pub const FIRST_MESSAGE: Duration = 60 s;
@@ -13,7 +12,7 @@ pub const ACP_CAPABILITY: &str = "acp/1";
 pub const OUTPUT_LIMIT: usize = 1024 * 1024;   // what a provider's process may print per connection
 pub const START_LIMIT: Duration = 30 s;        // for a provider's process to connect back
 
-#[non_exhaustive] pub struct ServeOptions { pub provider_program: PathBuf, pub program_args: Vec<OsString>, pub key_limit: Option<u64>, pub rekey: bool, pub nothing_to_serve: bool, pub state_dir: Option<PathBuf>, pub accounts_home: Option<PathBuf> }
+#[non_exhaustive] pub struct ServeOptions { pub provider_program: PathBuf, pub program_args: Vec<OsString>, pub key_limit: Option<u64>, pub ask_wait: Duration, pub rekey: bool, pub nothing_to_serve: bool, pub state_dir: Option<PathBuf>, pub accounts_home: Option<PathBuf>, pub local_sources: bool, pub programs: Option<(Arc<Programs>, Vec<String>)>, pub layers: Option<Layers>, pub config_file: Option<PathBuf>, pub home_dir: Option<PathBuf>, pub supervised: bool, pub account_layers: Option<Layers>, pub portal: Option<PortalSockets> }
 pub fn ServeOptions::new(provider_program: impl Into<PathBuf>) -> ServeOptions   // each method's defaults: key limit 2^38, rekey on
 pub const fn ServeOptions::with_ask_wait(self, wait: Duration) -> ServeOptions   // how long a form put to the person (a sign-in's, an install's) waits for its answer, and how long its request stays bound; 4 minutes by default, and the application takes no request bound for more than 5
 pub const fn ServeOptions::with_key_limit(self, bytes: u64) -> ServeOptions      // no floor; above the default the log lists it as a non-default setting
@@ -88,7 +87,7 @@ pub fn Listening::on_address(&self) -> bool    // whether a browser can dial it;
 - `max_peers` connections per entry at once; past it a proven peer is turned away. Past `MAX_UNPROVEN` handshakes at once across entries, a new connection is dropped.
 
 ```rust
-#[non_exhaustive] pub enum ServeError { NothingToServe, Listen { entry: String, failure: Failure }, Pipe { entry: String, error: pipe::Error }, Transport { entry: String, what: String }, Proof(String), Harness { entry: String, what: String }, Policy { entry: String, what: String }, Accounts { what: String } }
+#[non_exhaustive] pub enum ServeError { NothingToServe, Listen { entry: String, failure: Failure }, Pipe { entry: String, error: pipe::Error }, Transport { entry: String, what: String }, Proof(String), Harness { entry: String, what: String }, Policy { entry: String, what: String }, Accounts { what: String }, Control(control::ControlError), Network { what: String }, Usage { entry: String, what: String } }
 ```
 
 ## Shared sessions (`shared = true`)
@@ -178,9 +177,9 @@ pub const MAX_PIECE: usize = 768_000;                        // a link's bytes p
 pub fn door_name(home: &Path) -> Result<PipeName, pipe::Error>        // Windows canoa-native-<16 hex of the home's path>; else <home>/native.sock
 pub fn pair_door_name(home: &Path) -> Result<PipeName, pipe::Error>  // beside it, bound only by `canoa pair --native`
 pub fn relay(home: &Home, origin: &str, input: &mut impl Read, output: impl Write + Send + 'static, ended: impl Fn() + Send + Sync + 'static) -> io::Result<()>
-pub fn install(home: &Home, program: &Path, options: &Install) -> Result<Vec<String>, Error>
-pub fn uninstall(home: &Home, name: Option<&str>, profiles: &[PathBuf]) -> Result<(), Error>
-pub fn status(home: &Home, name: Option<&str>, profiles: &[PathBuf]) -> Result<Status, Error>
+pub fn install(home: &Home, layers: &Layers, program: &Path, options: &Install) -> Result<Vec<String>, Error>
+pub fn uninstall(home: &Home, layers: &Layers, name: Option<&str>, profiles: &[PathBuf]) -> Result<(), Error>
+pub fn status(home: &Home, layers: &Layers, name: Option<&str>, profiles: &[PathBuf]) -> Result<Status, Error>
 pub struct Launch { pub program: PathBuf, pub args: Vec<String> }     // [host.native] program, args; Launch::read(&Layers), Launch::start
 pub fn record_origin(home: &Path, peer: &str, origin: &str) -> io::Result<()>
 pub fn origin_allows(home: &Path, peer: &str, origin: &str) -> bool   // true only for a key with a row in `door_origins` of the home's state database for exactly this origin; none for a key with no row and for every key while the database cannot be read
@@ -220,7 +219,7 @@ pub fn WebServer::run(self)                     // takes connections until WebSt
 pub fn WebServer::stopper(&self) -> WebStopper  // Clone, for another thread
 pub fn WebStopper::stop(&self)                  // a connection already open ends after the answer it is sending, or when it next goes quiet
 
-#[non_exhaustive] pub enum WebError { NoSite, Site { dir: PathBuf, why: &'static str }, PlainBeyondLoopback(SocketAddr), Limit(&'static str), Connect, OfficeFrame, Tls { file: PathBuf, why: String }, Listen { address: SocketAddr, source: io::Error } }
+#[non_exhaustive] pub enum WebError { NoSite, Site { dir: PathBuf, why: &'static str }, PlainBeyondLoopback(SocketAddr), Limit(&'static str), Connect, OfficeFrame, OfficeBase(String), Secret(Option<io::Error>), Tls { file: PathBuf, why: String }, Listen { address: SocketAddr, source: io::Error } }
 ```
 
 - `bind` refuses plain HTTP beyond loopback (`PlainBeyondLoopback`), a zero limit but `immutable_age` (`Limit`, naming the canoa.cfg setting), a `connect` source of another form than the file allows (`Connect`), an `office_frames` source that is not one `https` origin (`OfficeFrame`), a directory that cannot be resolved, holds no `index.html`, or is or holds one of `keep_out` once resolved (`Site`), and no directory in a build without `web` (`NoSite`); reads `cert` (every PEM certificate, in order) and `key` (one PEM private key) into a rustls server configuration with its safe default versions (TLS 1.2 and 1.3), the `ring` provider, ALPN `http/1.1` and no client certificate (`Tls`, naming the file, never its contents); and logs at `info` each limit above its default as `non-default: host.web.SETTING is V, default D`, a `listen` beyond loopback, and each `connect` source as `non-default: host.web.connect lets the page connect to SOURCE…`; on Unix a `key` file others may read is logged at `warn`, since nothing in the file asked for it.

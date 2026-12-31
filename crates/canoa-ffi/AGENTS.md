@@ -26,7 +26,7 @@ int32_t  canoa_ffi_link_secret(uint64_t job, uint8_t *out, size_t len);         
 int32_t  canoa_ffi_link_send(uint64_t link, const uint8_t *message, size_t len);
 int32_t  canoa_ffi_link_read(uint64_t link, uint8_t **out_text, size_t *out_len);
 int32_t  canoa_ffi_link_close(uint64_t link);
-int32_t  canoa_ffi_peer_key(const uint8_t *home, size_t len, uint64_t *out_key);   // null and 0: this user's home; reads or creates identity-noise
+int32_t  canoa_ffi_peer_key(const uint8_t *home, size_t home_len, uint64_t *out_key);   // null and 0: this user's home; reads or creates identity-noise
 int32_t  canoa_ffi_peer_id(uint64_t key, uint8_t **out_text, size_t *out_len);     // "sha256:" and 64 hex digits
 int32_t  canoa_ffi_peer_spki(uint64_t key, uint8_t *out, size_t len);              // len must be 44
 int32_t  canoa_ffi_peer_prove(uint64_t key, const uint8_t *expected, size_t len, uint64_t *out_run);

@@ -101,7 +101,7 @@ pub struct PortalSockets { pub dir: PathBuf, pub uid: u32, pub link: Option<TcpL
 pub struct TcpLink { pub listen: SocketAddr, pub key: LinkKey }   // TcpLink::new(listen, key); PortalSockets::with_link(link)
 pub fn check_namespace(dir: &Path, min_uid: u32) -> Result<(), String>   // `serve --portal-namespace`: the person's root is accepted when `/proc/self/uid_map` maps it to an id outside that is not root; `system_uid` and `min_uid` apply to that id; no group; `USER` the last part of `dir`, `dir` owned by this user id
 pub fn parse_link(spec: &str) -> Result<SocketAddr, String>; pub const DEFAULT_LINK_KEY: &str = "/run/canoa/link.key"   // `tcp:PORT` is `0.0.0.0:PORT`; `tcp:ADDRESS:PORT`
-pub fn check_account(dir: &Path, min_uid: u32, groups: &[String]) -> Result<(), String>   // what `serve --portal` runs first: not root, not `system_uid`, not below `min_uid`, in one of `groups` (at least one must be named; read with `id -Gn`), `USER` the last part of `dir`, `dir` owned by this account
+pub fn check_account(dir: &Path, min_uid: u32, admission: Admission, groups: &[String]) -> Result<(), String>   // what `serve --portal` runs first: not root, not `system_uid`, not below `min_uid`, in one of `groups` (with `Admission::Groups`, the default, at least one must be named; read with `id -Gn`; `Admission::Any` asks for no group), `USER` the last part of `dir`, `dir` owned by this account
 pub const fn system_uid(uid: u32) -> bool   // 0, 61184 to 65535 (systemd's dynamic users, `nobody`) and u32::MAX
 pub fn PortalSockets::new(dir: impl Into<PathBuf>, uid: u32) -> PortalSockets
 pub fn uid_of(user: &str) -> io::Result<u32>   // a number, or a name in /etc/passwd

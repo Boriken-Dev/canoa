@@ -15,8 +15,6 @@ pub const ACCESS: Target;   // coqui_acp_harness::Target
 pub struct PiRecipe;
 impl canoa::store::recipe::Recipe for PiRecipe { /* every required method, and `launch`, `version_command` and `finish` (the Node and the npm step) */ }
 
-pub const NODE_VERSION: &str;   // "24.22.2", the Node Pi is installed with
-
 pub fn environment_hooks() -> Arc<dyn coqui_acp_env::hook::HookVendor>;   // `PiHooks`: how the host takes Pi's own tools over to an environment
 pub struct PiHooks;                     // the `HookVendor`: `bash` (`command`) is rewritten, `read`, `write`, `edit`, `grep`, `find` and `ls` are refused, every other tool is refused; no permission mode is read
 pub const FILE_TOOLS: [&str; 6];        // the refused file tools

@@ -26,14 +26,14 @@ pub const RBAC_RULES: &[(&str, &[&str])];       // what the controller asks of t
 
 pub mod api {                                   // the engine's and the cluster's client
     pub enum Endpoint { Unix(PathBuf), Pipe(String), Http(String), Https(String) }   // `Endpoint::local()`, `Endpoint::parse(text)`
-    pub struct Api;                             // `new(endpoint, timeout)`, `with_timeout`, `with_network(Arc<Network>)` (an `https` address's trust and client certificate), `with_bearer(Bearer)`, `with_base(path)`, `get`, `post`, `post_json`, `put_json`, `put_tar`, `delete`, `delete_json`; one request on one connection
+    pub struct Api;                             // `new(endpoint, timeout)`, `with_timeout`, `with_network(Arc<Network>)` (an `https` address's trust and client certificate), `with_bearer(Bearer)`, `with_base(path)`, `get`, `post`, `post_json`, `put_tar`, `delete`, `delete_json`; one request on one connection
     pub enum Bearer { Token(String), File(PathBuf), Env(String) }   // a file is read again for every request; sent only over TLS or to a loopback address
     pub struct Reply { pub status: u16, pub body: Vec<u8> }   // `json()`, `accept(&[statuses])`
     pub enum ApiError { Unreachable(String), Protocol(String), Status { status: u16, message: String } }
 }
 
 pub mod spec {                                  // what is asked of an engine, as JSON: no I/O
-    pub struct Names;                           // `container()` = `canoa-p{slot}`, `volume()` = `canoa-home-{slot}`; `canoa-{portal}-p{slot}` for a portal whose id is not `default`
+    pub struct Names;                           // `container()` = `canoa-p{slot}`, `volume()` = `canoa-home-{slot}`, `secret()` = `canoa-link-{slot}`; `canoa-{portal}-p{slot}` for a portal whose id is not `default`
     pub struct Spec<'a>;                        // `labels()`, `command()`, `environment()`, `compat_create()` (Docker's form), `libpod_create()` (Podman's own, which alone maps ids)
     pub fn key_archive(key_hex: &str, owner: u32) -> io::Result<Vec<u8>>;   // the tar that puts `/run/canoa/link.key` (mode 0400) in the container
     pub fn first_file(archive: &[u8]) -> Option<String>;

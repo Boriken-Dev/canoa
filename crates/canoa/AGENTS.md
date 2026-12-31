@@ -158,7 +158,6 @@ The `profile_item` kind: one thing a profile may set, and what it does to a sess
 
 ```rust
 pub const KIND: &str = "profile_item";
-#[non_exhaustive] pub enum NetworkMode { System, None, Proxy, Pac, Command }   // .as_str(), ALL
 #[non_exhaustive] pub enum Error { EmptyPattern, PatternTooLong, BadPattern { pattern, reason }, BadThumbprint(String) }
 #[non_exhaustive] pub struct ItemInfo { pub id: String, pub title: String, pub help: Option<String>, pub harnesses: Vec<String>,
     pub schema: Option<Value>, pub form: Option<Value> }
@@ -501,7 +500,7 @@ pub trait ReachExchange: Send + Sync {
 #[non_exhaustive] pub struct HttpHead { pub status: u16, pub reason: String, pub headers: Vec<Header>, pub url: String }   // url: final, no user name, password or fragment
 #[non_exhaustive] pub struct HttpReply { pub head: HttpHead, pub body: Bytes }
 #[non_exhaustive] pub struct Header { pub name: String, pub value: Secret<String> }                                        // wiped on drop, `[redacted]` in Debug
-#[non_exhaustive] pub struct ReachScope { pub kind: String, pub name: Option<String>, pub place: String, pub route: String }
+#[non_exhaustive] pub struct ReachScope { pub kind: String, pub name: Option<String>, pub place: String, pub route: String, pub account_http_version: Option<u32> }
 #[non_exhaustive] pub struct PlaceInfo { pub name: String, pub title: String, pub os: String, pub arch: String, pub paths: String /* posix | windows */, pub local: bool,
     pub state: String /* ready | waiting | down */, pub detail: Option<String>, pub exec: bool, pub files: bool, pub terminal: bool, pub home: Option<String>, pub cwd: Option<String> }
 #[non_exhaustive] pub struct WriteModel { pub atomic: bool /* true */, pub parents: bool /* true */, pub mode: Option<u32> }
@@ -631,7 +630,7 @@ pub struct NetworkSettings { pub proxy: ProxyChoice, pub proxy_user: Option<Stri
     pub no_proxy: Option<Vec<String>>, pub negotiate: Option<bool>, pub client_certificate: ClientCertificate, pub send_sole_certificate: bool,
     pub failover: Option<bool>, pub bad_proxy_ttl: Option<Duration>,
     pub ca_file: Option<PathBuf>, pub ca_pem: Option<String> /* certificates as PEM, trusted with ca_file or alone */, pub git_tls: GitTls, pub endpoints: Vec<String> }   // Default follows the system (`send_sole_certificate` false: with `client_certificate` `system` the keystores' only fitting certificate is sent to a server that asks only when true; `failover` default true, `bad_proxy_ttl` default 300 s: each agent from `Network::agent` remembers the proxies that did not connect, and `tunnel` calls do not share that memory); non_exhaustive, Clone, Debug, Eq
-pub enum ProxyChoice { System, None, Proxy(String), Pac(String) }                      // default System
+pub enum ProxyChoice { System, None, Proxy(String), Each { http: Option<String>, https: Option<String>, all: Option<String> }, Pac(String) }                      // default System
 pub enum ClientCertificate { System, None, File(PathBuf) }                              // default System; File is a PEM chain and its unencrypted key
 pub enum GitTls { System, Git }                                                         // default System
 pub use coqui_syshttp::{ChildEnvironment, Connection, OriginAuth, Secret};
@@ -819,7 +818,7 @@ pub trait Service { type Caller: Caller; const NAME: &'static str; const MAX_PER
 pub trait Caller { fn calls(&self) -> &AtomicUsize; }
 pub enum Route { Serve, NotFound, Method(&'static str) }
 pub struct Request<'a> { pub method, pub path, pub body, pub closed: &'a Closed }   // closed.on_close(hook): runs when the client hangs up (WATCHES_CLIENT)
-pub enum Reply { Answer(Answer), Whole { code, reason, headers, body }, Stream { headers, run: Streaming } }
+pub enum Reply { Answer(Answer), Whole { code, reason, headers, body }, Stream { headers, run: Streaming }, Noted { answer, written } }
 pub enum Answer { Json(Value), Accepted, Unavailable }
 pub struct Listener;   // Listener::start(&service) -> io::Result<Listener>; .addr(); stopped when dropped
 pub fn digest(token: &str) -> [u8; 32];   // the key a table of bearers uses: a token is never kept
@@ -978,7 +977,7 @@ pub struct Release { pub version: String, pub parts: Vec<Part>, pub launch: Stri
 impl Release { pub fn new(version: impl Into<String>, launch: impl Into<String>, parts: Vec<Part>) -> Self }
 pub struct Part { pub download: Download, pub path: String, pub unpack: Option<UnpackStep>, pub executable: bool }  // #[non_exhaustive]
 impl Part { pub fn new(download: Download, path: impl Into<String>) -> Self; pub const fn executable(self) -> Self; pub fn unpacked(self, step: UnpackStep) -> Self }
-pub struct UnpackStep { pub format: &'static str, pub into: String, pub strip: u32, pub skip_links: bool }  // #[non_exhaustive]; format is `zip`, `tar` or `tar.gz`
+pub struct UnpackStep { pub format: &'static str, pub into: String, pub strip: u32, pub skip_links: bool, pub rename: Option<String> }  // #[non_exhaustive]; format is `zip`, `tar` or `tar.gz`
 impl UnpackStep { pub fn new(format: &'static str, into: impl Into<String>, strip: u32, skip_links: bool) -> Self }
 pub struct Finish<'a> { pub staging: &'a str, pub release: &'a Release, pub run: &'a dyn StepRunner, pub tools: &'a Object<dyn InstallTools> }  // #[non_exhaustive]
 pub trait StepRunner { fn exec(&self, program: &str, args: &[&str], extra: &[(&str, &str)]) -> Result<Output, ProviderError>; }
@@ -1085,7 +1084,7 @@ pub const KIND: &str = "extension_contribution";
     fn contribute(&self, request: ContributeRequest, reach: &dyn HostReach) -> Result<Contribution, ProviderError>;   // a data call: starts no process that outlives it
 }
 #[non_exhaustive] pub struct ContributeRequest { pub os: String, pub arch: String, pub settings: Value /* the person's [ext.ID], from the files alone */ }
-#[non_exhaustive] pub struct Contribution { pub env: Vec<EnvOp>, pub defaults: Value, pub enforced: Value, pub shared: Value, pub services: Vec<ServiceDecl>, pub daemons: Vec<DaemonDecl> }   // ::new() holds nothing
+#[non_exhaustive] pub struct Contribution { pub env: Vec<EnvOp>, pub defaults: Value, pub enforced: Value, pub shared: Value, pub services: Vec<ServiceDecl>, pub daemons: Vec<DaemonDecl>, pub needs: Vec<Need> }   // ::new() holds nothing
 #[non_exhaustive] pub struct EnvOp { pub name: String, pub action: EnvAction, pub value: Option<String>, pub secret: Option<String>, pub template: Option<String>, pub scope: Vec<String>, pub places: Vec<String> }       // exactly one of value, secret (a secret id of the host's store) and template (`{secret:ID}`, `{port}`) unless `Remove`; ::new(name, action, value), ::from_secret, ::from_template, `scoped(&[..])`, `problem()`, `applies(surface)`; `Debug` leaves the value out
 pub enum EnvAction { Set, SetDefault, Prepend, Append, Remove }
 #[non_exhaustive] pub struct ServiceDecl { pub name: String, pub kind: String, pub provider: String, pub title: Option<String> }   // name 1-64 of a-z 0-9 _ . -; ::new(name, kind, provider), `problem()`
@@ -1167,7 +1166,7 @@ A recipe fetches only through the `InstallTools` it is handed and starts no proc
 ```rust
 pub struct SourcePreset { pub name: &'static str, pub agent: &'static str, pub harness: Option<&'static str>, pub program: &'static str,
     pub args: &'static [&'static str], pub requires: &'static [&'static str], pub search: InstallDirs,
-    pub usage: Option<&'static str>, pub managed: Option<&'static str>, pub context: ContextDelivery }
+    pub usage: Option<&'static str>, pub managed: Option<&'static str>, pub context: ContextDelivery, pub own_tools: bool }
 impl SourcePreset {
     pub const fn new(name: &'static str, program: &'static str) -> Self;   // no harness, no arguments, nothing else
     pub const fn harness(self, harness: &'static str) -> Self;             // the id of an `acp_harness` provider the host runs in process
@@ -1179,6 +1178,7 @@ impl SourcePreset {
     pub const fn usage(self, usage: &'static str) -> Self;
     pub const fn managed(self, store: &'static str) -> Self;               // the program store whose managed copy runs in place of one found
     pub const fn context(self, context: ContextDelivery) -> Self;          // how the agent receives composed overlay context
+    pub const fn own_tools(self) -> Self;                                  // the agent does its own file and shell work, and never asks its client for either
 }
 
 #[non_exhaustive] pub struct ContextDelivery { pub system_prompt: bool, pub instruction_file: Option<&'static str>, pub prompt_briefing: bool,
@@ -1423,14 +1423,14 @@ pub trait SessionService: Send + Sync {
     fn describe(&self) -> Result<ServiceInfo, ProviderError>;
     fn offered(&self, context: Context, reach: &dyn HostReach, assistant: bool) -> Result<bool, ProviderError>;     // anything to give a session now? `assistant`: the host's assistant's connection
     fn call(&self, context: Context, call: ToolCall, reach: &dyn HostReach) -> Result<Outcome, ProviderError>;      // a tool of its MCP server
-    fn resume(&self, context: Context, resume: Resume) -> Result<Outcome, ProviderError>;    // after the person answered a question
+    fn resume(&self, context: Context, resume: Resume, reach: &dyn HostReach) -> Result<Outcome, ProviderError>;    // after the person answered a question
     fn control(&self, context: Context, call: ControlCall, reach: &dyn HostReach) -> Result<ControlReply, ProviderError>;  // `ID/METHOD` on the control channel
     fn serving(&self, context: Context, reach: &dyn HostReach) -> Result<(), ProviderError>;   // default nothing: the host that keeps its home's state serves
 }
 pub struct ServiceInfo { pub id: String, pub title: String, pub server: Option<String>, pub tools: Vec<ToolInfo>, pub skill: Option<String>, pub skill_files: Vec<SkillFile>, pub grant: Option<String>, pub in_runs: bool }
-pub struct ToolInfo { pub name: String, pub description: String, pub input_schema: String }   // JSON text of an object
-pub struct ToolCall { pub tool: String, pub arguments: String, pub session: Option<String>, pub exposed: Vec<String>, pub folder: Option<String> }   // `::in_session(session, exposed)`, `::in_folder(folder)`: the `cwd` the session was opened with, as the client wrote it
-pub struct Outcome { pub result: Option<String>, pub note: Option<String>, pub ask: Option<Question> }   // `Outcome::done(json)`, `::asking(question)`, `.noting(text)`
+pub struct ToolInfo { pub name: String, pub description: String, pub input_schema: String, pub untrusted: bool }   // JSON text of an object; `untrusted`: its answers hold text that others wrote, so a session that has had one is exposed
+pub struct ToolCall { pub tool: String, pub arguments: String, pub session: Option<String>, pub exposed: Vec<String>, pub folder: Option<String>, pub agent: Option<String> }   // `::in_session(session, exposed)`, `::in_folder(folder)`: the `cwd` the session was opened with, as the client wrote it
+pub struct Outcome { pub result: Option<String>, pub note: Option<String>, pub ask: Option<Question>, pub exposes: Vec<String>, pub receipt: Option<String> }   // `Outcome::done(json)`, `::asking(question)`, `.noting(text)`
 pub struct Question { pub title: String, pub text: String, pub digest: String, pub state: String }
 pub enum Answer { Allowed, Silent, Declined }
 pub enum Refusal { BadParams, NotFound, Refused }
@@ -1484,7 +1484,7 @@ pub trait Vault { /* keeps, recall, remember, end_session, list, providers, conf
 pub trait Person { fn ask(&self, title: &str, schema: &str, wait: Duration) -> Result<Answer, String>; fn wait(&self) -> Duration; }
 pub fn register(host: Arc<dyn LayerHost>) -> Registration;   pub fn host(context: &Context) -> Option<Arc<dyn LayerHost>>;
 pub fn when_gone(context: &Context, then: impl FnOnce() + Send + 'static) -> bool;   // runs when the host's Registration drops, to let go of what a layer keeps for it (the host, a server); false, unrun, when gone already
-pub fn is_bypass(mode: &str) -> bool;                          // the mode ids that ask for nothing
+pub fn is_bypass(id: &str) -> bool;                            // the mode ids that ask for nothing
 #[non_exhaustive] pub struct McpTaken { pub version: u64, pub http: bool, pub stdio: bool }   // Copy, Default
 impl McpTaken { pub fn of(result: &Value) -> Self; pub const fn any(self) -> bool; pub const fn stdio_version(self) -> u64 }
 // What an `initialize` answer says: version 1 takes stdio unless `mcpCapabilities.stdio` is false, version 2 says
