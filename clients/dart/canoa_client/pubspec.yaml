@@ -12,17 +12,17 @@ dependencies:
     git:
       url: https://github.com/Boriken-Dev/caney.git
       path: packages/caney_core
-      ref: a3f2c7f084487ad9f0a7e1fdc5795a8d98eb248b
+      ref: 3fa7c4841b7c4a6f66dcefad21b0a9788fa602cf
   coqui_acp:
     git:
       url: https://github.com/Boriken-Dev/coqui-acp.git
       path: bindings/dart/coqui_acp
-      ref: 672f12d6685022cebb50ecd37d805ad260cf117b
+      ref: 2375bc2198aad470c22467df6833004388428a12
   coqui_acp_chat:
     git:
       url: https://github.com/Boriken-Dev/coqui-acp.git
       path: bindings/dart/coqui_acp_chat
-      ref: 672f12d6685022cebb50ecd37d805ad260cf117b
+      ref: 2375bc2198aad470c22467df6833004388428a12
   coqui_transport_web:
     git:
       url: https://github.com/Boriken-Dev/coqui-transport-web.git
@@ -37,7 +37,7 @@ dependency_overrides:
     git:
       url: https://github.com/Boriken-Dev/caney.git
       path: packages/caney_core
-      ref: a3f2c7f084487ad9f0a7e1fdc5795a8d98eb248b
+      ref: 3fa7c4841b7c4a6f66dcefad21b0a9788fa602cf
 
 dev_dependencies:
   test: ">=1.31.0 <2.0.0"
