@@ -86,4 +86,6 @@ caneyStart({
     if (new URLSearchParams(location.search).get("mode") === "chat") return "frame";
     return window.canoaBridge ? "app" : null;
   },
+  // The build puts the app's own fixed-width font there (app/tool/web_files.py, monospace_face).
+  monospace: true,
 });

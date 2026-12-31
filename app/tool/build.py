@@ -297,6 +297,7 @@ def finish_web(dist: Path, serve: bool = True) -> None:
         raise RuntimeError("the fallback fonts come from the deps checkout: set CANOA_DEPS, or fetch the deps branch")
     shared_build.fonts_check(Path(flutter_program()).resolve().parents[1])
     print(shared_build.fonts_install(dist, deps))
+    web_files.monospace_face(dist, APP / "assets" / "fonts")
     default = brand_file.load(brand_file.DEFAULT_FILE)
     said = web_files.brand_pages(dist, default.page_names(), BRAND.page_names())
     web_files.brand_splash(dist, default.icon, BRAND.icon)

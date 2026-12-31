@@ -32,6 +32,9 @@ PART_PATTERN = re.compile(r"main\.dart\.js_(\d+)\.part\.js")
 BUILD_CONFIG_MAIN = '"mainJsPath":"main.dart.js"'
 CANVASKIT_SETTING = 'canvasKitBaseUrl: "canvaskit"'
 FALLBACK_SETTING = 'fontFallbackBaseUrl: "assets/fonts/fallback/"'
+# Where caney_bootstrap.js asks for the face a page draws `monospace` with, and the fonts the build gives it.
+MONOSPACE_FOLDER = "assets/fonts/monospace/"
+MONOSPACE_FACE = {"regular.ttf": "SourceCodePro-Regular.otf", "bold.ttf": "SourceCodePro-Bold.otf"}
 # The other files `index.html` names for the start, each renamed for its contents when the build has it.
 PAGE_FILES = ("flutter_bootstrap.js", "caney_bootstrap.js", "caney_mode.js", "caney_splash.js", "caney_splash.css", "splash.css", "manifest.json")
 
@@ -146,6 +149,14 @@ def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
 
 
+def monospace_face(dist: Path, fonts: Path) -> None:
+    """Puts the app's fixed-width font of the folder `fonts` where the page takes its `monospace` face: a browser gives a page none."""
+    folder = dist / MONOSPACE_FOLDER
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, source in MONOSPACE_FACE.items():
+        (folder / name).write_bytes((fonts / source).read_bytes())
+
+
 def version_files(dist: Path) -> dict[str, str]:
     """Names what the page loads at its start after its contents, and tells the files that ask for it.
 
@@ -184,6 +195,10 @@ def version_files(dist: Path) -> dict[str, str]:
         .replace(FALLBACK_SETTING, f'assetBase: "{base}/", fontFallbackBaseUrl: "{base}/assets/fonts/fallback/"')
     )
     bootstrap.write_text(text, encoding="utf-8", newline="")
+    start = dist / "caney_bootstrap.js"
+    if start.is_file():
+        asked = replace_once(start.read_text(encoding="utf-8"), MONOSPACE_FOLDER, f"{base}/{MONOSPACE_FOLDER}", "the monospace face")
+        start.write_text(asked, encoding="utf-8", newline="")
     renamed = {MAIN_NAME: script, **parts, "canvaskit": folder, "assets": f"{base}/assets"}
     page = index.read_text(encoding="utf-8")
     for name in PAGE_FILES:

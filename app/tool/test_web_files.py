@@ -39,7 +39,7 @@ def site(root: Path, bootstrap: str = BOOTSTRAP, rebuild: bool = False, parts: i
     (root / "caney_mode.js").write_text("// mode\n", encoding="utf-8")
     (root / "caney_splash.js").write_text("// splash\n", encoding="utf-8")
     (root / "caney_splash.css").write_text("/* caney's splash */\n", encoding="utf-8")
-    (root / "caney_bootstrap.js").write_text("// start\n", encoding="utf-8")
+    (root / "caney_bootstrap.js").write_text("fetch(`assets/fonts/monospace/${name}`)\n", encoding="utf-8")
     (root / "splash.css").write_text("/* splash */\n", encoding="utf-8")
     (root / "manifest.json").write_text('{"name":"Canoa"}', encoding="utf-8")
     return root
@@ -85,6 +85,17 @@ class VersionFilesTests(unittest.TestCase):
             self.assertIn(f'href="{base}/assets/FontManifest.json"', page)
             self.assertIn(f'href="{base}/assets/fonts/MaterialIcons-Regular.otf"', page)
             self.assertNotIn('href="assets/', page)
+
+    def test_the_page_takes_its_monospace_face_from_the_folder_the_assets_moved_to(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dist = site(Path(tmp))
+            fonts = Path(__file__).resolve().parents[1] / "assets" / "fonts"
+            web_files.monospace_face(dist, fonts)
+            renamed = web_files.version_files(dist)
+            face = f"{renamed['assets']}/fonts/monospace/"
+            self.assertIn(f"`{face}${{name}}`", (dist / renamed["caney_bootstrap.js"]).read_text(encoding="utf-8"))
+            for name, source in web_files.MONOSPACE_FACE.items():
+                self.assertEqual((dist / face / name).read_bytes(), (fonts / source).read_bytes())
 
     def test_a_change_to_a_start_file_or_an_asset_changes_its_name_and_no_other(self):
         with tempfile.TemporaryDirectory() as one, tempfile.TemporaryDirectory() as two:
