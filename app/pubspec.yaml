@@ -14,18 +14,18 @@ dependencies:
     git:
       url: https://github.com/Boriken-Dev/coqui-acp.git
       path: bindings/dart/coqui_acp
-      ref: d24bf1c3ced0a433c5ca9c1396e0a5e334ca5ccb
+      ref: 873d0bc5028a600d0bf368bcd02d7e6830498441
   # The chat's model and widgets, from the same commit as coqui_acp, which they depend on by path.
   coqui_acp_chat:
     git:
       url: https://github.com/Boriken-Dev/coqui-acp.git
       path: bindings/dart/coqui_acp_chat
-      ref: d24bf1c3ced0a433c5ca9c1396e0a5e334ca5ccb
+      ref: 873d0bc5028a600d0bf368bcd02d7e6830498441
   coqui_acp_chat_ui:
     git:
       url: https://github.com/Boriken-Dev/coqui-acp.git
       path: bindings/dart/coqui_acp_chat_ui
-      ref: d24bf1c3ced0a433c5ca9c1396e0a5e334ca5ccb
+      ref: 873d0bc5028a600d0bf368bcd02d7e6830498441
   # Agent overlays: reading, validating, digests, composition and the environment, shared with the other consumers.
   coqui_aos:
     git:
@@ -43,13 +43,13 @@ dependencies:
   caney:
     git:
       url: https://github.com/Boriken-Dev/caney.git
-      ref: 67dc6a7d620de87f0a3b7db3c3d274115ca3b37b
+      ref: 5df8ffc85bee54719763da5502e32a188193abd0
   # Forms over a guatiao schema in the app's look and words, from caney's commit.
   caney_forms:
     git:
       url: https://github.com/Boriken-Dev/caney.git
       path: packages/caney_forms
-      ref: 67dc6a7d620de87f0a3b7db3c3d274115ca3b37b
+      ref: 5df8ffc85bee54719763da5502e32a188193abd0
   # Forms over a guatiao schema: the values and the library (guatiao), forms (guatiao_intake) and the widgets (guatiao_flutter), from one
   # commit. The desktop app carries their C functions in the host's library (see crates/canoa-ffi), the web app a WebAssembly module.
   guatiao:
@@ -111,12 +111,12 @@ dependency_overrides:
   caney:
     git:
       url: https://github.com/Boriken-Dev/caney.git
-      ref: 67dc6a7d620de87f0a3b7db3c3d274115ca3b37b
+      ref: 5df8ffc85bee54719763da5502e32a188193abd0
   caney_core:
     git:
       url: https://github.com/Boriken-Dev/caney.git
       path: packages/caney_core
-      ref: 67dc6a7d620de87f0a3b7db3c3d274115ca3b37b
+      ref: 5df8ffc85bee54719763da5502e32a188193abd0
   # guatiao_flutter names the other two as released packages; the app takes all three from the one commit above.
   guatiao:
     git:
