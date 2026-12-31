@@ -411,9 +411,18 @@ impl Accounts {
             home,
             false,
         );
+        Self::in_vault(dir, vault, crate::secrets::settings::FILE)
+    }
+
+    /// The accounts in the directory `dir`, their logins in the entry `entry` of `vault`.
+    #[cfg(test)]
+    pub(crate) fn in_vault(
+        dir: PathBuf,
+        vault: Arc<crate::secrets::vault::Vault>,
+        entry: &str,
+    ) -> Arc<Self> {
         let vaults = Box::new(move |entry: &str| Handle::new(Arc::clone(&vault), entry));
-        let entry = crate::secrets::settings::FILE.to_owned();
-        let accounts = Self::with_note(dir, vaults, entry, None).expect("opens");
+        let accounts = Self::with_note(dir, vaults, entry.to_owned(), None).expect("opens");
         accounts.sweep();
         accounts
     }

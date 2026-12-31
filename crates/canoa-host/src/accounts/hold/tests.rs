@@ -18,6 +18,8 @@ use crate::accounts::matching::Runs;
 use crate::accounts::{Accounts, Held, Left, Refusal};
 use crate::config::{AccountConfig, AccountKeeping};
 
+mod another_vault;
+
 struct Dir(PathBuf);
 
 impl Dir {
