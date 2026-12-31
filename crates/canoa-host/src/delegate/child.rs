@@ -1303,14 +1303,12 @@ fn run(job: Job) {
     }
     // A role's pick holds its own seat. A task given to an agent by its name counts on that agent's login as well; another
     // machine's source runs on none of this one's.
+    let elsewhere = engine
+        .source(&child.source())
+        .is_some_and(|source| source.remote.is_some());
     let seat = engine
         .host()
-        .filter(|_| role.is_none())
-        .filter(|_| {
-            engine
-                .source(&child.source())
-                .is_none_or(|source| source.remote.is_none())
-        })
+        .filter(|_| role.is_none() && !elsewhere)
         .and_then(|host| host.seat_named(&child.source(), choice.account.as_deref()));
     let mut outcome = drive(
         &engine,
@@ -1353,6 +1351,18 @@ fn run(job: Job) {
                 crate::usage_splice::lapses_at(hit),
             );
         }
+    } else if let Outcome::Limited { hit, .. } = &outcome
+        && let Some(until) = crate::usage_splice::lapses_at(hit)
+        && let Some(host) = engine.host()
+        && !elsewhere
+    {
+        let account = lock(&child.account).clone();
+        host.note_source_limit(
+            &child.source(),
+            account.as_deref().or(choice.account.as_deref()),
+            choice.model.as_deref(),
+            until,
+        );
     }
     // Nothing more is taken for the agent, however its work ended.
     lock(&child.inbox).closed = true;

@@ -97,12 +97,12 @@ fn antigravitys_notice_that_its_quota_is_used_up_is_a_limit_and_not_its_reply() 
         )
     };
     // The entry's name is what says whose agent a program is.
-    let place = Place::new(&format!(
+    let config = format!(
         "{}{}[host.roles.r]\nmembers = [{{ agent = \"Antigravity\", priority = 2 }}, {{ agent = \"other\", priority = 1 }}]\n",
         entry("Antigravity"),
         entry("other")
-    ));
-    let ran = |args: &[&str], brief: &str| {
+    );
+    let ran = |place: &Place, args: &[&str], brief: &str| {
         let file = place.scratch.0.join("brief.txt");
         std::fs::write(&file, brief).expect("written");
         let work = place.work();
@@ -111,17 +111,24 @@ fn antigravitys_notice_that_its_quota_is_used_up_is_a_limit_and_not_its_reply() 
         all.extend_from_slice(args);
         place.run(&all)
     };
+    let place = Place::new(&config);
     let mentioned = ran(
+        &place,
         &["--agent", "Antigravity"],
         &format!("Say The log says: {NOTICE}"),
     );
     assert_eq!(mentioned.status.code(), Some(0), "{}", said(&mentioned));
     let signed = ran(
+        &place,
         &["--agent", "Antigravity"],
         &format!("Say \u{26a0} {NOTICE}"),
     );
     assert_eq!(signed.status.code(), Some(10), "{}", said(&signed));
-    let out = ran(&["--agent", "Antigravity"], &format!("Say {NOTICE}"));
+    let out = ran(
+        &place,
+        &["--agent", "Antigravity"],
+        &format!("Say {NOTICE}"),
+    );
     assert_eq!(out.status.code(), Some(10), "{}", said(&out));
     let why = String::from_utf8_lossy(&out.stderr);
     assert!(
@@ -129,21 +136,27 @@ fn antigravitys_notice_that_its_quota_is_used_up_is_a_limit_and_not_its_reply() 
         "{why}"
     );
     assert!(out.stdout.is_empty(), "{}", said(&out));
-    // Another agent's same words are its reply; a role goes on with it when Antigravity is the one out.
-    let before = place.tasks();
-    let moved = ran(&["--role", "r"], &format!("Say {NOTICE}"));
-    assert_eq!(moved.status.code(), Some(0), "{}", said(&moved));
-    let tasks = place.tasks();
-    let (_, row) = tasks
-        .iter()
-        .find(|(id, _)| !before.contains_key(*id))
-        .expect("the role's run");
-    assert!(
-        row["member"]
-            .as_str()
-            .is_some_and(|member| member.starts_with("other")),
-        "{row}"
-    );
+    // The next task of a role does not start on the login a task given to it by name used up.
+    let member = |place: &Place, brief: &str| {
+        let before = place.tasks();
+        let ended = ran(place, &["--role", "r"], brief);
+        assert_eq!(ended.status.code(), Some(0), "{}", said(&ended));
+        let tasks = place.tasks();
+        let (_, row) = tasks
+            .iter()
+            .find(|(id, _)| !before.contains_key(*id))
+            .expect("the role's run");
+        row["member"].as_str().unwrap_or_default().to_owned()
+    };
+    let after = member(&place, "Say hello");
+    assert!(after.starts_with("other"), "{after}");
+    // Where nothing was used up yet the role starts on Antigravity, and goes on with the other when it runs out: another agent's
+    // same words are its reply.
+    let fresh = Place::new(&config);
+    let first = member(&fresh, "Say hello");
+    assert!(first.starts_with("Antigravity"), "{first}");
+    let moved = member(&fresh, &format!("Say {NOTICE}"));
+    assert!(moved.starts_with("other"), "{moved}");
 }
 
 /// A role of Claude Code and Codex, each a stand-in with a login of its own that keeps its sessions; the one named first is taken

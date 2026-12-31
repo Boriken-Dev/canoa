@@ -58,6 +58,27 @@ impl Control {
         }
     }
 
+    /// A task given to `source` by its name ran out on `model` until `until`, on `account` when it named one: kept with the home's seats for
+    /// that login, so no role is given it meanwhile. Without them nothing is kept: no member's id names such a task.
+    pub(crate) fn note_source_limit(
+        &self,
+        (source, account): (&str, Option<&str>),
+        model: Option<&str>,
+        until: i64,
+    ) {
+        let Some(book) = &self.seats else { return };
+        let Some(config) = self
+            .accounts()
+            .ok()
+            .and_then(|accounts| accounts.config().ok())
+        else {
+            return;
+        };
+        let login = crate::run::seats::login_of(&config, source, account)
+            .unwrap_or_else(|| crate::run::seats::agent_login(source));
+        book.note_limit(&login, model, until);
+    }
+
     fn watching(&self) -> Option<std::sync::Arc<crate::roles::Hub>> {
         self.roles.clone()
     }

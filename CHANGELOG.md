@@ -774,6 +774,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 - **A run Antigravity stopped on its Claude allowance moves on.** Its message ("5-hour third-party usage limit reached") was taken for the reply, so the run read as completed. It is a usage limit now: the run goes to the next member with room, or ends saying so.
+- **A login that ran out in a run given to an agent by its name is left out by the roles too.** `canoa run --agent` told only its own run, so the next run of a role started on the same login and ran out again.
 - **`canoa roles` no longer passes over a login that is slow to answer.** Such a login stands as its last reading says, so the member named as serving is the one a run would go to.
 - **Every model Antigravity offers can be chosen.** Antigravity lists a model once for each effort and offers it once in a session, so a session on an account kept only the few without an effort: its Claude models and most of Gemini's were missing from the choices, and a run or role that named one was refused.
 

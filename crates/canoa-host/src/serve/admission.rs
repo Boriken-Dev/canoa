@@ -587,6 +587,20 @@ impl delegate::Host for DelegationHost {
         }
     }
 
+    fn note_source_limit(
+        &self,
+        source: &str,
+        account: Option<&str>,
+        model: Option<&str>,
+        until: i64,
+    ) {
+        if let Some(shared) = self.shared.upgrade() {
+            shared
+                .control
+                .note_source_limit((source, account), model, until);
+        }
+    }
+
     fn moves(&self) -> Option<Arc<control::Moves>> {
         self.shared
             .upgrade()
