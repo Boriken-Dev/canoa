@@ -160,6 +160,7 @@ void main() {
               icon: Icons.storefront_outlined,
               index: StoreIndex(selection: selection),
               ownsLayoutToggles: true,
+              ownsMenuButton: true,
               main: StoreSection(
                 embedded: true,
                 selection: selection,
