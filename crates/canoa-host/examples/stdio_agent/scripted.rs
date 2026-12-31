@@ -294,6 +294,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 const BRIEFING: &str = "Environments available in this session";
 /// What the host tells a run's agent of its task tools starts with this.
 const TASK_GUIDE: &str = "Task tools of this run";
+/// The start of what the host tells a session given its delegation tools.
+const DELEGATION_GUIDE: &str = "This session can hand work to other agents";
 
 /// The error of a turn that says why it failed: the failure's words, and the failure itself in `data._meta`. `said` starts
 /// with the `TurnFailure` as JSON.
@@ -311,7 +313,7 @@ fn turn_failed(said: &str) -> Option<Value> {
     Some(json!({"code": -32603, "message": message, "data": {"_meta": meta}}))
 }
 
-/// The text blocks of a prompt, joined, but for the host's briefing.
+/// The text blocks of a prompt, joined, but for what the host adds.
 fn prompt_text(blocks: &Value) -> String {
     blocks
         .as_array()
@@ -319,7 +321,11 @@ fn prompt_text(blocks: &Value) -> String {
         .flatten()
         .filter(|block| block["type"] == "text")
         .filter_map(|block| block["text"].as_str())
-        .filter(|text| !text.starts_with(BRIEFING) && !text.starts_with(TASK_GUIDE))
+        .filter(|text| {
+            ![BRIEFING, TASK_GUIDE, DELEGATION_GUIDE]
+                .iter()
+                .any(|start| text.starts_with(start))
+        })
         .collect::<Vec<_>>()
         .join(" ")
 }
