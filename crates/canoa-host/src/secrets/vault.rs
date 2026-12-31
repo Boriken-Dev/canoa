@@ -622,19 +622,26 @@ impl Vault {
         );
     }
 
-    /// Why `section`, a `[secrets]` someone means to write, cannot be used, or `Ok` when it can: it must read as the section does, and
-    /// every entry must name a provider this host offers, give only settings that provider declares, keep a secret in none of them
-    /// (a setting its schema marks secret is taken from another secret with `from`, and only when the schema marks it `x-from-secret`)
-    /// and make an instance with the plain ones.
+    /// Why `section`, the `[secrets]` of every layer as a write would leave it, cannot be used, or `Ok` when it can: it must read as
+    /// the section does, and every entry that `own`, what is to be written, holds must name a provider this host offers, give only
+    /// settings that provider declares, keep a secret in none of them (a setting its schema marks secret is taken from another
+    /// secret with `from`, and only when the schema marks it `x-from-secret`) and make an instance with the plain ones.
     ///
     /// # Errors
     ///
     /// The first thing wrong, naming the entry and the setting.
-    pub(crate) fn check_section(&self, section: &Value) -> Result<(), String> {
+    // typed-boundary: free-form the `[secrets]` table, each entry its provider's own settings
+    pub(crate) fn check_section(&self, section: &Value, own: &Value) -> Result<(), String> {
         let settings = Settings::read(Some(section))?;
+        let written = |name: &str| {
+            own.get("providers")
+                .is_some_and(|all| all.get(name).is_some())
+        };
         let catalog = self.catalog();
         let listed = catalog.list();
-        if settings.accounts != super::settings::AUTO {
+        if settings.accounts != super::settings::AUTO
+            && (own.get("accounts").is_some() || written(&settings.accounts))
+        {
             let keeps = settings
                 .entries
                 .get(&settings.accounts)
@@ -647,7 +654,7 @@ impl Vault {
                 ));
             }
         }
-        for (name, entry) in &settings.entries {
+        for (name, entry) in settings.entries.iter().filter(|(name, _)| written(name)) {
             if entry.provider == name.as_str()
                 && entry.config.is_empty()
                 && entry.from.is_empty()

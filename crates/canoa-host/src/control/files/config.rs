@@ -82,13 +82,21 @@ impl Files {
     /// One section as every layer of the configuration holds it, lowest first, with each layer's label and whether it is the person's
     /// own. A layer with no such section gives null. A host with no configuration store gives none.
     pub(crate) fn layered_section(&self, section: &str) -> Vec<crate::store::layers::StoreLayer> {
-        let Ok(store) = self.store() else {
-            return Vec::new();
+        self.read_layers(section).unwrap_or_default()
+    }
+
+    /// [`Files::layered_section`], saying why when the configuration cannot be read.
+    pub(crate) fn read_layers(
+        &self,
+        section: &str,
+    ) -> Result<Vec<crate::store::layers::StoreLayer>, String> {
+        let Some(store) = self.config_store() else {
+            return Ok(Vec::new());
         };
-        let (Ok(info), Ok(snapshot)) = (store.describe(), store.read(&crate::reach::host())) else {
-            return Vec::new();
-        };
-        snapshot
+        let why = |error: coqui_acp_api::guatiao::library::ProviderError| error.to_string();
+        let info = store.describe().map_err(why)?;
+        let snapshot = store.read(&crate::reach::host()).map_err(why)?;
+        Ok(snapshot
             .layers
             .iter()
             .map(|layer| {
@@ -105,7 +113,7 @@ impl Files {
                         .unwrap_or(Value::Null),
                 }
             })
-            .collect()
+            .collect())
     }
 
     /// One section as the layers of the configuration say it together: a table merged key by key, a higher layer's value winning.

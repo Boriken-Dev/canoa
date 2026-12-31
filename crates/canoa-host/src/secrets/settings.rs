@@ -26,7 +26,9 @@
 //! unlock_with = "work_vault:keyring-password"   # a provider that can be locked is unlocked with the secret another entry gives
 //! ```
 //!
-//! The entries `form` and `system` are there without being written.
+//! The entries `form` and `system` are there without being written. Every layer of canoa.cfg is read, lowest first: a higher
+//! layer's value wins and a `providers` entry is replaced whole. `enabled = false` in an entry switches it off, and a line naming
+//! it then counts as not written.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
@@ -34,7 +36,8 @@
 )]
 
 use canoa::brand::CONFIG_FILE;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 #[cfg(test)]
 use coqui_acp_api::guatiao::ValueError;
@@ -42,6 +45,8 @@ use coqui_acp_api::guatiao::{FromValue, Schema, ToValue, Value as GuatiaoValue};
 use serde_json::{Map, Value};
 
 use super::builtin::{FILE, FORM, SYSTEM};
+use crate::control::Files;
+use crate::store::layers::StoreLayer;
 
 /// How long a secret is kept in memory, or where.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -200,7 +205,10 @@ pub(crate) const AUTO: &str = "auto";
 pub(crate) const DEFAULT_WAIT: u64 = 240;
 
 /// The keys of an entry's table that are the host's and not the provider's own settings.
-const HOST_KEYS: [&str; 4] = ["provider", "keep", "from", "unlock_with"];
+const HOST_KEYS: [&str; 5] = ["provider", "keep", "from", "unlock_with", SWITCH];
+
+/// The key of an entry's table that switches it off when false.
+pub(crate) const SWITCH: &str = "enabled";
 
 /// The longest name an entry or a secret may be given.
 const MAX_ENTRY: usize = 64;
@@ -253,6 +261,8 @@ struct RawEntryFields {
     from: BTreeMap<String, RawTaken>,
     /// `entry:name`: the secret another entry gives that unlocks this one.
     unlock_with: Option<String>,
+    /// False switches the entry off, over any layer below.
+    enabled: Option<bool>,
 }
 
 impl Settings {
@@ -310,9 +320,24 @@ impl Settings {
                 .names
                 .insert(name.clone(), non_empty(target, &format!("names.{name}"))?);
         }
+        let switched: BTreeSet<&str> = section
+            .get("providers")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+            .filter(|(_, table)| switched_off(table))
+            .map(|(name, _)| name.as_str())
+            .collect();
         for (name, table) in raw.providers {
-            settings.entries.insert(name.clone(), entry(&name, &table)?);
+            if !switched.contains(name.as_str()) {
+                settings.entries.insert(name.clone(), entry(&name, &table)?);
+            }
         }
+        settings.leave_out(&switched);
+        // Whether `name` is an entry that is switched off: one the host has without being told is there all the same.
+        let off = |settings: &Self, name: &str| {
+            switched.contains(name) && !settings.entries.contains_key(name)
+        };
         for (what, name) in settings
             .names
             .iter()
@@ -347,7 +372,7 @@ impl Settings {
                         "[secrets.providers.{entry_name}] unlock_with names {entry_name} itself: it is locked, so it cannot give the secret that unlocks it"
                     ));
                 }
-                if !settings.entries.contains_key(&taken.entry) {
+                if !settings.entries.contains_key(&taken.entry) && !off(&settings, &taken.entry) {
                     return Err(format!(
                         "[secrets.providers.{entry_name}] unlock_with names {}, which is no provider of [secrets.providers]",
                         taken.entry
@@ -355,7 +380,7 @@ impl Settings {
                 }
             }
             for (setting, taken) in &entry.from {
-                if !settings.entries.contains_key(&taken.entry) {
+                if !settings.entries.contains_key(&taken.entry) && !off(&settings, &taken.entry) {
                     return Err(format!(
                         "[secrets.providers.{entry_name}.from] {setting} names {}, which is no provider of [secrets.providers]",
                         taken.entry
@@ -370,6 +395,29 @@ impl Settings {
     pub(crate) fn entry_for(&self, name: &str) -> &str {
         self.names.get(name).unwrap_or(&self.default)
     }
+
+    /// Takes the lines that name an entry of `switched` as not written.
+    fn leave_out(&mut self, switched: &BTreeSet<&str>) {
+        let entries = &self.entries;
+        let off = |name: &str| switched.contains(name) && !entries.contains_key(name);
+        let unwritten = defaults();
+        self.names.retain(|_, target| !off(target));
+        if off(&self.default) {
+            self.default = unwritten.default;
+        }
+        if self.store.as_deref().is_some_and(off) {
+            self.store = unwritten.store;
+        }
+        if off(&self.accounts) {
+            self.accounts = unwritten.accounts;
+        }
+    }
+}
+
+/// Whether an entry's table says it is switched off.
+// typed-boundary: free-form an entry's table, its provider's own settings
+pub(crate) fn switched_off(table: &Value) -> bool {
+    table.get(SWITCH) == Some(&Value::Bool(false))
 }
 
 fn non_empty(text: String, key: &str) -> Result<String, String> {
@@ -380,7 +428,7 @@ fn non_empty(text: String, key: &str) -> Result<String, String> {
     }
 }
 
-fn entry(name: &str, value: &GuatiaoValue) -> Result<Entry, String> {
+pub(crate) fn entry(name: &str, value: &GuatiaoValue) -> Result<Entry, String> {
     if name.is_empty()
         || name.len() > MAX_ENTRY
         || !name
@@ -405,6 +453,8 @@ fn entry(name: &str, value: &GuatiaoValue) -> Result<Entry, String> {
             format!("[secrets.providers.{name}] keep is once, session, close, 15m, 1h, 8h, 1d or ttl:SECONDS")
         } else if msg.contains("unlock_with") {
             format!("[secrets.providers.{name}] unlock_with is an entry and a secret's name, written entry:name")
+        } else if msg.contains(SWITCH) {
+            format!("[secrets.providers.{name}] {SWITCH} is true or false")
         } else if msg.contains("from") {
             format!("[secrets.providers.{name}.from] is a table of an entry and a name")
         } else {
@@ -484,22 +534,72 @@ fn unlock_source(entry_name: &str, text: &str) -> Result<Taken, String> {
     })
 }
 
-/// Where `[secrets]` is read from: the section of the canoa.cfg at `path`, as it is each time it is asked for, or nothing when there is
-/// no file or no section. A file that cannot be read or parsed is an error the caller reports, and the defaults then answer.
-pub(crate) fn source_of(path: Option<std::path::PathBuf>) -> super::vault::Source {
-    std::sync::Arc::new(move || {
-        let Some(path) = &path else {
-            return Ok(None);
-        };
-        crate::config_store::FileStore::section_of(path, "secrets")
-            .map_err(|error| format!("{CONFIG_FILE} cannot be read: {error}"))?
-            .map(|section| {
-                guatiao_serde::adapt::from_value::<serde_json::Value>(&guatiao::Value::from(
-                    section,
-                ))
-                .map_err(|_| format!("{CONFIG_FILE} holds a value JSON cannot"))
-            })
-            .transpose()
+/// What the layers of canoa.cfg say of `[secrets]` together, lowest first, merged as the whole file is for the command line: table
+/// by table, a higher layer's value winning and an entry of `providers` replaced whole. `None` when no layer has the section.
+// typed-boundary: free-form the `[secrets]` table, each entry its provider's own settings
+pub(crate) fn together<'a>(
+    layers: impl IntoIterator<Item = &'a StoreLayer>,
+) -> Result<Option<Value>, String> {
+    let unreadable = || format!("{CONFIG_FILE} holds a value JSON cannot");
+    let mut merged = guatiao::Value::from(guatiao::Map::new());
+    for layer in layers.into_iter().filter(|layer| !layer.table.is_null()) {
+        let mut document = guatiao::Map::new();
+        let section = guatiao_serde::from_serde(layer.table.clone()).map_err(|_| unreadable())?;
+        document.set("secrets", section);
+        if let Some(document) = crate::format::unset(&guatiao::Value::from(document)) {
+            crate::config::merge_into(&mut merged, document);
+        }
+    }
+    let merged = guatiao_serde::adapt::from_value::<Value>(&merged).map_err(|_| unreadable())?;
+    Ok(merged.get("secrets").cloned())
+}
+
+/// One entry of `providers` as the layers hold it.
+#[derive(Debug, Default)]
+pub(crate) struct Layered {
+    /// The highest table of the entry that says more than the switch.
+    pub(crate) table: Value,
+    /// The layer that gives it, when the person's own file does not.
+    pub(crate) layer: Option<String>,
+    /// The other layer whose entry of the name the person's own replaces.
+    pub(crate) overrides: Option<String>,
+    /// Whether it is switched off.
+    pub(crate) off: bool,
+}
+
+/// Every entry of `providers` the layers hold, lowest first, and which of them gives each.
+// typed-boundary: free-form each entry's table is its provider's own settings
+pub(crate) fn layered(layers: &[StoreLayer]) -> BTreeMap<String, Layered> {
+    let mut entries: BTreeMap<String, Layered> = BTreeMap::new();
+    for layer in layers {
+        let tables = layer.table.get("providers").and_then(Value::as_object);
+        for (name, table) in tables.into_iter().flatten() {
+            let only_switch = table
+                .as_object()
+                .is_some_and(|table| table.keys().all(|key| key == SWITCH));
+            let entry = entries.entry(name.clone()).or_default();
+            if only_switch {
+                entry.off = switched_off(table);
+                continue;
+            }
+            let below = entry.layer.take();
+            entry.overrides = if layer.own { below } else { None };
+            entry.layer = (!layer.own).then(|| layer.label.clone());
+            entry.off = switched_off(table);
+            entry.table = table.clone();
+        }
+    }
+    entries
+}
+
+/// Where `[secrets]` is read from: every layer of the configuration `files` keeps, as it is each time it is asked for, or nothing
+/// when none has the section. A layer that cannot be read is an error the caller reports, and the defaults then answer.
+pub(crate) fn source_of(files: Arc<Files>) -> super::vault::Source {
+    Arc::new(move || {
+        let layers = files
+            .read_layers("secrets")
+            .map_err(|error| format!("{CONFIG_FILE} cannot be read: {error}"))?;
+        together(&layers)
     })
 }
 
@@ -508,6 +608,36 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    /// What the source of a host whose only canoa.cfg is `file` answers.
+    fn read_of(file: std::path::PathBuf) -> Result<Option<Value>, String> {
+        let limits = crate::control::UploadLimits::default();
+        let files = Files::new(None, Vec::new(), Some(file), None, limits);
+        (*source_of(Arc::new(files)))()
+    }
+
+    #[test]
+    fn an_entry_switched_off_is_left_out_and_a_line_that_names_it_counts_as_not_written() {
+        let settings = Settings::read(Some(&json!({
+            "default": "a", "store": "a", "accounts": "a", "names": {"token": "a"},
+            "providers": {
+                "a": {"provider": "bitwarden", "enabled": false},
+                "system": {"enabled": false},
+                "b": {"provider": "bitwarden", "from": {"session": {"entry": "a", "name": "s"}}}
+            }
+        })))
+        .expect("reads");
+        assert!(!settings.entries.contains_key("a"));
+        assert!(settings.entries.contains_key("system") && settings.entries.contains_key("b"));
+        assert_eq!(settings.entry_for("token"), "form");
+        assert_eq!(settings.store.as_deref(), Some("system"));
+        assert_eq!(settings.accounts, AUTO);
+        let why = Settings::read(Some(&json!({"providers": {
+            "a": {"provider": "bitwarden", "enabled": "no"}
+        }})))
+        .expect_err("refused");
+        assert!(why.contains("enabled is true or false"), "{why}");
+    }
 
     #[cfg(feature = "yaml")]
     #[test]
@@ -520,7 +650,7 @@ mod tests {
             "#!yaml\nsecrets:\n  default: form\n  names:\n    late: mgr\n",
         )
         .expect("write");
-        let read = (*source_of(Some(file)))();
+        let read = read_of(file);
         std::fs::remove_dir_all(&dir).expect("cleanup");
         assert_eq!(
             read.expect("read"),
@@ -532,7 +662,7 @@ mod tests {
     fn a_canoa_cfg_that_is_not_there_has_no_secrets_section() {
         let file =
             std::env::temp_dir().join(format!("canoa-no-secrets-{}.cfg", std::process::id()));
-        assert_eq!((*source_of(Some(file)))().expect("read"), None);
+        assert_eq!(read_of(file).expect("read"), None);
     }
 
     #[test]

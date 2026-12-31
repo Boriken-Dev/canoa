@@ -1481,17 +1481,17 @@ impl Serving {
         let dialer = identity.clone();
         let pairing_identity = Arc::new(identity.clone());
         let secrets = secrets::Hub::new(&identity, &store);
+        let files = make_files(config, options);
         secrets.vault().configure_following(
             secrets::catalog::Catalog::following(
                 Arc::clone(&generations),
                 options.state_dir.as_deref(),
             ),
-            secrets::settings::source_of(options.config_file.clone()),
+            secrets::settings::source_of(Arc::clone(&files)),
         );
         if let Some(home) = &options.state_dir {
             secrets.vault().set_home(home);
         }
-        let files = make_files(config, options);
         let layers = Arc::new(crate::layers::Layers::new(
             crate::layers::HostLayers::following(
                 Arc::clone(&secrets),

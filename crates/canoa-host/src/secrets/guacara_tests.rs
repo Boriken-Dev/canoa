@@ -63,7 +63,10 @@ fn guacaras_providers_are_offered_beside_the_hosts_own() {
 fn an_entry_is_refused_with_a_secret_written_in_it_or_a_setting_the_provider_lacks() {
     let dir = Dir::new("checked");
     let vault = vault(&dir, &json!({}), false);
-    let check = |entry: Value| vault.check_section(&json!({"providers": {"mine": entry}}));
+    let check = |entry: Value| {
+        let section = json!({"providers": {"mine": entry}});
+        vault.check_section(&section, &section)
+    };
     let path = dir.0.join("mine.sealed").to_string_lossy().into_owned();
     check(json!({"provider": "guacara-file", "path": path})).expect("good settings");
     let written =

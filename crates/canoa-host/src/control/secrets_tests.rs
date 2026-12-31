@@ -41,6 +41,17 @@ fn rig(name: &str) -> Rig {
     rig_in(name, false).0
 }
 
+/// The files of a host whose only canoa.cfg is the one at `config`.
+fn files_of(config: &std::path::Path) -> Arc<Files> {
+    Arc::new(Files::new(
+        None,
+        Vec::new(),
+        Some(config.to_path_buf()),
+        None,
+        UploadLimits::default(),
+    ))
+}
+
 /// A rig, and where its canoa.cfg is when it has one for the vault to read `[secrets]` from and `secrets/configure` to write.
 fn rig_in(name: &str, with_config: bool) -> (Rig, std::path::PathBuf) {
     let dir = std::env::temp_dir().join(format!(
@@ -57,15 +68,9 @@ fn rig_in(name: &str, with_config: bool) -> (Rig, std::path::PathBuf) {
         std::fs::write(&config, "").expect("a canoa.cfg");
         hub.vault().configure(
             crate::secrets::catalog::Catalog::built_in_in(&dir),
-            crate::secrets::settings::source_of(Some(config.clone())),
+            crate::secrets::settings::source_of(files_of(&config)),
         );
-        Arc::new(Files::new(
-            None,
-            Vec::new(),
-            Some(config.clone()),
-            None,
-            UploadLimits::default(),
-        ))
+        files_of(&config)
     } else {
         Arc::new(Files::default())
     };
@@ -573,7 +578,7 @@ fn machines_that_share_vaults_are_answered_and_whether_each_setup_looks_is_writt
     let vault = rig.hub.vault();
     vault.configure(
         crate::secrets::catalog::Catalog::carried_in(None),
-        crate::secrets::settings::source_of(Some(config.clone())),
+        crate::secrets::settings::source_of(files_of(&config)),
     );
     vault.hears(|_| {
         let at = vec!["192.0.2.7:7722".parse().expect("an address")];
@@ -891,7 +896,7 @@ fn rig_with_safe(name: &str, entries: &str) -> Rig {
     safe::register(&mut registry);
     rig.hub.vault().configure(
         crate::secrets::catalog::Catalog::from_registries(vec![("test".to_owned(), registry)]),
-        crate::secrets::settings::source_of(Some(config)),
+        crate::secrets::settings::source_of(files_of(&config)),
     );
     rig
 }

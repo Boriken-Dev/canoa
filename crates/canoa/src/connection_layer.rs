@@ -555,7 +555,8 @@ pub trait Vault: Send + Sync {
     /// The providers this host offers and the entries its settings hold, as the person's page shows them.
     fn providers(&self) -> serde_json::Value;
 
-    /// Sets up the entry `name` of the provider table with `table` (a JSON object), or takes it away for `None`.
+    /// Sets up the entry `name` of the provider table with `table` (a JSON object), or takes it away for `None`. A table of
+    /// `enabled` alone switches the entry off or on and changes nothing else of it. Only the person's own canoa.cfg is written.
     ///
     /// # Errors
     ///

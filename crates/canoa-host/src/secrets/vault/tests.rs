@@ -1127,14 +1127,19 @@ fn an_unlock_with_that_cannot_work_is_refused_where_it_is_written() {
             "entry:name",
         ),
     ] {
-        let error = rig.vault.check_section(&section).expect_err("refused");
+        let error = rig
+            .vault
+            .check_section(&section, &section)
+            .expect_err("refused");
         assert!(error.contains(why), "{section}: {error}");
     }
     let fine = json!({"providers": {
         "vault": {"provider": "manager", "tag": "fine"},
         "s": shut_safe("fine_safe", json!({"unlock_with": "vault:keyring-password"})),
     }});
-    rig.vault.check_section(&fine).expect("a usable section");
+    rig.vault
+        .check_section(&fine, &fine)
+        .expect("a usable section");
 }
 
 #[test]

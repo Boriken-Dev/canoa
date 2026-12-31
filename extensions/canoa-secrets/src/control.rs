@@ -57,7 +57,8 @@ struct UnlockParams {
     language: Option<String>,
 }
 
-/// What `secrets/configure` takes: the entry `name` of `[secrets.providers]`, and either what to set it up with or `remove`.
+/// What `secrets/configure` takes: the entry `name` of `[secrets.providers]`, and either what to set it up with, `remove`, or
+/// `enabled` alone, which switches it off or back on.
 ///
 /// A setting is plain data. One the provider's schema marks secret is never written, and is given instead as `from`:
 /// `{setting: {"entry", "name"}}`, the secret another entry gives. `unlock_with` (`"entry:name"`) names the secret another entry
@@ -72,6 +73,7 @@ struct ConfigureParams {
     settings: Option<Serde<Map<String, Value>>>,
     from: Option<Serde<Map<String, Value>>>,
     unlock_with: Option<String>,
+    enabled: Option<bool>,
 }
 
 /// What `secrets/nearby` takes: how long to listen, which the host cuts.
@@ -113,6 +115,14 @@ struct ProviderTable {
     settings: Serde<Map<String, Value>>,
     from: Option<Serde<Map<String, Value>>>,
     unlock_with: Option<String>,
+    enabled: Option<bool>,
+}
+
+/// The entry of `[secrets.providers]` a switch writes.
+#[derive(ToValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct SwitchTable {
+    enabled: bool,
 }
 
 /// What `secrets/configure` answers.
@@ -173,26 +183,31 @@ fn target(call: &ControlCall) -> Result<(String, String, String), ControlReply> 
     Ok((provider, name, language))
 }
 
-/// `secrets/configure` sets up the entry `name` of `[secrets.providers]`, or takes it away with `remove`.
+/// The table of canoa.cfg `entry` says.
+// typed-boundary: free-form a table of canoa.cfg, a provider's own settings beside the host's keys
+fn written(entry: &impl ToValue) -> Result<Map<String, Value>, ControlReply> {
+    let text = canoa::typed::to_json(entry).map_err(refused)?;
+    serde_json::from_str(&text).map_err(|why| refused(why.to_string()))
+}
+
+/// `secrets/configure` sets up the entry `name` of `[secrets.providers]`, switches it, or takes it away with `remove`.
 fn configure(vault: &dyn Vault, call: &ControlCall) -> Result<ControlReply, ControlReply> {
     let params: ConfigureParams = call.params()?;
     let name = required(params.name, "name")?;
     let remove = params.remove == Some(true);
     let table = if remove {
         None
+    } else if let (Some(enabled), None) = (params.enabled, &params.provider) {
+        Some(written(&SwitchTable { enabled })?)
     } else {
-        let table = ProviderTable {
+        Some(written(&ProviderTable {
             provider: required(params.provider, "provider")?,
             keep: params.keep,
             settings: params.settings.unwrap_or_default(),
             from: params.from,
             unlock_with: params.unlock_with,
-        };
-        let text = canoa::typed::to_json(&table).map_err(refused)?;
-        Some(
-            serde_json::from_str::<Map<String, Value>>(&text)
-                .map_err(|why| refused(why.to_string()))?,
-        )
+            enabled: params.enabled,
+        })?)
     };
     vault.configure(&name, table).map_err(refused)?;
     Ok(ControlReply::ok_with(&ConfigureReply {

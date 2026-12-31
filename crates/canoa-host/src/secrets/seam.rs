@@ -7,6 +7,7 @@
     reason = "the clock and locks are std's"
 )]
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -21,11 +22,12 @@ use zeroize::Zeroizing;
 
 use super::builtin::{FILE, SYSTEM};
 use super::prompt::{self, KeepChoice};
-use super::settings::Entry;
+use super::settings::{self, Entry, Layered, SWITCH, Settings};
 use super::vault::{EntryLock, Opened, Row, Unread, Vault};
 use crate::control::Files;
+use crate::store::layers::StoreLayer;
 
-/// One discovered entry of `secrets/providers`, in the shape of a configured one with the fields it has no value for null.
+/// One discovered entry of `secrets/providers`, in the shape of a configured one with the fields it has no value for null or false.
 #[derive(Debug, Serialize)]
 struct FoundEntry {
     name: String,
@@ -39,6 +41,9 @@ struct FoundEntry {
     lock: Option<Value>,
     unlock_with: Option<String>,
     from: Map<String, Value>,
+    layer: Option<String>,
+    overrides: Option<String>,
+    off: bool,
 }
 
 /// The host's vault, and the files whose `[secrets]` section its entries are written to.
@@ -50,6 +55,82 @@ pub(crate) struct Seam {
 impl Seam {
     pub(crate) fn new(vault: Arc<Vault>, files: Arc<Files>) -> Arc<Self> {
         Arc::new(Self { vault, files })
+    }
+
+    /// The configured entries, those switched off included, by name, and where each comes from.
+    fn configured(&self) -> Vec<(String, Entry, Layered)> {
+        let mut layered = settings::layered(&self.files.layered_section(SECTION));
+        let mut entries: std::collections::BTreeMap<String, (Entry, Layered)> = self
+            .vault
+            .entries()
+            .into_iter()
+            .map(|(name, entry)| {
+                let from = layered.remove(&name).unwrap_or_default();
+                (name, (entry, from))
+            })
+            .collect();
+        for (name, from) in layered {
+            if !from.off {
+                continue;
+            }
+            // As the entry would be read with the switch on: one that would not read is not listed.
+            let mut table = from.table.clone();
+            if let Some(table) = table.as_object_mut() {
+                table.remove(SWITCH);
+            }
+            let entry = guatiao_serde::from_serde(table)
+                .ok()
+                .and_then(|table| settings::entry(&name, &table).ok());
+            if let Some(entry) = entry {
+                entries.insert(name, (entry, from));
+            }
+        }
+        entries
+            .into_iter()
+            .map(|(name, (entry, from))| (name, entry, from))
+            .collect()
+    }
+
+    /// Switches the entry `name` on or off in the person's own `providers`, `layers` being every layer as it is.
+    // typed-boundary: free-form the entries' tables, each its provider's own settings
+    fn switch(
+        providers: &mut Map<String, Value>,
+        layers: &[StoreLayer],
+        name: &str,
+        on: bool,
+    ) -> Result<(), String> {
+        let unknown = || format!("there is no provider entry {name}");
+        let layered = settings::layered(layers);
+        let known = layered.get(name).is_some_and(|each| !each.table.is_null());
+        if !known && !providers.contains_key(name) {
+            return Err(unknown());
+        }
+        if !on {
+            let table = providers
+                .entry(name.to_owned())
+                .or_insert_with(|| Value::Object(Map::new()));
+            if let Some(table) = table.as_object_mut() {
+                table.insert(SWITCH.to_owned(), Value::Bool(false));
+            }
+            return Ok(());
+        }
+        if let Some(table) = providers.get_mut(name).and_then(Value::as_object_mut) {
+            table.remove(SWITCH);
+            if table.is_empty() {
+                providers.remove(name);
+            }
+        }
+        let below: Vec<StoreLayer> = layers.iter().filter(|layer| !layer.own).cloned().collect();
+        // A lower layer that switched it off itself is answered by the person's own copy of the entry, without the switch.
+        if !providers.contains_key(name)
+            && let Some(held) = settings::layered(&below).get(name)
+            && held.off
+        {
+            let mut table = held.table.as_object().cloned().ok_or_else(unknown)?;
+            table.remove(SWITCH);
+            providers.insert(name.to_owned(), Value::Object(table));
+        }
+        Ok(())
     }
 
     /// The keeps a value may be given when the person types it: every one but the provider's own store, which is the entry's.
@@ -138,9 +219,9 @@ impl VaultSeam for Seam {
     fn providers(&self) -> Value {
         let vault = &self.vault;
         let system = crate::accounts::store::os_store();
-        let off = |provider: &str| is_off(provider, &system);
+        let absent = |provider: &str| is_off(provider, &system);
         let all = vault.providers();
-        let listed = all.iter().filter(|each| !off(&each.id));
+        let listed = all.iter().filter(|each| !absent(&each.id));
         // What a configured entry can do is what its provider says of itself; a discovered one says its own.
         let abilities = |provider: &str| -> Vec<&'static str> {
             let Some(info) = all
@@ -179,16 +260,25 @@ impl VaultSeam for Seam {
         };
         let locks = vault.locks();
         let known_as = vault.known_as();
-        let mut entries: Vec<Value> = vault.entries().into_iter().filter(|(_, entry)| !off(&entry.provider)).map(|(name, entry)| json!({
+        let configured = self.configured();
+        let switched_off: BTreeSet<&str> = configured
+            .iter()
+            .filter(|(_, _, from)| from.off)
+            .map(|(name, _, _)| name.as_str())
+            .collect();
+        let mut entries: Vec<Value> = configured.iter().filter(|(_, entry, _)| !absent(&entry.provider)).map(|(name, entry, from)| json!({
             "name": name, "kind": "secret_provider", "origin": "configured", "capabilities": abilities(&entry.provider),
             "provider": entry.provider, "keep": entry.keep.id(),
-            "settings": shown(&entry),
-            "lock": locks.get(&name).map(EntryLock::json),
-            "known_as": known_as.get(&name),
+            "settings": shown(entry),
+            "lock": locks.get(name).map(EntryLock::json),
+            "known_as": known_as.get(name),
             "unlock_with": entry.unlock_with.as_ref().map(|taken| format!("{}:{}", taken.entry, taken.name)),
             "from": entry.from.iter().map(|(setting, taken)| (
                 setting.clone(), json!({"entry": taken.entry, "name": taken.name}),
             )).collect::<Map<String, Value>>(),
+            "layer": from.layer,
+            "overrides": from.overrides,
+            "off": from.off,
         })).collect();
         // What a provider finds on this computer comes after the configured entries and never repeats one; it shows an id, a kind
         // and capabilities, with no settings and no value.
@@ -196,7 +286,9 @@ impl VaultSeam for Seam {
             vault
                 .discovered()
                 .into_iter()
-                .filter(|found| !off(&found.provider))
+                .filter(|found| {
+                    !absent(&found.provider) && !switched_off.contains(found.id.as_str())
+                })
                 .map(|found| {
                     let row = FoundEntry {
                         name: found.id,
@@ -210,6 +302,9 @@ impl VaultSeam for Seam {
                         lock: None,
                         unlock_with: None,
                         from: Map::new(),
+                        layer: None,
+                        overrides: None,
+                        off: false,
                     };
                     serde_json::to_value(row).unwrap_or(Value::Null)
                 }),
@@ -249,7 +344,13 @@ impl VaultSeam for Seam {
                     .and_then(Value::as_object)
                     .cloned()
                     .unwrap_or_default();
+                let layers = self.files.read_layers(SECTION)?;
                 match table {
+                    // The switch by itself changes no setting of the entry.
+                    Some(table) if table.len() == 1 && table.contains_key(SWITCH) => {
+                        let on = table.get(SWITCH) != Some(&Value::Bool(false));
+                        Self::switch(&mut providers, &layers, name, on)?;
+                    }
                     Some(table) => {
                         providers.insert(name.to_owned(), Value::Object(table));
                     }
@@ -264,15 +365,32 @@ impl VaultSeam for Seam {
                 } else {
                     section.insert("providers".to_owned(), Value::Object(providers));
                 }
-                let next = Value::Object(section);
-                vault
-                    .check_section(&next)
-                    .map_err(|why| format!("those settings cannot be used: {why}"))?;
-                Ok(if next.as_object().is_some_and(Map::is_empty) {
+                let next = if section.is_empty() {
                     Value::Null
                 } else {
-                    next
-                })
+                    Value::Object(section)
+                };
+                // What the host would read once it is written: the other layers with this in place of the person's own.
+                let mut after = layers;
+                let mut below = Vec::new();
+                for layer in &mut after {
+                    if layer.own {
+                        layer.table = next.clone();
+                    } else {
+                        below.push(layer.clone());
+                    }
+                }
+                // Layers that cannot be read without the person's own are not what this write is refused for.
+                let others = settings::together(&below)?;
+                let checked = if Settings::read(others.as_ref()).is_ok() {
+                    settings::together(&after)?.unwrap_or(Value::Null)
+                } else {
+                    next.clone()
+                };
+                vault
+                    .check_section(&checked, &next)
+                    .map_err(|why| format!("those settings cannot be used: {why}"))?;
+                Ok(next)
             })
             .map_err(|(_, why)| why)
     }
@@ -285,8 +403,17 @@ impl VaultSeam for Seam {
         self.files
             .hidden_update(SECTION, |current| {
                 let mut section = current.as_object().cloned().unwrap_or_default();
-                if always {
-                    section.insert("look_nearby".to_owned(), Value::Bool(true));
+                let below: Vec<StoreLayer> = self
+                    .files
+                    .read_layers(SECTION)?
+                    .into_iter()
+                    .filter(|layer| !layer.own)
+                    .collect();
+                let below = settings::together(&below)?;
+                // The person's `false` is written only when another layer says `true`: absent says the same otherwise.
+                let said = Settings::read(below.as_ref()).is_ok_and(|below| below.look_nearby);
+                if always || said {
+                    section.insert("look_nearby".to_owned(), Value::Bool(always));
                 } else {
                     section.remove("look_nearby");
                 }

@@ -175,6 +175,7 @@ pub const ENTRIES: &[&[&str]] = &[
     &["overlays", "*"],
     &["store", "*", "catalogs", "*"],
     &["connections", "*"],
+    &["secrets", "providers", "*"],
 ];
 
 fn is_entry(path: &[&str]) -> bool {
