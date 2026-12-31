@@ -784,6 +784,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 - **Every page on a phone has a way out.** For you, Hosts, Terminal, Usage and Secrets had no button that opens the navigation in a narrow window. Every section has it now, from the first frame, and Android's Back goes to the section you came from, then to Conversations, instead of leaving the page.
+- **A zoomed page can be moved on a phone.** With Chrome's "Desktop site", or any zoom the browser made, the page stayed where it was, often blank, since the app took every touch. While only a part of the page is in view, a finger now pans it and a pinch brings it back; at fit nothing changes.
 - **A model and an effort chosen together are both taken.** A run checks the effort against what the agent offers for the model just set, not for the one its session opened on. On an API key, role members naming both were refused (`effort "high" is not one ... offers`).
 - **Antigravity's allowance is read again.** Google refused the reading (403) because the host's HTTP client left out the name of the program that asked. A reading that fails now says why, for each address it asked.
 - **A run Antigravity stopped on its Claude allowance moves on.** Its message ("5-hour third-party usage limit reached") was taken for the reply, so the run read as completed. It is a usage limit now: the run goes to the next member with room, or ends saying so.

@@ -22,6 +22,19 @@ const config = { fontFallbackBaseUrl: "assets/fonts/fallback/", canvasKitBaseUrl
   document.documentElement.lang = "es";
 })();
 
+// The engine sets `touch-action: none` on the body, so a page the browser zoomed (Chrome's "Desktop site" ignores the
+// viewport meta) could not be moved or zoomed back by a finger: while a part of it is out of view, touches are the browser's.
+(function () {
+  const view = window.visualViewport;
+  if (!view) return;
+  let zoomed = false;
+  view.addEventListener("resize", () => {
+    const now = view.width < document.documentElement.clientWidth - 1;
+    if (now || zoomed) document.body.style.touchAction = now ? "auto" : "none";
+    zoomed = now;
+  });
+})();
+
 // Drops a service worker an earlier build registered (this one has none), which Flutter's loader would otherwise register again
 // and wait up to 4 seconds for.
 if (navigator.serviceWorker) {
