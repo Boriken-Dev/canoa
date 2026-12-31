@@ -207,7 +207,8 @@ pub(crate) const NOT_READ: &str =
     "not read in time: its provider had not answered the usage request";
 
 /// [`read_at_once`] for a listing, which waits `limit` and no longer: each login is read on a thread of its own, and a member
-/// whose login has not answered by then is held out as [`NOT_READ`]. A reading that comes later is still kept for the home.
+/// whose login has not answered by then stands as its last reading says, or is held out as [`NOT_READ`] when it has none. A reading
+/// that comes later is still kept for the home.
 pub(crate) fn read_within(
     wanted: &[(&Gather<'_>, &Member<RoleMember>)],
     now: i64,
@@ -256,10 +257,7 @@ pub(crate) fn read_within(
     }
     for at in unread {
         let (gather, member) = wanted[at];
-        gather.kept.borrow_mut().insert(
-            key_of(member, &Ask::new(now)),
-            Standing::new().unavailable(NOT_READ),
-        );
+        gather.go_by_last_reading(member, now);
     }
 }
 
@@ -384,6 +382,31 @@ impl<'a> Gather<'a> {
             .borrow_mut()
             .insert(key_of(member, ask), standing.clone());
         standing
+    }
+
+    /// Keeps `member` as its last reading says, or held out as [`NOT_READ`]: its login did not answer in time.
+    fn go_by_last_reading(&self, member: &Member<RoleMember>, now: i64) {
+        let standing = self
+            .last_read(member, now)
+            .unwrap_or_else(|| Standing::new().unavailable(NOT_READ));
+        self.kept
+            .borrow_mut()
+            .insert(key_of(member, &Ask::new(now)), standing);
+    }
+
+    /// How `member` stood by the last reading the home kept of its login, of any age, with the limits kept since: a run waits for
+    /// the new reading, so a slow provider is no reason to tell of another member. `None` when its login was never read.
+    fn last_read(&self, member: &Member<RoleMember>, now: i64) -> Option<Standing> {
+        let seat = &member.payload;
+        let report = crate::run::readings::current()?
+            .reading(&self.login(seat))?
+            .report?;
+        Some(self.kept_out(
+            Standing::new().usage(coqui_acp_pool::Usage::Known(report)),
+            (seat, seat.account.as_deref()),
+            seat.model.as_deref(),
+            now,
+        ))
     }
 
     /// `standing` with the limit any process of the home kept for the login of `account` and `model`, which holds that login alone:

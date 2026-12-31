@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use coqui_acp_api::Credentials;
 use coqui_acp_history::{Document, LossReport};
-use coqui_acp_pool::{AtTurn, HowEnded, Resume, Switchboard};
+use coqui_acp_pool::{Ask, AtTurn, HowEnded, Resume, Switchboard};
 use serde_json::{Value, json};
 
 use super::switch::{Hands, Idle, Imported, Mover, NOTICE_META, Switch, TurnEnd};
@@ -218,6 +218,34 @@ fn a_role_serves_its_first_member_with_usage_left_and_says_why_it_left_the_other
             .member,
         "Claude/work///"
     );
+}
+
+#[test]
+fn a_listing_that_stops_waiting_goes_by_a_login_s_last_reading() {
+    crate::pools::gather::forget_reports();
+    let world = world(ROOM(), ROOM());
+    let role = &world.config.roles["planner"];
+    let pool = pool_of(&world.config, "planner", role);
+    let gather = Gather::new(&world.config, &world.store, &world.endpoints, role);
+    let dir = Dir::new();
+    let book = crate::run::seats::SeatBook::open(&dir.0.join("runs"), "host", None)
+        .expect("the runs' database opens");
+    let now = crate::usage_splice::unix_now();
+    let mut report = coqui_acp_api::UsageReport::new();
+    report.supported = true;
+    book.record_reading(&gather.login(&pool.members[0].payload), Ok(&report));
+    let out = |at: usize| {
+        crate::run::readings::through(&book, || gather.standing(&pool.members[at], &Ask::new(now)))
+            .unavailable
+    };
+    // Neither login has answered.
+    crate::run::readings::through(&book, || {
+        for member in &pool.members[..2] {
+            gather.go_by_last_reading(member, now);
+        }
+    });
+    assert_eq!(out(0), None, "it was read before");
+    assert_eq!(out(1).as_deref(), Some(super::NOT_READ), "it never was");
 }
 
 #[test]

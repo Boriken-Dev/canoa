@@ -134,6 +134,13 @@ const QUOTA_REACHED: &str = "Individual quota reached.";
 const WARNING: char = '\u{26a0}';
 /// The sentence that follows it.
 const UPGRADE: &str = "Please upgrade your subscription to increase your limits.";
+/// The end of the sentence `agy` 1.6 starts the reply with when one allowance is used up and another is not: `5-hour third-party
+/// usage limit reached.`, the allowance named by its length and its models.
+const LIMIT_REACHED: &str = "usage limit reached.";
+/// The longest name of an allowance before [`LIMIT_REACHED`], in bytes.
+const ALLOWANCE_BYTES: usize = 48;
+/// The advice that follows it: other models, or the wait.
+const ADVICE: (&str, &str) = ("Switch to ", " or wait for your limit to reset.");
 
 /// The limit `said` is `agy`'s own notice of. Only the notice from end to end is one, so a reply that quotes or discusses it
 /// stays a reply.
@@ -142,8 +149,14 @@ fn quota_notice(said: &str) -> Option<LimitHit> {
     let said = said.strip_prefix(WARNING).map_or(said, |said| {
         said.trim_start_matches('\u{fe0f}').trim_start()
     });
-    let rest = said.strip_prefix(QUOTA_REACHED)?.trim_start();
-    let rest = rest.strip_prefix(UPGRADE).unwrap_or(rest).trim_start();
+    let (words, rest) = match said.strip_prefix(QUOTA_REACHED) {
+        Some(rest) => {
+            let rest = rest.trim_start();
+            (QUOTA_REACHED, rest.strip_prefix(UPGRADE).unwrap_or(rest))
+        }
+        None => (LIMIT_REACHED, after_allowance(said)?),
+    };
+    let rest = rest.trim_start();
     let length = |text: &str| {
         !text.is_empty()
             && text
@@ -158,7 +171,29 @@ fn quota_notice(said: &str) -> Option<LimitHit> {
     if !notice {
         return None;
     }
-    infer_limit(said, &[QUOTA_REACHED])
+    infer_limit(said, &[words])
+}
+
+/// What follows the sentence that says which allowance is used up, and the advice after it.
+fn after_allowance(said: &str) -> Option<&str> {
+    let (allowance, rest) = said.split_once(LIMIT_REACHED)?;
+    // One of a length: `5-hour`, `Weekly`, then the models it is of.
+    let named = allowance.len() <= ALLOWANCE_BYTES
+        && allowance.ends_with(' ')
+        && !allowance.contains(['.', ':', '\n', '`', '"'])
+        && allowance.split(' ').next().is_some_and(|length| {
+            length.ends_with("-hour") || length.eq_ignore_ascii_case("weekly")
+        });
+    if !named {
+        return None;
+    }
+    let rest = rest.trim_start();
+    Some(
+        rest.strip_prefix(ADVICE.0)
+            .and_then(|rest| rest.split_once(ADVICE.1))
+            .filter(|(models, _)| models.len() <= ALLOWANCE_BYTES && !models.contains('\n'))
+            .map_or(rest, |(_, rest)| rest),
+    )
 }
 
 /// Gemini CLI has no crate of its own: Google's agents are described here, so a program that reports itself as `gemini-cli` is
@@ -342,6 +377,8 @@ mod tests {
             "Individual quota reached. Resets in 45m.\n",
             "\n\u{26a0} Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h38m4s.\n",
             "\u{26a0}\u{fe0f} Individual quota reached.",
+            "\u{26a0} 5-hour third-party usage limit reached. Switch to Gemini models or wait for your limit to reset. Resets in 4h48m41s.",
+            "Weekly Gemini usage limit reached. Resets in 4d2h.",
         ] {
             assert!(
                 AgyVendor
@@ -362,6 +399,9 @@ mod tests {
             "Individual quota reached. is what agy prints when the login is used up.",
             "Individual quota reached. Resets in 3h38m15s. I added a test for that line.",
             "Individual quota reached. Resets in a while.",
+            "The run ended: 5-hour third-party usage limit reached. Resets in 4h48m41s.",
+            "Your 5-hour third-party usage limit reached. Resets in 4h48m41s.",
+            "5-hour third-party usage limit reached. Switch to Gemini models or wait for your limit to reset. I went on with Gemini.",
         ] {
             assert_eq!(
                 AgyVendor.limit_notice(said.to_owned()).expect("answers"),
