@@ -264,8 +264,8 @@ void main() {
       agent.task();
       await settle(tester);
       final (added, removed) = totalOf(sessionChanges(session));
-      expect((added, removed), (6, 3));
-      expect(find.descendant(of: find.byKey(const ValueKey('changes chip')), matching: find.text('+6')), findsOneWidget);
+      expect((added, removed), (5, 3));
+      expect(find.descendant(of: find.byKey(const ValueKey('changes chip')), matching: find.text('+5')), findsOneWidget);
       expect(find.descendant(of: find.byKey(const ValueKey('changes chip')), matching: find.text('−3')), findsOneWidget);
       await tester.tap(find.byTooltip('Changes'));
       await tester.pumpAndSettle();

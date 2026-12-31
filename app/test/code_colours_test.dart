@@ -1,6 +1,5 @@
-// The package's code-line hook, set by the look: a changed file's lines in the Changes pane, a diff the permission card shows and git's
-// changes view are coloured as the file's language says, in the light and the dark look, and are plain with no path or a language
-// nothing is known of.
+// The package's code-line hook, set by the look: a changed file's lines in the Changes pane and in git's changes view are coloured
+// as the file's language says, in the light and the dark look, and are plain with a language nothing is known of.
 @TestOn('vm')
 library;
 
@@ -67,14 +66,6 @@ void main() {
       expect(find.textContaining('return a + b;', findRichText: true), findsOneWidget);
     });
 
-    testWidgets('a diff with a path is coloured and one with none is plain in the $name look', (tester) async {
-      final lines = withContext(diffLines('let a = 1;', 'let a = 2;'));
-      await tester.pumpWidget(_scene(Column(children: [DiffView(lines: lines, path: 'src/a.rs')]), brightness, id));
-      expect(_colorOf(tester, 'let'), _lookOf(tester).accent);
-      await tester.pumpWidget(_scene(Column(children: [DiffView(lines: lines)]), brightness, id));
-      expect(_colorOf(tester, 'let'), isNull);
-    });
-
     testWidgets('git\'s changes view colours a known language in the $name look', (tester) async {
       const file = GitFile(
         path: 'src/lib.rs',
@@ -97,8 +88,14 @@ void main() {
   }
 
   testWidgets('a line past the size cap is plain', (tester) async {
-    final line = 'let a = "${'x' * eagerLimit}";';
-    await tester.pumpWidget(_scene(Column(children: [DiffView(lines: [DiffLine(DiffKind.added, line)], path: 'a.rs')]), Brightness.dark));
+    final file = FileChange('a.rs')
+      ..whole = true
+      ..after = 'let a = "${'x' * eagerLimit}";';
+    await tester.pumpWidget(_scene(
+      SizedBox(height: 400, child: ChangesPane(files: [file], isViewed: (_) => false, onViewed: (_, _) {}, onComment: (_) {})),
+      Brightness.dark,
+    ));
+    expect(find.textContaining('let a =', findRichText: true), findsOneWidget);
     expect(_colorOf(tester, 'let'), isNull);
   });
 }

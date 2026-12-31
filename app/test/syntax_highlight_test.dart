@@ -6,6 +6,7 @@ library;
 import 'dart:io';
 
 import 'package:caney/code.dart' show CodeKind, codeColours, languageForInfo;
+import 'package:caney/diff.dart' show DiffView;
 import 'package:canoa/highlight/highlighted.dart';
 import 'package:canoa/theme/look.dart';
 import 'package:coqui_acp_chat/coqui_acp_chat.dart';
@@ -153,10 +154,11 @@ void main() {
         await tester.pumpWidget(transcript(brightness));
         await tester.pumpAndSettle();
         final look = await _look(tester);
-        expect(find.byType(HighlightedDiffView), findsOneWidget);
+        expect(find.byType(DiffView), findsOneWidget);
         expect(find.byType(CodeOutput), findsOneWidget);
-        expect(_colorOf(tester, 'fn'), look.accent);
-        expect(_colorOf(tester, '// sum'), look.muted);
+        // The edit's colours are caney's, read against the line they are on; the output's are the conversation's.
+        expect(_colorOf(tester, 'fn'), isNotNull);
+        expect(_colorOf(tester, '// sum'), isNot(_colorOf(tester, 'fn')));
         expect(_colorOf(tester, '"text"'), look.success);
       });
     }
@@ -176,15 +178,9 @@ void main() {
         }, const ChatLimits());
       await tester.pumpWidget(_scene(blocks(plain), Brightness.dark));
       await tester.pumpAndSettle();
-      expect(find.byType(HighlightedDiffView), findsNothing);
       expect(find.byType(CodeOutput), findsNothing);
       expect(find.byType(DiffView), findsOneWidget);
       expect(find.byType(CodeBox), findsOneWidget);
-    });
-
-    test('a patch is read by the file its header names', () {
-      expect(languageOfPatch('--- a/x.py\n+++ b/x.py\n@@ -1 +1 @@\n-a\n+b\n')?.id, 'python');
-      expect(languageOfPatch('--- a/x\n+++ b/x\n@@ -1 +1 @@\n'), isNull);
     });
 
     for (final (label, size) in [('desktop', const Size(900, 700)), ('phone', const Size(390, 780))]) {

@@ -1,3 +1,4 @@
+import 'package:caney/diff.dart' show DiffKind, DiffLine;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -98,25 +99,31 @@ class _GitFileViewState extends State<_GitFileView> {
                 scrollDirection: Axis.horizontal,
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   for (final line in lines)
-                    InkWell(
-                      key: ValueKey('git line ${file.path} ${line.now != null ? 'new ${line.now}' : 'old ${line.old}'}'),
-                      onTap: () => _comment(context, file, line),
-                      child: Container(
-                        color: switch (line.kind) {
-                          DiffKind.added => look.added,
-                          DiffKind.removed => look.removed,
-                          DiffKind.same => null,
-                        },
-                        padding: const EdgeInsets.only(right: 8),
-                        child: codeLine(
-                          look,
-                          '${'${line.now ?? ''}'.padLeft(4)} ${switch (line.kind) { DiffKind.added => '+', DiffKind.removed => '-', DiffKind.same => ' ' }} ',
-                          line.text,
-                          mono,
-                          path: file.path,
+                    if (line.kind == DiffKind.gap)
+                      Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Text('⋯', style: mono.copyWith(color: look.muted)))
+                    else if (line.kind == DiffKind.other)
+                      // No part of the patch counts it, so it has no line number to comment on. It is still what git said.
+                      Padding(padding: const EdgeInsets.only(right: 8), child: codeLine(look, ' ' * 7, line.text, mono, path: file.path))
+                    else
+                      InkWell(
+                        key: ValueKey('git line ${file.path} ${line.newNumber != null ? 'new ${line.newNumber}' : 'old ${line.oldNumber}'}'),
+                        onTap: () => _comment(context, file, line),
+                        child: Container(
+                          color: switch (line.kind) {
+                            DiffKind.added => look.added,
+                            DiffKind.removed => look.removed,
+                            _ => null,
+                          },
+                          padding: const EdgeInsets.only(right: 8),
+                          child: codeLine(
+                            look,
+                            '${'${line.newNumber ?? ''}'.padLeft(4)} ${switch (line.kind) { DiffKind.added => '+', DiffKind.removed => '-', _ => ' ' }} ',
+                            line.text,
+                            mono,
+                            path: file.path,
+                          ),
                         ),
                       ),
-                    ),
                 ]),
               ),
             ),
@@ -126,8 +133,8 @@ class _GitFileViewState extends State<_GitFileView> {
     ]);
   }
 
-  Future<void> _comment(BuildContext context, GitFile file, ChangeLine line) async {
-    final at = line.now != null ? '${file.path}:${line.now}' : '${file.path}, removed line ${line.old}';
+  Future<void> _comment(BuildContext context, GitFile file, DiffLine line) async {
+    final at = line.newNumber != null ? '${file.path}:${line.newNumber}' : '${file.path}, removed line ${line.oldNumber}';
     final text = await showSelectableDialog<String>(context: context, builder: (context) => _CommentDialog(at: at));
     if (text == null || text.trim().isEmpty) return;
     widget.onComment('$at: `${line.text}`\n${text.trim()}\n');

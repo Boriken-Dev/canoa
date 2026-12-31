@@ -3,6 +3,7 @@
 // the same words and answer the same way. Presses, refusals, a subagent's request, an answer given elsewhere, the keyboard, the height and the colours.
 import 'dart:io';
 
+import 'package:caney/diff.dart' show DiffView;
 import 'package:canoa/acp/client.dart';
 import 'package:canoa/chat/child_thread.dart';
 import 'package:canoa/chat/session_views.dart';
@@ -531,30 +532,25 @@ void main() {
             expect(look.removed.r, greaterThan(look.removed.g));
           }
 
-          // The plain text of a changed line, against that line's own background. The syntax colours of the look (a keyword's accent, a
-          // string's green) are the look's, and are not held to this.
+          // Every piece of text of the difference, against the ground it is on: the line's, or the mark under a changed word.
           final diff = find.byType(DiffView);
-          var lines = 0;
-          for (final background in [look.added, look.removed]) {
-            final rows = find.descendant(of: diff, matching: find.byWidgetPredicate((w) => w is Container && w.color == background));
-            for (final row in rows.evaluate()) {
-              lines++;
-              for (final rich in find.descendant(of: find.byWidget(row.widget), matching: find.byType(RichText)).evaluate().map((e) => e.widget as RichText)) {
-                final defaults = DefaultTextStyle.of(row).style;
-                rich.text.visitChildren((span) {
-                  if (span is TextSpan && (span.text ?? '').trim().isNotEmpty) {
-                    final color = span.style?.color ?? rich.text.style?.color ?? defaults.color ?? look.text;
-                    if (color == look.accent || color == look.success || color == look.warning || color == look.muted) return true;
-                    final lighter = color.computeLuminance() > background.computeLuminance() ? color : background;
-                    final darker = identical(lighter, color) ? background : color;
-                    final ratio = (lighter.computeLuminance() + 0.05) / (darker.computeLuminance() + 0.05);
-                    expect(ratio, greaterThanOrEqualTo(4.5), reason: '"${span.text}" ${color.toARGB32().toRadixString(16)} on ${background.toARGB32().toRadixString(16)}');
-                  }
-                  return true;
-                });
-              }
+          final changed = <Color>{};
+          for (final element in find.descendant(of: diff, matching: find.byType(ColoredBox)).evaluate()) {
+            final background = (element.widget as ColoredBox).color;
+            for (final rich in find.descendant(of: find.byWidget(element.widget), matching: find.byType(RichText)).evaluate().map((e) => e.widget as RichText)) {
+              if (rich.text.toPlainText().contains('return')) changed.add(background);
+              rich.text.visitChildren((span) {
+                if (span is TextSpan && (span.text ?? '').trim().isNotEmpty) {
+                  final color = span.style?.color ?? rich.text.style?.color ?? look.text;
+                  final ground = span.style?.backgroundColor ?? background;
+                  final bright = [color.computeLuminance(), ground.computeLuminance()]..sort();
+                  expect((bright[1] + 0.05) / (bright[0] + 0.05), greaterThanOrEqualTo(4.5), reason: '"${span.text}" ${color.toARGB32().toRadixString(16)} on ${ground.toARGB32().toRadixString(16)}');
+                }
+                return true;
+              });
             }
           }
+          final lines = changed.length;
           expect(lines, greaterThanOrEqualTo(2), reason: 'a changed line of each kind was looked at');
         });
       }

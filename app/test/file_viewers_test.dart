@@ -9,7 +9,6 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:caney/code.dart' show languageForInfo;
-import 'package:canoa/files/viewers/diff_viewer.dart';
 import 'package:canoa/files/viewers/file_sample.dart';
 import 'package:canoa/files/viewers/file_viewer.dart';
 import 'package:canoa/files/viewers/standard_viewers.dart';
@@ -238,9 +237,9 @@ void main() {
 
       await _open(tester, disk, 'g.patch');
       expect(_key('diff lines'), findsOneWidget);
-      expect(_key('diff added 7'), findsOneWidget);
-      expect(_key('diff removed 6'), findsOneWidget);
-      expect(_key('diff hunk 4'), findsOneWidget);
+      expect(find.textContaining('print(2);', findRichText: true), findsOneWidget);
+      expect(find.textContaining('print(1);', findRichText: true), findsOneWidget);
+      expect(find.text('lib/a.dart'), findsOneWidget);
 
       await _open(tester, disk, 'h.bin');
       expect(_key('files binary'), findsOneWidget);
@@ -337,19 +336,6 @@ void main() {
     });
   });
 
-  group('the diff reader', () {
-    test('tells a file header, a hunk, an added and a removed line apart, and keeps what a long line is when it is cut', () {
-      final rows = classifyDiff('--- a/x\n+++ b/x\n@@ -1 +1 @@\n-old\n+new\n same\n${'+${'y' * 900}'}\n');
-      expect([for (final (row, _) in rows) row].take(7), [DiffRow.meta, DiffRow.meta, DiffRow.hunk, DiffRow.removed, DiffRow.added, DiffRow.context, DiffRow.added]);
-      expect(rows.where((row) => row.$1 == DiffRow.added).length, 4, reason: 'a 901-character line is three pieces of an added line');
-    });
-
-    test('a line starting with -- inside a hunk is a removed line, not a header', () {
-      final rows = classifyDiff('@@ -1 +1 @@\n--- a comment\n+++ more\n');
-      expect([for (final (row, _) in rows) row].take(3), [DiffRow.hunk, DiffRow.removed, DiffRow.added]);
-    });
-  });
-
   group('the tree reader', () {
     test('reads JSON, YAML and TOML into the same maps and lists, and says what is wrong with a document that is none', () {
       expect(parseStructured(_json, StructuredFormat.json), containsPair('size', 12));
@@ -403,6 +389,21 @@ void main() {
       return found;
     }
 
+    /// The same, of a line that is not selectable by itself.
+    Color? drawn(WidgetTester tester, String text) {
+      Color? found;
+      for (final rich in tester.widgetList<RichText>(find.byType(RichText))) {
+        rich.text.visitChildren((span) {
+          if (span is TextSpan && span.text == text && found == null) {
+            found = span.style?.color;
+            return false;
+          }
+          return true;
+        });
+      }
+      return found;
+    }
+
     Future<void> panel(WidgetTester tester, Map<String, Uint8List> files, Brightness brightness, Size size) async {
       await tester.binding.setSurfaceSize(size);
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -437,9 +438,10 @@ void main() {
         await tester.tap(find.text('c.patch'));
         await tester.pumpAndSettle();
         final look = Theme.of(tester.element(find.byType(Scaffold))).extension<ChatLook>()!;
-        expect(colorOf(tester, 'var'), look.accent);
-        expect(colorOf(tester, '// two'), look.muted);
-        expect(_key('diff added 5'), findsOneWidget, reason: 'the added line keeps its row colour');
+        final keyword = drawn(tester, 'var');
+        expect(keyword, isNotNull, reason: 'the code of the file is lexed as its language');
+        expect(drawn(tester, '// two'), isNot(keyword));
+        expect(keyword, isNot(look.text));
       });
     }
 

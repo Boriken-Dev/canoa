@@ -1,8 +1,7 @@
 import 'package:caney/code.dart' show CodeKind, CodeLanguage, CodeSpan, LexState, MarkdownCode, codeColours, languageForPath, lexLine, sniffLanguage;
-import 'package:coqui_acp_chat/coqui_acp_chat.dart' show ToolCall, ToolDiff, ToolPatch, ToolText;
+import 'package:coqui_acp_chat/coqui_acp_chat.dart' show ToolCall, ToolText;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/rendering.dart' show SelectedContent;
 
 /// The longest block drawn in one go (a chat message's code block, a tool's output): past it the block is plain, since it is lexed
 /// when it is built. A file preview has no such limit: it lexes the lines in view.
@@ -131,40 +130,6 @@ TextSpan codeSpan(BuildContext context, String code, CodeLanguage? language, Tex
   ]);
 }
 
-/// A selection that copies each line it covers on a line of its own, for a block built of one widget per line.
-class LineBlock extends StatefulWidget {
-  const LineBlock({super.key, required this.child});
-
-  final Widget child;
-
-  @override
-  State<LineBlock> createState() => _LineBlockState();
-}
-
-class _LineBlockState extends State<LineBlock> {
-  final _delegate = _LineDelegate();
-
-  @override
-  void dispose() {
-    _delegate.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => SelectionContainer(delegate: _delegate, child: widget.child);
-}
-
-class _LineDelegate extends StaticSelectionContainerDelegate {
-  @override
-  SelectedContent? getSelectedContent() {
-    final parts = <String>[
-      for (final selectable in selectables)
-        if (selectable.getSelectedContent() case final SelectedContent content) content.plainText,
-    ];
-    return parts.isEmpty ? null : SelectedContent(plainText: parts.join('\n'));
-  }
-}
-
 /// A tool's output as a box of at most 320 px that scrolls, coloured as [language].
 class CodeOutput extends StatelessWidget {
   const CodeOutput({super.key, required this.text, required this.language});
@@ -186,60 +151,6 @@ class CodeOutput extends StatelessWidget {
   }
 }
 
-/// Lines of a change as the package draws them, an added one on the look's `added` and a removed one on its `removed`, with the code
-/// of each coloured as [language]. Each line is lexed alone, so a comment or string that runs over lines is coloured only where it
-/// starts and ends on the line.
-class HighlightedDiffView extends StatelessWidget {
-  const HighlightedDiffView({super.key, required this.lines, this.language});
-
-  /// Null marks lines left out.
-  final List<DiffLine?> lines;
-  final CodeLanguage? language;
-
-  @override
-  Widget build(BuildContext context) {
-    final look = context.chatLook;
-    final base = TextStyle(fontFamily: look.codeFont, fontSize: 12, height: 1.35, color: look.text);
-    final styles = codeStyles(look, base);
-    final language = this.language;
-    final on = language != null && lines.length <= 4000;
-    return Container(
-      decoration: BoxDecoration(color: look.code, borderRadius: BorderRadius.circular(look.radius / 2)),
-      // One scroll direction only: a scrollable inside a scrollable under the transcript's selection makes a drag across it fail.
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: LineBlock(child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (final line in lines)
-              if (line == null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  child: Text('⋯', style: base.copyWith(color: look.muted)),
-                )
-              else
-                Container(
-                  color: switch (line.kind) {
-                    DiffKind.added => look.added,
-                    DiffKind.removed => look.removed,
-                    DiffKind.same => null,
-                  },
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  child: Text.rich(
-                    TextSpan(style: base, children: [
-                      TextSpan(text: '${switch (line.kind) { DiffKind.added => '+', DiffKind.removed => '-', DiffKind.same => ' ' }} '),
-                      lineSpan(line.text, on ? lexLine(language, line.text).$1 : const [], styles),
-                    ]),
-                    softWrap: false,
-                  ),
-                ),
-          ],
-        )),
-      ),
-    );
-  }
-}
-
 /// The code-block colouring every [AgentMarkdown] of the app is given; one function for every build so a growing reply keeps its
 /// earlier blocks.
 final MarkdownCode markdownCode = codeColours();
@@ -250,15 +161,8 @@ String? _locationPath(String place) {
   return cut == null ? place : place.substring(0, cut.start);
 }
 
-/// The language of a unified patch's first `+++ ` file header, by the file's name.
-CodeLanguage? languageOfPatch(String patch) {
-  final head = patch.length > 4000 ? patch.substring(0, 4000) : patch;
-  final header = RegExp(r'^\+\+\+ (?:b/)?([^\t\r\n]+)', multiLine: true).firstMatch(head);
-  return header == null ? null : languageForPath(header.group(1));
-}
-
-/// Colours the pieces of a tool call's content that are code: a text read from a file (its language by the file's name, else as it
-/// looks), the new text of an edit, and a patch. A piece nothing is known of is left to the next renderer.
+/// Colours a text a tool call read from a file, its language by the file's name, else as it looks. A piece nothing is known of is
+/// left to the next renderer, as are an edit and a patch, which the package draws as differences.
 final ChatRenderers highlightRenderers = ChatRenderers(
   block: [
     (context, ToolCall tool, block) {
@@ -271,17 +175,6 @@ final ChatRenderers highlightRenderers = ChatRenderers(
           }
           language ??= sniffLanguage(text);
           return language == null ? null : CodeOutput(text: text, language: language);
-        case ToolDiff(:final path, :final oldText, :final newText):
-          final language = languageForPath(path);
-          if (language == null) return null;
-          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(path, style: TextStyle(fontFamily: context.chatLook.codeFont, fontSize: 12, color: context.chatLook.muted)),
-            const SizedBox(height: 4),
-            HighlightedDiffView(lines: withContext(diffLines(oldText, newText)), language: language),
-          ]);
-        case ToolPatch(:final text):
-          final language = languageOfPatch(text);
-          return language == null ? null : HighlightedDiffView(lines: patchLines(text), language: language);
         default:
           return null;
       }

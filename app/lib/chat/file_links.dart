@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:caney/code.dart' show languageForPath;
+import 'package:caney/diff.dart' show DiffView, TextDiff, compareTexts;
 import 'package:caney/markdown.dart' show MarkdownFilePress, MarkdownLinkPress, MarkdownWords;
 import 'package:caney/shell.dart' as shell;
 import 'package:caney/text.dart' show showHidden;
@@ -213,16 +213,7 @@ ChatRenderers filePathRenderers({
         (context, tool, block) {
           if (block is! ToolDiff) return null;
           final resolved = resolveFileLink(block.path, root: root) ?? resolvedIn(root, block.path);
-          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            _FilePathLink(
-              key: ValueKey('diff-file-link ${block.path}'),
-              label: block.path,
-              tooltip: 'Open ${block.path} in Files',
-              onTap: () => open(context, block.path, resolved),
-            ),
-            const SizedBox(height: 4),
-            HighlightedDiffView(lines: withContext(diffLines(block.oldText, block.newText)), language: languageForPath(block.path)),
-          ]);
+          return _LinkedDiff(change: block, onOpen: () => open(context, block.path, resolved));
         },
     ],
   );
@@ -244,6 +235,45 @@ final List<MarkdownWords> _filePathWords = [
 
 bool _isRelativeFileLink(String address) =>
     resolveFileLink(address) != null || (!_scheme.hasMatch(address) && !address.startsWith('#') && address.contains('%'));
+
+/// An edit under its path as a link into Files. The two texts are compared when they change, not at each build.
+class _LinkedDiff extends StatefulWidget {
+  const _LinkedDiff({required this.change, required this.onOpen});
+
+  final ToolDiff change;
+  final VoidCallback onOpen;
+
+  @override
+  State<_LinkedDiff> createState() => _LinkedDiffState();
+}
+
+class _LinkedDiffState extends State<_LinkedDiff> {
+  late TextDiff _diff = _compare();
+
+  TextDiff _compare() => compareTexts(widget.change.oldText ?? '', widget.change.newText, limits: toolDiffLimits);
+
+  @override
+  void didUpdateWidget(_LinkedDiff old) {
+    super.didUpdateWidget(old);
+    // A tool update can replace all its blocks while leaving this edit as it was.
+    if (old.change.oldText != widget.change.oldText || old.change.newText != widget.change.newText) _diff = _compare();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final path = widget.change.path;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _FilePathLink(key: ValueKey('diff-file-link $path'), label: path, tooltip: 'Open $path in Files', onTap: widget.onOpen),
+      const SizedBox(height: 4),
+      DiffView.inline(
+        diff: _diff,
+        path: path,
+        wrap: false,
+        style: TextStyle(fontFamily: context.chatLook.codeFont, fontSize: 12, height: 1.35),
+      ),
+    ]);
+  }
+}
 
 class _FilePathLink extends StatelessWidget {
   const _FilePathLink({super.key, required this.label, required this.tooltip, required this.onTap});

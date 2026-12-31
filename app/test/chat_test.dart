@@ -5,6 +5,7 @@ import 'dart:io' show Directory, File;
 
 import 'package:canoa/acp/client.dart';
 import 'package:canoa/chat/agent_events.dart';
+import 'package:canoa/chat/file_links.dart';
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/main.dart';
 import 'package:canoa/session_store.dart';
@@ -163,13 +164,13 @@ void main() {
 
       await tester.tap(find.text('Edit hello.txt'));
       await tester.pumpAndSettle();
-      expect(find.text('- hello'), findsOneWidget);
-      expect(find.text('+ bye'), findsOneWidget);
+      expect(find.text('hello'), findsOneWidget);
+      expect(find.text('bye'), findsOneWidget);
       expect(find.text('hello.txt:4'), findsOneWidget);
       await tester.tap(find.text('Patch'));
       await tester.pumpAndSettle();
-      expect(find.text('- gone'), findsOneWidget);
-      expect(find.text('+ arrived'), findsOneWidget);
+      expect(find.text('gone'), findsOneWidget);
+      expect(find.text('arrived'), findsOneWidget);
 
       await tester.tap(find.text('Thinking'));
       await tester.pumpAndSettle();
@@ -414,45 +415,34 @@ void main() {
     });
   });
 
-  group('diffs', () {
-    String shown(String? before, String after) => diffLines(before, after)
-        .map((line) => '${switch (line.kind) { DiffKind.added => '+', DiffKind.removed => '-', DiffKind.same => ' ' }}${line.text}')
-        .join('|');
-
-    test('a change, a new file, an emptied file, and no change', () {
-      expect(shown('a\nb\nc', 'a\nx\nc'), ' a|-b|+x| c');
-      expect(shown(null, 'a\nb'), '+a|+b');
-      expect(shown('a\nb', ''), '-a|-b');
-      expect(shown('a\nb', 'a\nb'), ' a| b');
-      expect(shown('a\nb\nc', 'b\nc\nd'), '-a| b| c|+d');
-    });
-
-    test('too large to compare is shown as old then new, without building the table', () {
-      final before = List.generate(5000, (i) => 'old$i').join('\n');
-      final after = List.generate(5000, (i) => 'new$i').join('\n');
-      final watch = Stopwatch()..start();
-      final lines = diffLines(before, after);
-      expect(watch.elapsed, lessThan(const Duration(seconds: 1)));
-      expect(lines.length, 10000);
-      expect(lines.first.kind, DiffKind.removed);
-      expect(lines.last.kind, DiffKind.added);
-    });
-
-    test('only the changes and what is around them', () {
-      final before = List.generate(100, (i) => 'line$i').join('\n');
-      final after = before.replaceFirst('line50', 'changed');
-      final lines = withContext(diffLines(before, after), context: 2);
-      expect(lines.first, isNull);
-      expect(lines.last, isNull);
-      expect(lines.whereType<DiffLine>().length, 6);
-    });
-
-    test('a unified patch reads as lines', () {
-      final lines = patchLines('--- a\n+++ b\n@@ -1 +1 @@\n-gone\n+arrived\n kept');
-      expect(lines[2], isNull);
-      expect(lines.whereType<DiffLine>().where((line) => line.kind == DiffKind.added).single.text, 'arrived');
-      expect(lines.whereType<DiffLine>().where((line) => line.kind == DiffKind.removed).single.text, 'gone');
-    });
+  testWidgets('a small edit in a file of 6,000 lines is compared and shows', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(900, 700));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final before = List.generate(6000, (i) => 'line$i').join('\n');
+    final tool = ToolCall('t1')
+      ..apply({
+        'toolCallId': 't1',
+        'title': 'Edit long.txt',
+        'kind': 'edit',
+        'status': 'completed',
+        'content': [
+          {'type': 'diff', 'path': '/work/long.txt', 'oldText': before, 'newText': before.replaceFirst('line5000', 'changed here')},
+        ],
+      }, const ChatLimits());
+    await tester.pumpWidget(MaterialApp(
+      theme: canoaLook.theme(Brightness.dark),
+      home: Scaffold(
+        body: ChatScope(
+          renderers: filePathRenderers(onOpenFile: (_) {}, root: '/work'),
+          child: SingleChildScrollView(child: ToolBlockView(tool: tool, block: tool.blocks.single)),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('diff-file-link /work/long.txt')), findsOneWidget);
+    expect(find.textContaining('changed here', findRichText: true), findsOneWidget);
+    expect(find.textContaining('line5000', findRichText: true), findsOneWidget);
+    expect(find.textContaining('line100', findRichText: true), findsNothing, reason: 'the unchanged runs are folded');
   });
 
   group('looks', () {
