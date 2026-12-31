@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **What Canoa spent on an API key.** Where a key has no allowance window, `canoa accounts list`, `canoa roles` and the data of the Usage page say what went through Canoa on it today (UTC) and in the last 30 days, in dollars when the agent said them, else in tokens.
 - **Detached runs report Git work in progress.** `canoa run --detach` and the `mcp-tasks` `run` tool start in folders with a rebase, merge, cherry-pick, revert or bisect in progress and say which operation they found.
 - **A run can be held to a last word.** `canoa run --ends-with WORD`, the `ends_with` of a role, and `ends_with` of the `mcp-tasks` `run` tool: the run is finished only when its last message ends with the word. An agent whose reply lacks it is asked once to go on; if it still does, the run ends as stopped half way (status 13).
 - **A link in a reply to a file of another computer asks before anything reaches it,** and opens the file once you say so.
@@ -780,6 +781,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Every model Antigravity offers can be chosen.** Antigravity lists a model once for each effort and offers it once in a session, so a session on an account kept only the few without an effort: its Claude models and most of Gemini's were missing from the choices, and a run or role that named one was refused.
 
 - **A key for its provider's own address works with every agent that takes it.** An Anthropic or OpenAI key account whose Address held the provider's own address, such as `https://api.anthropic.com`, was refused for OpenCode and Pi as if it were a gateway's. It counts as no address now.
+- **A key's model is taken by either name.** A session on an API key keeps the aliases whose resolved model the key lists, and a run or task may name the alias or the resolved id.
+- **`canoa roles --spent` counts runs.** A new run records what its agent said its turns spent: US dollars from Claude Code, token counts from Codex. Runs made before are not recomputed.
 - **Account usage figures survive a failed reading.** Account and role listings show when the figures were read and why the latest attempt failed. Member selection still counts windows that have yet to reset, and commands sharing a home honor the provider's retry time.
 
 - **A usage limit's line leaves no pieces behind.** A limit read from a refusal's words could leave the rest of its line, such as `reached, try again in 5 hours`, in a run's `progress`.
