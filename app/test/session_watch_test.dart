@@ -1,5 +1,7 @@
 // The Watch section of a shared session's details: what the host measured, and arming, changing and stopping a watch over a
 // stand-in for the host's `sessions/activity` and `sessions/watch`.
+import 'dart:async';
+
 import 'package:canoa/chat/git_changes.dart' show ChangeScope;
 import 'package:canoa/chat/inspector.dart';
 import 'package:canoa/chat/session_watch.dart';
@@ -16,7 +18,9 @@ final class _Host {
   Map<String, Object?>? watch;
   String? refusal;
 
-  SessionWatches get watches => SessionWatches(call);
+  final back = StreamController<void>.broadcast();
+
+  SessionWatches get watches => SessionWatches(call, reconnected: back.stream);
 
   Future<Object?> call(String method, Map<String, Object?> params) async {
     calls.add((method, params));
@@ -85,6 +89,15 @@ Future<void> _type(WidgetTester tester, Key key, String text) async {
 String _text(WidgetTester tester, Key key) => tester.widget<Text>(find.byKey(key)).data!;
 
 void main() {
+  testWidgets('a link that came back reads the figures again', (tester) async {
+    final host = _Host();
+    await _pumpCard(tester, host);
+    expect(host.calls, hasLength(1));
+    host.back.add(null);
+    await tester.pumpAndSettle();
+    expect(host.calls.map((call) => call.$1), ['sessions/activity', 'sessions/activity']);
+  });
+
   testWidgets('the card shows what the host measured and arms a cron watch on the person\'s clock', (tester) async {
     final host = _Host();
     await _pumpCard(tester, host);

@@ -6,7 +6,7 @@ library;
 
 import 'package:canoa/accounts/accounts_controller.dart';
 import 'package:canoa/config/canoa_config.dart';
-import 'package:canoa/desktop/control_client.dart' show ControlFailed;
+import 'package:canoa/desktop/control_client.dart' show ControlFailed, LinkEnded;
 import 'package:canoa/usage/usage_model.dart';
 import 'package:canoa/usage/usage_section.dart';
 import 'package:material_ui/material_ui.dart';
@@ -162,7 +162,7 @@ void main() {
     }
 
     // The link ending under a question, and then a dial that fails.
-    for (final error in [StateError('the link to the host has ended'), Exception('connection refused')]) {
+    for (final error in [LinkEnded(), Exception('connection refused')]) {
       host.gone = error;
       await read();
       expect(find.byKey(const Key('usage-link-lost')), findsOneWidget);

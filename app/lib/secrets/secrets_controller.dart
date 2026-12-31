@@ -53,10 +53,8 @@ class SecretsController extends ChangeNotifier {
       if (vault != null && !entries.any((entry) => entry.name == vault)) vault = null;
       problem = null;
       _shown.removeWhere((key, _) => !rows.any((row) => row.key == key));
-    } on ControlFailed catch (error) {
-      problem = error.message;
     } on Object catch (error) {
-      problem = '$error';
+      problem = hostWords(error);
     } finally {
       loading = false;
       notifyListeners();

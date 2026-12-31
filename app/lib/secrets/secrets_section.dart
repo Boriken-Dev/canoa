@@ -5,6 +5,7 @@ import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show CopyButton, Secre
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
+import '../chat/session_views.dart' show secretWords;
 import '../l10n/app_text.dart';
 import '../settings/off_switch.dart';
 import '../settings/setting_layers.dart';
@@ -506,6 +507,7 @@ class _SetSecretDialogState extends State<SetSecretDialog> {
             request: asking.request,
             environment: asking.environment,
             agent: Brand.name,
+            words: secretWords(AppText.of(context)),
             onReply: run.answer,
           ),
         if (run.running && asking == null) const Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)), SizedBox(width: 12), Text('Waiting for the host')]),

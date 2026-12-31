@@ -6,6 +6,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:canoa/desktop/control_client.dart' show LinkEnded;
 import 'package:canoa/desktop/host_tool.dart';
 import 'package:canoa/session_store.dart';
 import 'package:canoa/shell/canoa_layout.dart';
@@ -39,7 +40,7 @@ final class _Host implements HostLink {
 
   @override
   Future<void> send(String message) async {
-    if (_out.isClosed) throw StateError('the link to the host has ended');
+    if (_out.isClosed) throw LinkEnded();
     if (silent) return _waiting.add(message);
     final request = jsonDecode(message) as Map<String, Object?>;
     final method = request['method']! as String;

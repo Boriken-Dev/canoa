@@ -142,9 +142,12 @@ final class MemoryOutcome {
 /// The person's memories over the host's control methods. A refusal comes out as the control channel's own exception, and an answer
 /// of another shape as a [FormatException].
 final class MemoryClient {
-  const MemoryClient(this._call);
+  const MemoryClient(this._call, {this.reconnected});
 
   final AssistantCall _call;
+
+  /// Fires when the link to the host was made again, for a view to read what it shows once more.
+  final Stream<void>? reconnected;
 
   /// Every memory, the newest first; [marked] keeps only the ones that carry an exposure mark.
   Future<MemoryList> list({bool marked = false}) async => MemoryList.fromJson(await _call('memory/list', {if (marked) 'marked': true}));

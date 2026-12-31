@@ -35,6 +35,90 @@ Map<String, String> get answerKeys {
   return mac ? const {'reject_once': '\u2318\u21E7R', 'allow_once': '\u2318\u21E7A'} : const {'reject_once': 'Ctrl+Shift+R', 'allow_once': 'Ctrl+Shift+A'};
 }
 
+/// The words of the secret card in the person's language.
+SecretWords secretWords(AppText t) => _SecretText(t);
+
+final class _SecretText extends SecretWords {
+  const _SecretText(this._t);
+
+  final AppText _t;
+
+  @override
+  String get unnamedAgent => _t('secret_card.unnamed_agent');
+
+  @override
+  String get asks => _t('secret_card.asks');
+
+  @override
+  String get unnamed => _t('secret_card.unnamed');
+
+  @override
+  String get note => _t('secret_card.note');
+
+  @override
+  String get sealed => _t('secret_card.sealed');
+
+  @override
+  String get seen => _t('secret_card.seen');
+
+  @override
+  String get choose => _t('secret_card.choose');
+
+  @override
+  String get cancel => _t('secret_card.cancel');
+
+  @override
+  String get decline => _t('secret_card.decline');
+
+  @override
+  String get send => _t('secret_card.send');
+
+  @override
+  String get paste => _t('secret_card.paste');
+
+  @override
+  String get show => _t('secret_card.show');
+
+  @override
+  String get hide => _t('secret_card.hide');
+
+  @override
+  String get nothingToPaste => _t('secret_card.nothing_to_paste');
+
+  @override
+  String get answered => _t('secret_card.answered');
+
+  @override
+  String get unverified => _t('secret_card.unverified');
+
+  @override
+  String get sealFailed => _t('secret_card.seal_failed');
+
+  @override
+  String get answerDoesNotFit => _t('secret_card.answer_does_not_fit');
+
+  @override
+  String get noType => _t('secret_card.no_type');
+
+  @override
+  String moreAfter(int more) => _t('secret_card.more_after', {'more': '$more'});
+
+  @override
+  String required(String label) => _t('secret_card.required', {'label': label});
+
+  @override
+  String doesNotFit(String label) => _t('secret_card.does_not_fit', {'label': label});
+
+  @override
+  String notANumber(String label) => _t('secret_card.not_a_number', {'label': label});
+
+  @override
+  String unanswerable(String label) => _t('secret_card.unanswerable', {'label': label});
+
+  @override
+  String unsupported(String host, String type) => _t('secret_card.unsupported', {'host': host, 'type': type});
+}
+
 /// The words of the permission card in the person's language. In English the question is the package's own, which reads what the tool
 /// does out of its title ("Allow Claude to edit src/calc.js?").
 PermissionWords permissionWords(AppText t) => PermissionWords(
@@ -623,6 +707,7 @@ class SessionSecretCard extends StatelessWidget {
         environment: environment,
         agent: session.agent,
         more: more,
+        words: secretWords(AppText.of(context)),
         onReply: (reply) => store.answerSecret(session, prompt, reply),
       ),
       SecretShowPrompt() => SecretShowCard(

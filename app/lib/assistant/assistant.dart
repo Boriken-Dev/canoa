@@ -64,11 +64,14 @@ final class AssistantOpened {
 /// anything), whether its panel is shown, and the session the panel draws. The session is an ordinary shared session of the store,
 /// attached as any shared session is; this only asks the host which one it is.
 final class AssistantController extends ChangeNotifier {
-  AssistantController(this._call, {required this.attach, required this.widen, this.isOpen = _always});
+  AssistantController(this._call, {required this.attach, required this.widen, this.isOpen = _always, this.reconnected});
 
   static bool _always(ChatSession _) => true;
 
   final AssistantCall _call;
+
+  /// Fires when the link to the host was made again.
+  final Stream<void>? reconnected;
 
   /// Attaches the app to the session `assistant/open` named, without choosing it in the list, and gives it.
   final Future<ChatSession> Function(AssistantOpened opened) attach;
@@ -85,7 +88,7 @@ final class AssistantController extends ChangeNotifier {
   ChatSession? _session;
 
   /// The person's memories, asked of the same host the assistant runs on.
-  MemoryClient get memories => MemoryClient(_call);
+  MemoryClient get memories => MemoryClient(_call, reconnected: reconnected);
 
   AssistantInfo get info => _info;
   bool get configured => _info.configured;

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import '../acp/link_secret.dart';
+import '../l10n/base_text.dart';
 import 'host_link.dart';
 
 /// The host's refusal to keep a saved secret, as data: the secret's member and the setting that caused it.
@@ -43,7 +44,21 @@ String hostWords(Object error) => switch (error) {
 
 /// Whether [error] is the control link ending under a request, which says nothing of what the host was asked: it may well have
 /// done it, and a restart is the usual reason.
-bool linkEnded(Object error) => error is StateError && (error.message.contains('link to the host has ended') || error.message == 'the host has ended');
+bool linkEnded(Object error) => error is LinkEnded;
+
+/// A request that failed because the link to the host ended, or could not be made again after it had: the host was not refusing.
+final class LinkEnded extends StateError {
+  LinkEnded() : super('the link to the host has ended');
+
+  /// The sentence a page shows for it; a program with a person's language sets its own.
+  static String Function() words = () => baseStrings[baseLanguage]!['host.link_lost']!;
+
+  @override
+  String get message => words();
+
+  @override
+  String toString() => message;
+}
 
 /// What a long request hears while it runs: the host's notifications naming it, and the questions the host puts to the caller.
 final class ControlListener {
@@ -129,7 +144,7 @@ final class ControlClient {
     ControlListener? listener,
     Duration? wait,
   ]) async {
-    if (_over) throw StateError('the link to the host has ended');
+    if (_over) throw LinkEnded();
     final member = languageMember(method);
     final said = describes(method) && !params.containsKey(member) ? language?.call() : null;
     if (said != null && said.isNotEmpty) params = {...params, member: said};
@@ -253,7 +268,7 @@ final class ControlClient {
     if (!_done.isCompleted) _done.complete();
     unawaited(_pushes.close());
     for (final waiting in _waiting.values) {
-      if (!waiting.isCompleted) waiting.completeError(StateError('the link to the host has ended'));
+      if (!waiting.isCompleted) waiting.completeError(LinkEnded());
     }
   }
 

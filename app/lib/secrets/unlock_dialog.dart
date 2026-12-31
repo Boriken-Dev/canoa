@@ -2,6 +2,7 @@ import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show SecretRequestCard
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
+import '../chat/session_views.dart' show secretWords;
 import '../l10n/app_text.dart';
 import 'secrets_controller.dart';
 import 'secrets_host.dart';
@@ -57,6 +58,7 @@ class _UnlockDialogState extends State<UnlockDialog> {
                 request: asking.request,
                 environment: asking.environment,
                 agent: Brand.name,
+                words: secretWords(AppText.of(context)),
                 onReply: run.answer,
               ),
             if (run.running && asking == null)

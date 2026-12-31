@@ -1,13 +1,14 @@
 // The assistant's memories: the host's methods read as typed values, the list with its exposure mark, opening a memory with its
 // earlier revisions, forgetting (confirmed and cancelled), clearing a mark, and the empty and error states. A stand-in answers the
 // control methods; goldens are drawn in the test font, and with CANOA_SAMPLES_DIR set the same scenes are written with real fonts.
+import 'dart:async';
 import 'dart:io' show Directory;
 
 import 'package:canoa/assistant/assistant.dart';
 import 'package:canoa/assistant/assistant_panel.dart';
 import 'package:canoa/assistant/memories.dart';
 import 'package:canoa/assistant/memories_view.dart';
-import 'package:canoa/desktop/control_client.dart' show ControlFailed;
+import 'package:canoa/desktop/control_client.dart' show ControlFailed, LinkEnded;
 import 'package:canoa/l10n/app_text.dart';
 import 'package:canoa/session_store.dart';
 import 'package:canoa/shell/app_palette.dart' show ConversationHandle;
@@ -145,6 +146,19 @@ void main() {
       expect(find.byKey(const Key('memory-mark-m1')), findsNothing);
       expect(find.byKey(const Key('memory-clear-m2')), findsOneWidget);
       expect(find.byKey(const Key('memory-clear-m1')), findsNothing);
+    });
+
+    testWidgets('a link that came back reads the list again', (tester) async {
+      final back = StreamController<void>.broadcast();
+      addTearDown(back.close);
+      final host = _Host(_two())..failure = LinkEnded();
+      await tester.pumpWidget(_around(MemoriesView(client: MemoryClient(host.call, reconnected: back.stream))));
+      await tester.pumpAndSettle();
+      expect(find.text('Coffee'), findsNothing);
+      host.failure = null;
+      back.add(null);
+      await tester.pumpAndSettle();
+      expect(find.text('Coffee'), findsOneWidget);
     });
 
     testWidgets('opening a memory reads it and its earlier revisions', (tester) async {

@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import '../desktop/control_client.dart' show LinkEnded;
 import '../desktop/host_control.dart';
 import '../desktop/host_tool.dart';
 import 'local_host.dart';
@@ -40,7 +41,7 @@ final class BridgeControlLink implements HostLink {
 
   @override
   Future<void> send(String message) async {
-    if (_closed) throw StateError('the link to the host has ended');
+    if (_closed) throw LinkEnded();
     final request = jsonDecode(message) as Map<String, Object?>;
     final id = request['id'];
     unawaited(() async {

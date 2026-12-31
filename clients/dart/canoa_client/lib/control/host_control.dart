@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:coqui_transport_web/coqui_transport_web.dart' show TransportProtocolFailure, TransportUnavailable;
 import 'package:meta/meta.dart' show visibleForTesting;
 
 import 'control_client.dart';
@@ -94,9 +95,13 @@ final class HostControl {
           final link = await dial().timeout(this.wait);
           _restartUntil = null;
           return ControlClient(link, language: language);
-        } on Object {
+        } on Object catch (error) {
           final until = _restartUntil;
-          if (until == null || !DateTime.now().isBefore(until)) rethrow;
+          if (until == null || !DateTime.now().isBefore(until)) {
+            // The host answered once, so not reaching it now is the link lost, whatever the transport calls it. A refusal keeps its words.
+            if (_had && (error is TimeoutException || error is TransportUnavailable || error is TransportProtocolFailure)) throw LinkEnded();
+            rethrow;
+          }
           await Future<void>.delayed(dialPause);
         }
       }

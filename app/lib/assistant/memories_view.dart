@@ -32,11 +32,19 @@ class _MemoriesViewState extends State<MemoriesView> {
   List<MemoryRecord>? _memories;
   String? _problem, _actionProblem;
   bool _loading = true;
+  StreamSubscription<void>? _reconnects;
 
   @override
   void initState() {
     super.initState();
+    _reconnects = widget.client.reconnected?.listen((_) => unawaited(_load()));
     unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    unawaited(_reconnects?.cancel());
+    super.dispose();
   }
 
   Future<void> _load() async {

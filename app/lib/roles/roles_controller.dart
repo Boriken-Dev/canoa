@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../desktop/control_client.dart' show hostWords;
 import 'role_models.dart';
 import 'roles_host.dart';
 
@@ -66,7 +67,7 @@ class RolesController extends ChangeNotifier {
       _limits = listed.limits;
       _problem = null;
     } on Object catch (error) {
-      _problem = '$error';
+      _problem = hostWords(error);
     }
     _loading = false;
     _asked = true;

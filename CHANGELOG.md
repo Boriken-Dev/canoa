@@ -789,6 +789,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- **A lost connection to the host reads the same on every page, and the page fills again when it is back.** Store, Secrets, Notifications, Roles, Memories, a session's Watch and the hosting pages showed the transport's own error, and some kept it until you left the page.
+- The form an agent's secret is asked for with is in Spanish when the app is.
 - **An account you offer from a source, or a pool you change, is there for the next session without the host starting again.** Sessions already open go on with the accounts they began with. Only a source the host does not serve yet still asks for a restart.
 - **Signing in to Grok shows its page again.** Adding a Grok account waited with nothing to open until it timed out, with a code or with a browser. It shows the page now, and the code where there is one.
 - Add account explains when a sign-in method needs an uninstalled program. Open **More** to install it from the Store and return to the account provider. Sign-in says when it is still waiting for a response and names the program if it times out before showing its page. The host logs whether a page was shown.

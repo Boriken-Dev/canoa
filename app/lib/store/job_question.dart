@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../accounts/accounts_host.dart' show openSealedAsk;
 import '../acp/link_secret.dart' show LinkSecretIdentity;
 import '../forms/draft_form.dart';
+import '../chat/session_views.dart' show secretWords;
 import '../l10n/app_text.dart';
 import 'programs.dart' show ProgramAsk;
 
@@ -113,6 +114,7 @@ class _JobQuestionState extends State<JobQuestion> {
             request: sealed.request,
             environment: sealed.environment,
             agent: widget.agent,
+            words: secretWords(AppText.of(context)),
             onReply: (reply) => unawaited(_send({'sealed': reply.toJson()})),
           )
         else if (_opened)

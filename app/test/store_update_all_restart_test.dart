@@ -110,7 +110,7 @@ void main() {
           id: 'a',
           title: 'A',
           plan: () async {
-            if (tries++ < 2) throw StateError('the link to the host has ended');
+            if (tries++ < 2) throw LinkEnded();
             return UpdateItem(run: (run) async {});
           },
         ),

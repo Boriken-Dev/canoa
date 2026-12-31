@@ -1,4 +1,4 @@
-import 'dart:async' show unawaited;
+import 'dart:async' show StreamSubscription, unawaited;
 
 import 'package:canoa_native/time_zone.dart'
     if (dart.library.js_interop) 'session_watch_zone_web.dart' show localTimeZone;
@@ -112,9 +112,12 @@ final class SessionActivity {
 
 /// The host's watches of its shared sessions, through its control channel: `sessions/activity` and `sessions/watch`.
 final class SessionWatches {
-  const SessionWatches(this._call);
+  const SessionWatches(this._call, {this.reconnected});
 
   final Future<Object?> Function(String method, Map<String, Object?> params) _call;
+
+  /// Fires when the link to the host was made again, for a view to read what it shows once more.
+  final Stream<void>? reconnected;
 
   /// What the host says of [sessionId] now; null when it runs no shared session by that id this key may attach to.
   Future<SessionActivity?> activity(String sessionId) async {
@@ -162,9 +165,12 @@ class _SessionWatchCardState extends State<SessionWatchCard> {
   final _cpuBelow = TextEditingController();
   final _maxPrompts = TextEditingController(text: '5');
 
+  StreamSubscription<void>? _reconnects;
+
   @override
   void initState() {
     super.initState();
+    _reconnects = widget.watches.reconnected?.listen((_) => unawaited(_refresh()));
     unawaited(_refresh());
   }
 
@@ -176,6 +182,7 @@ class _SessionWatchCardState extends State<SessionWatchCard> {
 
   @override
   void dispose() {
+    unawaited(_reconnects?.cancel());
     for (final controller in [_custom, _every, _cronLine, _quiet, _cpuBelow, _maxPrompts]) {
       controller.dispose();
     }

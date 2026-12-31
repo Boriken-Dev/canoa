@@ -84,6 +84,7 @@ final class HostServices {
             attach: attachAssistant,
             widen: widenAssistant,
             isOpen: assistantOpen ?? (_) => true,
+            reconnected: c.reconnected,
           );
     jobsHeld = StoreJobs(control: c == null ? null : () => c.ready(wait: false));
     programsHeld = c == null
@@ -173,7 +174,7 @@ final class HostServices {
   /// The watches of the host's shared sessions.
   late final SessionWatches? watches = control == null
       ? null
-      : SessionWatches((method, params) async => (await control!.ready(wait: false)).call(method, params));
+      : SessionWatches((method, params) async => (await control!.ready(wait: false)).call(method, params), reconnected: control!.reconnected);
   late final HostSpeechCatalog? hostSpeech;
   late final HostVoiceCatalog? hostVoices;
   final HostFiles? hostFiles;

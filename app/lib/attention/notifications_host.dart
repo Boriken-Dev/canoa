@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import '../desktop/control_client.dart' show ControlFailed, FieldRefusal;
+import '../desktop/control_client.dart' show ControlFailed, FieldRefusal, hostWords;
 import '../desktop/host_control.dart';
 
 /// One event of the host's catalog and the notifiers it goes to now (`notify/events`).
@@ -239,10 +239,8 @@ class NotificationsController extends ChangeNotifier {
     try {
       _snapshot = await host.list();
       _problem = null;
-    } on ControlFailed catch (error) {
-      _problem = error.message;
     } on Object catch (error) {
-      _problem = '$error';
+      _problem = hostWords(error);
     } finally {
       _loading = false;
       _notify();

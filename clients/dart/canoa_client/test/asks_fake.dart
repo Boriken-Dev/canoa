@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:canoa_client/asks/asks_host.dart';
+import 'package:canoa_client/control/control_client.dart' show LinkEnded;
 import 'package:canoa_client/control/host_control.dart';
 import 'package:canoa_client/control/host_link.dart';
 
@@ -160,7 +161,7 @@ final class FakeAsksLink implements HostLink {
 
   @override
   Future<void> send(String message) async {
-    if (_messages.isClosed) throw StateError('the link to the host has ended');
+    if (_messages.isClosed) throw LinkEnded();
     final request = jsonDecode(message) as Map<String, Object?>;
     final id = request['id'];
     if (request['method'] == 'asks/continue' && _host.continued != null) await _host.continued;

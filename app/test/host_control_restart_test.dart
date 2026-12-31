@@ -6,6 +6,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:canoa/desktop/control_client.dart' show LinkEnded, linkEnded;
 import 'package:canoa/desktop/host_control.dart';
 import 'package:canoa/desktop/host_tool.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -51,6 +52,29 @@ void main() {
     });
     await expectLater(control.ready(), throwsA(isA<TimeoutException>()));
     expect(dials, 1);
+    await control.close();
+  });
+
+  test('after a link that was made, a dial that fails is the link lost, in the words of the person', () async {
+    var dials = 0;
+    late _Link first;
+    final control = HostControl.dialing(() async {
+      dials++;
+      if (dials > 1) throw TimeoutException('WebSocket could not connect');
+      return first = _Link();
+    });
+    await control.ready();
+    await first.close();
+    await pumpEventQueue();
+    Object? failed;
+    try {
+      await control.ready();
+    } on Object catch (error) {
+      failed = error;
+    }
+    expect(failed, isA<LinkEnded>());
+    expect(linkEnded(failed!), isTrue);
+    expect('$failed', 'The connection to the host was lost and is being made again.');
     await control.close();
   });
 

@@ -21,7 +21,7 @@ import 'served/portal_sign_in.dart' show PortalSignInClient;
 import 'served/portal_sign_in_page.dart' show PortalSignInApp;
 import 'served/served_app.dart';
 import 'served/host_start.dart' show discoverServedStarting;
-import 'desktop/control_client.dart' show ControlFailed, hostWords;
+import 'desktop/control_client.dart' show ControlFailed, LinkEnded, hostWords;
 import 'desktop/host_services.dart';
 import 'config/canoa_config.dart';
 import 'config/connection.dart' show Connection, ConnectionKind, ConnectionTransport;
@@ -298,6 +298,7 @@ Future<void> main(List<String> args) async {
   // not answer a host's own command by opening another window.
   if (args.firstOrNull == canoaChildFlag) throw StateError('this build has no entry for $canoaChildFlag');
   WidgetsFlutterBinding.ensureInitialized();
+  LinkEnded.words = () => AppText.current('host.link_lost');
   // A page a `canoa` served uses that host for what a desktop does on its own computer; the probe says at once whether this
   // browser's key is accepted there, and a page that cannot reach its host's control channel keeps its sessions in the browser.
   // A portal with nobody signed in answers the host's list with `401`: the page then shows the app's own sign-in, and starts again
@@ -2538,6 +2539,14 @@ class _CanoaAppState extends State<CanoaApp> {
       unawaited(_hostSpeech?.refresh());
       unawaited(_hostVoices?.refresh());
     }
+    if ((_grants?.may(HostGrants.programs) ?? false) && (_programsHeld?.listed ?? false)) {
+      unawaited(_programsHeld?.refresh());
+      unawaited(_extensionsHeld?.refresh());
+    }
+    if (_grants?.may(HostGrants.secrets) ?? false) unawaited(_secretsHeld?.refresh());
+    if (_grants?.may(HostGrants.notify) ?? false) unawaited(_notificationsHeld?.refresh());
+    if (_services.portalAdminHeld case final portal? when portal.loaded) unawaited(portal.load());
+    if (_services.networkRoutesHeld case final routes? when routes.loaded) unawaited(routes.refresh());
   }
 
   /// A grant arrived or changed: what it opens is listed, and a source's readiness may now name its program.

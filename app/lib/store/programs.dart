@@ -654,6 +654,9 @@ class ProgramStores extends ChangeNotifier {
     return _running = chained;
   }
 
+  /// Whether the host has been asked for its copies.
+  bool get listed => _listed;
+
   Future<void>? _running, _ensuring;
   bool _listed = false;
 
@@ -709,7 +712,7 @@ class ProgramStores extends ChangeNotifier {
       notifyListeners();
       await Future.wait([for (final MapEntry(:key, :value) in ask.entries) _askLatest(client, key, refresh: value)]);
     } on Object catch (error) {
-      _problem = error is ControlFailed ? error.message : '$error';
+      _problem = hostWords(error);
     } finally {
       _loading = false;
 

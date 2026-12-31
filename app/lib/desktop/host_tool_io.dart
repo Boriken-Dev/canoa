@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:canoa_native/canoa_native.dart';
 
+import 'control_client.dart' show LinkEnded;
 import 'host_tool.dart';
 import '../brand.dart';
 
@@ -142,7 +143,7 @@ final class _LibraryLink implements HostLink, HostLinkSecret {
   @override
   Future<void> send(String message) async {
     while (true) {
-      if (_closed) throw StateError('the link to the host has ended');
+      if (_closed) throw LinkEnded();
       final int status;
       try {
         status = _native.sendOnLink(_link, message);
@@ -153,7 +154,7 @@ final class _LibraryLink implements HostLink, HostLinkSecret {
       if (status == statusEnded) {
         _read();
         _end();
-        throw StateError('the link to the host has ended');
+        throw LinkEnded();
       }
       await Future<void>.delayed(_linkBusyPause);
     }
@@ -228,7 +229,7 @@ final class _LibraryChild implements HostChild, HostLinks {
 
   @override
   HostLink openLink(String entry) {
-    if (_exit.isCompleted) throw StateError('the host has ended');
+    if (_exit.isCompleted) throw LinkEnded();
     final wake = _native.canNotify ? ReceivePort() : null;
     final int link;
     try {

@@ -3,6 +3,8 @@
 import 'dart:convert';
 
 import 'package:canoa/acp/secret_wire.dart' show secretLanguageMeta;
+import 'package:canoa/chat/session_views.dart' show secretWords;
+import 'package:canoa/l10n/app_text.dart';
 import 'package:canoa/session_store.dart';
 import 'package:coqui_acp/secret.dart';
 import 'package:coqui_acp_chat/coqui_acp_chat.dart' show UpdateRecorder;
@@ -78,6 +80,18 @@ void main() {
     expect(carrying, hasLength(1));
     expect(carrying.single['id'], 7);
     expect(carrying.single['method'], isNull);
+  });
+
+  testWidgets('the secret card speaks the language the app is in', (tester) async {
+    final (host, _, _) = await shown(tester);
+    host.ask(7, acpSecretRequestMethod, (await tester.runAsync(() => requestParams('r1')))!);
+    await settle(tester);
+    // Every sentence of the card is the app's own, so a language of the app is a language of the card.
+    expect(tester.widget<SecretRequestCard>(find.byType(SecretRequestCard)).words.send, 'Send sealed');
+    final spanish = secretWords(AppText(language: 'es'));
+    expect([spanish.asks, spanish.send, spanish.decline, spanish.required('Usuario')], ['pide un secreto', 'Enviar sellado', 'Rechazar', 'Usuario es obligatorio.']);
+    await tester.tap(find.descendant(of: find.byType(SecretRequestCard), matching: find.text('Cancel')));
+    await settle(tester);
   });
 
   testWidgets('Decline and Cancel answer the host without values', (tester) async {
