@@ -1,4 +1,4 @@
-# coqui-acp/crates/coqui-acp-gateway at 187dd8406d925692a88b7f7f59fd2a04a92158e9, with what it inherits written out.
+# coqui-acp/crates/coqui-acp-gateway at 672f12d6685022cebb50ecd37d805ad260cf117b, with what it inherits written out.
 [package]
 name = "coqui-acp-gateway"
 description = "API gateway accounts and model listings"

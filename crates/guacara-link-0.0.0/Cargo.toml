@@ -1,4 +1,4 @@
-# guacara/crates/guacara-link at 2ad3a36d6a865d81857713521663714bddb6ef11, with what it inherits written out.
+# guacara/crates/guacara-link at 0f51520387df78d85f7be440b95ec9c37c02e632, with what it inherits written out.
 [package]
 name = "guacara-link"
 description = "The paired link between two Guácaras: who may connect, and the SSH agent protocol and questions about secrets over it"

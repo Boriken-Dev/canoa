@@ -43,8 +43,10 @@ pub fn pair_join(impl Into<Route>, &Identity, pin: &str) -> Result<PeerId, Error
 pub enum Protocol { SshAgent /* "ssh-agent/1" */, Secrets /* "guacara-secrets/1" */ }   // non_exhaustive; Display
 Protocol::ALL; Protocol::name(self) -> &'static str
 pub struct Asking { pub list: Option<Listing>, pub look: Option<Looking>, pub read: Option<Reading>,
-                    pub write: Option<Writing>, pub remove: Option<Removing>, pub vaults: Option<Vaulting> }   // non_exhaustive, Default
-Asking::{list(Listing), look(Looking), read(Reading), write(Writing), remove(Removing), vaults(Vaulting)} -> Asking   // each empties `caller`, and keeps its `through`
+                    pub write: Option<Writing>, pub remove: Option<Removing>, pub vaults: Option<Vaulting>,
+                    pub hold: Option<Holding>, pub watch: Option<Watching> }   // non_exhaustive, Default; exactly one is there
+Asking::{list(Listing), look(Looking), read(Reading), write(Writing), remove(Removing), vaults(Vaulting), hold(Holding), watch(Watching)} -> Asking   // each empties `caller`, and keeps its `through`
+    .is_one(&self) -> bool                                           // asks exactly one thing
     .came_through(&self) -> Result<Vec<PeerId>, Error>               // Refused: no id
 
 pub struct Link;                                                      // Debug; closes on drop
@@ -58,6 +60,7 @@ pub trait Asks {                                                      // Link an
     fn request(&self, Protocol, &[u8], within: Option<Duration>) -> Result<Zeroizing<Vec<u8>>, Error>;
     fn list(Listing), look(Looking), read(Reading), vaults(Vaulting)  // (&self, .., within: Option<Duration>) -> Result<Listed | Looked | Read | Vaulted, Error>
     fn write(Writing), remove(Removing)                               // -> Result<Written, Error>; may be done though the link ended
+    fn hold(Holding), watch(Watching)                                 // -> Result<Held | Watched, Error>; a watch waits WATCHED_AT_ONCE (25 s) at most
 }
 pub struct Carrier<'a> { pub host: &'a dyn Host, pub address: &'a str, pub peer: PeerId, pub certificate: Option<&'a str> }
                                                                       // Asks through Host::carry, where nothing here can connect

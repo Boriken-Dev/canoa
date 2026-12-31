@@ -118,6 +118,10 @@ field_of<'a>(&'a Read, &Reference) -> Result<&'a Field, Error>
 - `places` is the provider's answer as it is: a provider that keeps no places is `Error::Fault` with `unsupported:
   true` (see `ProviderInfo::can_place`). A reference never names a place; an item is found by its id wherever it
   sits.
+- `hold(&self, instance: &str, &Holding, wait: Duration) -> Result<Held, Error>` asks again while others hold the item, for `wait`.
+- `watch(&self, instance: &str, Watching) -> Result<Watched, Error>` returns when an item changed or `wait_ms` is over, and drops what
+  the cache held of it. It opens nothing and asks nobody. A provider that does not tell of changes is looked at every 3 seconds,
+  and at once when this library wrote. In a browser neither call waits.
 - `write` and `remove` drop what the cache held of the item; `lock` drops what it held of the instance, and an
   instance seen answering `Locked` is dropped too.
 - `lock` of a provider that cannot lock, and any slot a provider does not offer, is `Error::Fault` with
@@ -558,6 +562,9 @@ key its link proved; two entries with one id are refused both.
 - A change or removal names the revision of the item it was decided on (`expect`), so one that changed since is a
   `Conflict`; after a question the item is looked at again, and one that is not as it was is `Refused`. So is a read of an
   item whose kind or title changed meanwhile.
+- A hold to use an item, and seeing who holds it, goes with `item.read`, one to renew it with `item.change`, and ending another's with
+  `item.remove`. Its holder is shown as `<name it gives> on <name of the machine>`. A watch goes with `item.see`; an item among those
+  it names that may not be seen has the whole refused.
 - An instance whose name holds a `/` is not served: a peer names an item `<instance>/<item>`.
 - `keys` and `secrets` name an instance or one item (`vault/github`) by its id letter for letter as it is stored: an item
   a provider finds by its title or another spelling is refused, with a warning that names the stored id. `keys` opens

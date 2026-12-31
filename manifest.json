@@ -4420,21 +4420,21 @@
         "mode": "checkout",
         "package": "coqui_acp",
         "path": "bindings/dart/coqui_acp",
-        "ref": "187dd8406d925692a88b7f7f59fd2a04a92158e9",
+        "ref": "672f12d6685022cebb50ecd37d805ad260cf117b",
         "url": "https://github.com/Boriken-Dev/coqui-acp.git"
       },
       {
         "mode": "checkout",
         "package": "coqui_acp_chat",
         "path": "bindings/dart/coqui_acp_chat",
-        "ref": "187dd8406d925692a88b7f7f59fd2a04a92158e9",
+        "ref": "672f12d6685022cebb50ecd37d805ad260cf117b",
         "url": "https://github.com/Boriken-Dev/coqui-acp.git"
       },
       {
         "mode": "checkout",
         "package": "coqui_acp_chat_ui",
         "path": "bindings/dart/coqui_acp_chat_ui",
-        "ref": "187dd8406d925692a88b7f7f59fd2a04a92158e9",
+        "ref": "672f12d6685022cebb50ecd37d805ad260cf117b",
         "url": "https://github.com/Boriken-Dev/coqui-acp.git"
       },
       {
@@ -4650,7 +4650,7 @@
     "require": [],
     "systemPackages": []
   },
-  "sourceCommit": "acace26dc0e65f690184296c00157fc460db4aa8",
+  "sourceCommit": "79c96598b6b637d88b9a7f92f3746d0912a09624",
   "trees": {
     "office-js": {
       "commit": "498e88261bc578243d40dd79083953d86f84e7f6",
@@ -8525,7 +8525,7 @@
       "crates": 839,
       "gitSources": 31,
       "lock": "Cargo.lock",
-      "lockSha256": "87f18f4f9f015823c4d749223ecb3b81947dc27f576a8ce2d7b3466503465a87"
+      "lockSha256": "e482551440a9dc6140b2438b9773339f0f88747cb75458490a85c2444b92285b"
     },
     "crates-wasm-bindgen-cli": {
       "crates": 254,

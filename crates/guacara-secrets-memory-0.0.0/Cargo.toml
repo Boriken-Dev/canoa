@@ -1,4 +1,4 @@
-# guacara/providers/secrets/memory at 2ad3a36d6a865d81857713521663714bddb6ef11, with what it inherits written out.
+# guacara/providers/secrets/memory at 0f51520387df78d85f7be440b95ec9c37c02e632, with what it inherits written out.
 [package]
 name = "guacara-secrets-memory"
 description = "A Guácara provider that keeps its items in memory, for tests and for a host's own tests"

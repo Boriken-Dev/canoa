@@ -1,4 +1,4 @@
-# guacara/crates/guacara-api at 2ad3a36d6a865d81857713521663714bddb6ef11, with what it inherits written out.
+# guacara/crates/guacara-api at 0f51520387df78d85f7be440b95ec9c37c02e632, with what it inherits written out.
 [package]
 name = "guacara-api"
 description = "The kinds and models of Guácara: what a provider of secrets implements and a host calls"

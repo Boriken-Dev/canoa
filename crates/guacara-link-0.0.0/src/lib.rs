@@ -82,6 +82,9 @@ pub const IDLE_AT_A_DOOR: Duration = Duration::from_secs(60);
 /// How long an answer may take: a person may have to be asked at the other end.
 pub const ANSWER_WITHIN: Duration = Duration::from_secs(150);
 
+/// The longest one question for changes is kept waiting by the side that answers; whoever waits longer asks again.
+pub const WATCHED_AT_ONCE: Duration = Duration::from_secs(25);
+
 /// What a link carries. Each request is a stream of its own, opened under the protocol's name: one message, one answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
