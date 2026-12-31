@@ -1,4 +1,4 @@
-# coqui-acp/crates/coqui-acp-secrets at 80a4ce1983a26fa932dd89376bcdf60d6ae7ee31, with what it inherits written out.
+# coqui-acp/crates/coqui-acp-secrets at d2b4d621edabe0cc6fef26577277609e5f99875d, with what it inherits written out.
 [package]
 name = "coqui-acp-secrets"
 description = "The host side of secret prompts for an Agent Client Protocol agent: a handle store, the MCP tools that request, use and show a secret, the person's approval of every use, and output scrubbing"
