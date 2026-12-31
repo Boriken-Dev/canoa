@@ -1,4 +1,4 @@
-# guatiao/crates/guatiao-intake at 79c9a64b01e60d3d44edd3fdc5939d329a4fec40, with what it inherits written out.
+# guatiao/crates/guatiao-intake at 0f8ef9acf2ef1baa42c2e353cda02d13a5797597, with what it inherits written out.
 [package]
 name = "guatiao-intake"
 links = "guatiao-intake"

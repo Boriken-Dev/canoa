@@ -37,7 +37,7 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use super::destinations::{Bound, changes, entry_at, field_at, has_content};
+use super::destinations::{Bound, changes, entry_at, field_at, has_content, holds_place};
 use super::pairing::pairs;
 use super::read::{ArmRef, Destination, Kind, SchemaRef, peel_once, prefix_items};
 use super::validate::{accepts, at_index};
@@ -371,8 +371,9 @@ impl Redactor<'_> {
 /// - **A schema with no `x-destination` protects nothing.** Whoever may
 ///   submit the form sends the stored password to a host of their choosing.
 /// - **Another provider.** When the configuration belongs to a provider the
-///   form can change, refuse every placeholder yourself: the new schema need
-///   not even call the key a secret.
+///   form can change, give a null for `stored` once it did, which refuses
+///   every placeholder at a secret position. The new schema need not call
+///   the key a secret: refuse one left in the result yourself.
 /// - **A secret kept apart from the settings**, in a store or behind a
 ///   reference shown as it is, leaves no placeholder to refuse. Ask
 ///   [`destinations_changed`](super::destinations_changed), marking a name
@@ -428,6 +429,9 @@ impl Redactor<'_> {
 ///   edited.
 ///
 /// An entry of a list inside another pairs within the pair of the outer one.
+/// A map or a list given where `stored` holds something else, a `null`
+/// included, pairs with nothing inside, so a `null` for `stored` is nothing
+/// stored at all.
 /// Two cases cannot be told: two elements shown alike that changed places,
 /// and an element replaced at its place by another that kept the
 /// placeholder, which a destination mark refuses.
@@ -435,7 +439,9 @@ impl Redactor<'_> {
 /// A secret holding anything but `placeholder` is kept, since the person
 /// typed a new one; a secret missing from `submitted` stays missing. What
 /// the schema says about a union is read from `stored`, the value the form
-/// was made from, and from `submitted` where `stored` has nothing.
+/// was made from, and from `submitted` where `stored` has nothing. A secret
+/// goes back only where [`redact`] hides it in the result: one that an edit
+/// moved into an arm that does not mark it is refused.
 ///
 /// # When a destination changed
 ///
@@ -458,7 +464,8 @@ impl Redactor<'_> {
 ///
 /// [`UnredactError::Refused`] with **every** placeholder that cannot be put
 /// back, each with the destination that changed, or with none where
-/// `stored` has nothing at its position.
+/// `stored` has nothing at its position or the submitted value would show
+/// the secret there.
 /// [`UnredactError::Value`] holding [`ValueError::TooDeep`] for a value
 /// nested past `MAX_DEPTH`, and the allocator's refusal.
 pub fn unredact(
@@ -537,6 +544,9 @@ pub(super) struct Restored {
     /// Each one put back, and whether what `stored` holds there is
     /// something.
     pub(super) left: BTreeMap<String, bool>,
+    /// Those of `left` that [`redact`] would show in `value`: an edit moved
+    /// them into an arm of a union that does not mark them.
+    pub(super) shown: BTreeSet<String>,
     /// Each one nothing is stored for, still in `value`.
     pub(super) unpaired: BTreeSet<String>,
     /// For each list walked, by its path, the stored element each submitted
@@ -552,15 +562,11 @@ pub(super) fn restore(
     placeholder: &str,
     alloc: Alloc,
 ) -> Result<Restored, ValueError> {
-    let mut walk = Unredactor {
-        placeholder,
-        alloc,
-        left: BTreeMap::new(),
-        unpaired: BTreeSet::new(),
-        pairs: BTreeMap::new(),
-    };
+    let mut walk = Unredactor::new(placeholder, alloc);
     let value = walk.node(schema, submitted, Some(stored), "", 0)?;
+    let shown = walk.shown(schema, &value)?;
     Ok(Restored {
+        shown,
         value,
         left: walk.left,
         unpaired: walk.unpaired,
@@ -576,7 +582,40 @@ struct Unredactor<'p> {
     pairs: BTreeMap<String, Vec<Option<usize>>>,
 }
 
-impl Unredactor<'_> {
+impl<'p> Unredactor<'p> {
+    fn new(placeholder: &'p str, alloc: Alloc) -> Unredactor<'p> {
+        Unredactor {
+            placeholder,
+            alloc,
+            left: BTreeMap::new(),
+            unpaired: BTreeSet::new(),
+            pairs: BTreeMap::new(),
+        }
+    }
+
+    /// The secrets put back where [`redact`] would show them in `value`,
+    /// the restored value.
+    fn shown(&self, schema: &Value, value: &Value) -> Result<BTreeSet<String>, ValueError> {
+        if !self.left.values().any(|held| *held) {
+            return Ok(BTreeSet::new());
+        }
+        // Holds whatever is shown, so it is wiped when dropped.
+        let alloc = Alloc::wiping();
+        let form = redact_node(schema, value, self.placeholder, alloc)?;
+        let mut again = Unredactor::new(self.placeholder, alloc);
+        drop(again.node(schema, &form, Some(value), "", 0)?);
+        let hidden = |at: &str| {
+            let mut places = again.left.keys().chain(&again.unpaired);
+            places.any(|place| holds_place(place, at))
+        };
+        let held = self.left.iter().filter(|(_, held)| **held);
+        Ok(held
+            .map(|(at, _)| at)
+            .filter(|at| !hidden(at))
+            .cloned()
+            .collect())
+    }
+
     fn keep(&self, value: &Value) -> Result<Value, ValueError> {
         value.to_value_in(self.alloc)
     }
@@ -647,6 +686,10 @@ impl Unredactor<'_> {
         if marks_secret(schema, depth) {
             return self.resolve(submitted, stored, at);
         }
+        // A map or a list where `stored` holds none is the person's own:
+        // [`redact`] showed none here, so nothing stored pairs inside it.
+        let stored = stored
+            .filter(|stored| !is_container(submitted) || stored.tag().ok() == submitted.tag().ok());
         let shape = stored.unwrap_or(submitted);
         let kind = Kind::read(Some(schema));
         match kind {
