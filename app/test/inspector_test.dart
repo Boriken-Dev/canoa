@@ -347,13 +347,39 @@ void main() {
       expect(find.byType(ChangesPane), findsNothing, reason: 'the agent\'s pane says the files are not as on disk');
       expect(find.byType(GitChangesPane), findsOneWidget);
       expect(find.textContaining('against where this session began'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('git line src/calc.js new 1')));
+      await tester.tap(find.textContaining('new src/calc.js 0', findRichText: true));
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('change-comment')), 'Keep the old name.');
       await tester.tap(find.text('Add to message'));
       await tester.pumpAndSettle();
       final composer = tester.widget<TextField>(find.byWidgetPredicate((widget) => widget is TextField && (widget.decoration?.hintText ?? '').startsWith('Message')));
       expect(composer.controller!.text, 'src/calc.js:1: `new src/calc.js 0`\nKeep the old name.\n');
+    });
+
+    testWidgets('a removed and a kept line are commented on by the number they have, and a patch cut short says so', (tester) async {
+      const file = GitFile(
+        path: 'src/lib.rs',
+        status: 'M',
+        added: 1,
+        removed: 1,
+        binary: false,
+        patch: '@@ -7,2 +7,2 @@\n fn main() {\n-    let a = 1;\n+    let a = 2;\n',
+        cut: true,
+        print: 'p',
+      );
+      final comments = <String>[];
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: GitChangesPane(scope: ChangeScope.uncommitted, files: const [file], more: false, onComment: comments.add)),
+      ));
+      expect(find.textContaining('not the whole change'), findsOneWidget);
+      for (final (line, said) in [('let a = 1;', 'Not one.'), ('fn main()', 'Keep it.')]) {
+        await tester.tap(find.textContaining(line, findRichText: true));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byKey(const Key('change-comment')), said);
+        await tester.tap(find.text('Add to message'));
+        await tester.pumpAndSettle();
+      }
+      expect(comments, ['src/lib.rs, removed line 8: `    let a = 1;`\nNot one.\n', 'src/lib.rs:7: `fn main() {`\nKeep it.\n']);
     });
 
     testWidgets('Uncommitted is the disk against HEAD, which differs from the session once something was committed', (tester) async {

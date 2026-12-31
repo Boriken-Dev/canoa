@@ -82,8 +82,11 @@ void main() {
         brightness,
         id,
       ));
-      expect(_colorOf(tester, 'let'), _lookOf(tester).accent);
-      expect(_colorOf(tester, 'fn'), _lookOf(tester).accent);
+      // Caney's difference view colours the code in the look's own colours, by the file's name.
+      final keyword = _colorOf(tester, 'let');
+      expect(keyword, isNotNull);
+      expect(_colorOf(tester, 'fn'), isNotNull);
+      expect(keyword, isNot(_colorOf(tester, 'main')));
     });
   }
 

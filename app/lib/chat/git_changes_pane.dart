@@ -1,4 +1,5 @@
-import 'package:caney/diff.dart' show DiffKind, DiffLine;
+import 'package:caney/diff.dart' show DiffLine, DiffView, TextDiff, readDiff;
+import 'package:coqui_acp_chat/coqui_acp_chat.dart' show toolDiffLimits;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -56,12 +57,14 @@ class _GitFileView extends StatefulWidget {
 class _GitFileViewState extends State<_GitFileView> {
   bool _open = true;
 
+  // Kept, so the view holds what the person opened in it across builds; the pane makes this state anew for another change.
+  late final TextDiff _diff = readDiff(widget.file.patch!, limits: toolDiffLimits);
+
   @override
   Widget build(BuildContext context) {
     final file = widget.file;
     final look = context.chatLook;
     final mono = TextStyle(fontFamily: look.codeFont, fontSize: 12, height: 1.35);
-    final lines = file.change.lines;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       InkWell(
         onTap: () => setState(() => _open = !_open),
@@ -90,42 +93,18 @@ class _GitFileViewState extends State<_GitFileView> {
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
               child: Text('Cut short here, so this is not the whole change.', style: TextStyle(color: look.muted, fontSize: 12, fontWeight: FontWeight.w600)),
             ),
-          Container(
-            margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-            constraints: const BoxConstraints(maxHeight: 480),
-            decoration: BoxDecoration(color: look.code, borderRadius: BorderRadius.circular(look.radius / 2)),
-            child: SingleChildScrollView(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  for (final line in lines)
-                    if (line.kind == DiffKind.gap)
-                      Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Text('⋯', style: mono.copyWith(color: look.muted)))
-                    else if (line.kind == DiffKind.other)
-                      // No part of the patch counts it, so it has no line number to comment on. It is still what git said.
-                      Padding(padding: const EdgeInsets.only(right: 8), child: codeLine(look, ' ' * 7, line.text, mono, path: file.path))
-                    else
-                      InkWell(
-                        key: ValueKey('git line ${file.path} ${line.newNumber != null ? 'new ${line.newNumber}' : 'old ${line.oldNumber}'}'),
-                        onTap: () => _comment(context, file, line),
-                        child: Container(
-                          color: switch (line.kind) {
-                            DiffKind.added => look.added,
-                            DiffKind.removed => look.removed,
-                            _ => null,
-                          },
-                          padding: const EdgeInsets.only(right: 8),
-                          child: codeLine(
-                            look,
-                            '${'${line.newNumber ?? ''}'.padLeft(4)} ${switch (line.kind) { DiffKind.added => '+', DiffKind.removed => '-', _ => ' ' }} ',
-                            line.text,
-                            mono,
-                            path: file.path,
-                          ),
-                        ),
-                      ),
-                ]),
-              ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+            child: DiffView.inline(
+              key: ValueKey('git diff ${file.path}'),
+              diff: _diff,
+              path: file.path,
+              wrap: false,
+              contextLines: null,
+              maxHeight: 480,
+              counts: false,
+              style: mono,
+              onLine: (line) => _comment(context, file, line),
             ),
           ),
         ],
