@@ -15,7 +15,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Several sessions can share one Claude or ChatGPT login on copies that cannot renew it.** `session_copies = true` of an account: each session gets a copy that works until its access token ends, and the host alone renews the login and hands the new copy on. It is off by default, since it was tried on a stand-in server and not on a real login.
 - **What Canoa spent on an API key.** Where a key has no allowance window, `canoa accounts list`, `canoa roles`, the Usage page and the key's usage in Settings, Accounts say what went through Canoa on it today (UTC) and in the last 30 days, in dollars when the agent said them, else in tokens. The app says that this is not the key's whole spending, draws no bar or percentage, and no longer says a key's limits are "Not offered" where it has these figures.
 - **A run says why its turn failed.** `canoa run` and `canoa task` end with the harness's own words, its name for the error and its kind, and `task ID --json` has them as `failure`. A turn the provider's policy stopped says so with the provider's sentence, ends with status 14, and is handed to no other agent, account or model: you decide what happens next. A failure that only mentions a usage limit no longer moves a run, or a session on a role, to another account.
-- **What Canoa spent on an API key.** Where a key has no allowance window, `canoa accounts list`, `canoa roles` and the data of the Usage page say what went through Canoa on it today (UTC) and in the last 30 days, in dollars when the agent said them, else in tokens.
 - **Detached runs report Git work in progress.** `canoa run --detach` and the `mcp-tasks` `run` tool start in folders with a rebase, merge, cherry-pick, revert or bisect in progress and say which operation they found.
 - **A run can be held to a last word.** `canoa run --ends-with WORD`, the `ends_with` of a role, and `ends_with` of the `mcp-tasks` `run` tool: the run is finished only when its last message ends with the word. An agent whose reply lacks it is asked once to go on; if it still does, the run ends as stopped half way (status 13).
 - **A link in a reply to a file of another computer asks before anything reaches it,** and opens the file once you say so.
@@ -789,6 +788,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- **Code, diffs and commands are in letters of one width in the browser.** A page has no fixed-width font of its own, so the web app now gives it the one the app carries.
+- **What a Grok chat spent is counted.** Its turns state their tokens and cost, which Usage and `canoa accounts list` add up as they do for other agents.
+- An account's renewed login is kept when the program states more in it than before, where it was taken for another account's.
 - **A lost connection to the host reads the same on every page, and the page fills again when it is back.** Store, Secrets, Notifications, Roles, Memories, a session's Watch and the hosting pages showed the transport's own error, and some kept it until you left the page.
 - The form an agent's secret is asked for with is in Spanish when the app is.
 - **An account you offer from a source, or a pool you change, is there for the next session without the host starting again.** Sessions already open go on with the accounts they began with. Only a source the host does not serve yet still asks for a restart.
