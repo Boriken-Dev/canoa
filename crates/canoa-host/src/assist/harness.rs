@@ -376,11 +376,12 @@ impl Conn {
             ("thought_level", ask.effort, "effort"),
         ] {
             let Some(wanted) = wanted else { continue };
-            let Some((option, values)) = privilege::option_of(&opened, category) else {
+            let Some((option, listed)) = privilege::option_of(&opened, category) else {
                 return Err(Fail::refused(format!(
                     "the agent lists no {what} to choose, so {what} {wanted:?} was not set"
                 )));
             };
+            let values = privilege::option_values(listed);
             if !values.iter().any(|value| value == wanted) {
                 return Err(Fail::refused(format!(
                     "{what} {wanted:?} is not one the agent offers (it offers: {})",

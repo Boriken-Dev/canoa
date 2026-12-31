@@ -599,11 +599,12 @@ fn choose(
     (category, what): (&str, &str),
     wanted: &str,
 ) -> Result<(), String> {
-    let Some((option, values)) = crate::delegate::privilege::option_of(listed, category) else {
+    let Some((option, choices)) = crate::delegate::privilege::option_of(listed, category) else {
         return Err(format!(
             "the agent lists no {what} to choose, so {what} {wanted:?} was not set"
         ));
     };
+    let values = crate::delegate::privilege::option_values(choices);
     if !values.iter().any(|value| value == wanted) {
         return Err(format!(
             "{what} {wanted:?} is not one the agent offers (it offers: {})",
@@ -615,7 +616,7 @@ fn choose(
             "session/set_config_option",
             SetOption {
                 session_id: session,
-                config_id: &option,
+                config_id: option,
                 value: wanted,
             },
         )

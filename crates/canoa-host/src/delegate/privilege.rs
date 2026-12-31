@@ -143,7 +143,7 @@ pub(crate) fn remote_folder(roots: &[PathBuf], asked: Option<&str>) -> Result<Pa
 }
 
 /// The id of the select option of `category` in a `session/new` answer, when the agent lists one, and the values it lists.
-pub(crate) fn option_of(result: &Value, category: &str) -> Option<(String, Vec<String>)> {
+pub(crate) fn option_of<'a>(result: &'a Value, category: &str) -> Option<(&'a str, &'a Value)> {
     let option = result
         .get("configOptions")
         .and_then(Value::as_array)?
@@ -153,9 +153,8 @@ pub(crate) fn option_of(result: &Value, category: &str) -> Option<(String, Vec<S
     let id = option
         .get("id")
         .or_else(|| option.get("configId"))
-        .and_then(Value::as_str)?
-        .to_owned();
-    Some((id, option_values(option)))
+        .and_then(Value::as_str)?;
+    Some((id, option))
 }
 
 pub(crate) use canoa::connection_layer::{Modes, modes_of, option_values};

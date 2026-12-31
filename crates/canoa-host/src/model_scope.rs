@@ -6,7 +6,7 @@
 //! refusal before any prompt is sent.
 //!
 //! A choice of the agent is kept when it stands for a listed model, and its value is never changed: the agent is sent what it
-//! offered. It stands for a listed model when its value is the listed id or the id the listing says that one resolves to, or when
+//! offered. Its value or resolved id can match the listed id or the id the listing says that one resolves to, including when
 //! the two are the same once a trailing `[...]` (a context size) and a trailing `-` and eight digits (a date) are left off each.
 //! An agent that lists a model once for each effort (`name-low`, `name-high`) and offers it once, with the effort an option of its
 //! own, says so through its vendor's reading of an id: `name` stands for each of them.
@@ -37,6 +37,10 @@ use serde::{Deserialize, Serialize};
 
 /// JSON-RPC's "invalid params".
 const INVALID_PARAMS: i64 = -32602;
+
+/// ACP option metadata for the model id an agent's alias resolves to.
+#[cfg(test)]
+const RESOLVED_MODEL_META_KEY: &str = "dev.boriken.coqui.acp/resolved_model";
 
 /// The longest the first model option of a session waits for the account's listing once the agent's own answer is there: the
 /// listing was asked when the session was requested, so this is what is left of it after the agent's own start.
@@ -446,7 +450,7 @@ struct RefusalError {
 const OPENING: [&str; 3] = ["session/new", "session/load", "session/resume"];
 
 /// What each session of a connection shows of its model option, by the session and the option's id.
-type Held = BTreeMap<(String, String), Option<String>>;
+type Held = BTreeMap<(String, String), BTreeSet<String>>;
 
 /// A channel that keeps the model choices of a session within an account's catalog and refuses a model outside it.
 ///
@@ -458,8 +462,7 @@ pub(crate) struct ModelScope<'a, C: Channel + ?Sized> {
     asked: OnceLock<Asked>,
     /// Whether the person has been told that the account's list could not be read.
     said: AtomicBool,
-    /// By the session and the id of each option the agent offered as the model: the choice in use that the account does not list,
-    /// when it is on one. A request that sets an option is recognised by its session and id here.
+    /// The offered values kept for each session's model option, including aliases and the model in use.
     options: Mutex<Held>,
     /// By session: the agent's choices that stand for the model the account's listing says a session that names none runs as.
     standing: Mutex<BTreeMap<String, BTreeSet<String>>>,
@@ -644,8 +647,12 @@ impl<'a, C: Channel + ?Sized> ModelScope<'a, C> {
                     continue;
                 }
             };
+            let mut allowed = BTreeSet::new();
+            if let Some(choices) = &option.options {
+                listed_values(choices, catalog, &mut allowed);
+            }
             let current = Words::text(&option.current_value)
-                .filter(|current| catalog.find(current).is_none())
+                .filter(|current| !allowed.contains(*current) && catalog.find(current).is_none())
                 .map(str::to_owned);
             let mut held = self.options.lock().unwrap_or_else(PoisonError::into_inner);
             let mut every = self.standing.lock().unwrap_or_else(PoisonError::into_inner);
@@ -662,7 +669,8 @@ impl<'a, C: Channel + ?Sized> ModelScope<'a, C> {
             }
             // The model the agent is on stays in the option when the account does not list it.
             let unlisted = current.filter(|current| !standing.contains(current));
-            held.insert(key, unlisted.clone());
+            allowed.extend(unlisted.iter().cloned());
+            held.insert(key, allowed);
             if let Some(choices) = &mut option.options {
                 changed |= keep_listed(choices, (catalog, &*standing), unlisted.as_deref());
             }
@@ -711,8 +719,7 @@ impl<'a, C: Channel + ?Sized> ModelScope<'a, C> {
             .unwrap_or_else(PoisonError::into_inner)
             .iter()
             .filter(|((of, _), _)| *of == session)
-            .filter_map(|(_, unlisted)| unlisted.as_ref())
-            .any(|each| *each == model)
+            .any(|(_, allowed)| allowed.contains(&model))
             || self
                 .standing
                 .lock()
@@ -743,6 +750,65 @@ fn contains(message: &[u8], needle: &[u8]) -> bool {
     message.windows(needle.len()).any(|each| each == needle)
 }
 
+/// A choice of a select option, or a group of them, as far as finding a model by its resolved id needs it.
+#[derive(Deserialize)]
+struct Aliased {
+    value: Option<String>,
+    #[serde(rename = "_meta")]
+    meta: Option<Alias>,
+    #[serde(default)]
+    options: Vec<Aliased>,
+}
+
+/// What a choice's `_meta` says of the model its alias stands for.
+#[derive(Deserialize)]
+struct Alias {
+    #[serde(rename = "dev.boriken.coqui.acp/resolved_model")]
+    resolved_model: Option<String>,
+}
+
+impl Aliased {
+    fn resolved(&self) -> Option<&str> {
+        self.meta.as_ref()?.resolved_model.as_deref()
+    }
+
+    fn value_resolving_to(&self, wanted: &str) -> Option<&str> {
+        if self.resolved() == Some(wanted) {
+            return self.value.as_deref();
+        }
+        self.options
+            .iter()
+            .find_map(|each| each.value_resolving_to(wanted))
+    }
+}
+
+/// The value of the select option `option` whose alias resolves to the id `wanted`, grouped choices included.
+pub(crate) fn value_resolving_to(option: &serde_json::Value, wanted: &str) -> Option<String> {
+    let option = Aliased::deserialize(option).ok()?;
+    option.value_resolving_to(wanted).map(str::to_owned)
+}
+
+/// The listed model a choice stands for: by its value, else by the id its alias resolves to.
+fn listed_choice<'a>(catalog: &'a Catalog, value: &str, rest: &Rest) -> Option<&'a Listed> {
+    catalog
+        .find(value)
+        .or_else(|| catalog.find(Aliased::deserialize(rest).ok()?.resolved()?))
+}
+
+/// Adds to `allowed` the values of `choices` that stand for a listed model, grouped ones included.
+fn listed_values(choices: &[Choice], catalog: &Catalog, allowed: &mut BTreeSet<String>) {
+    for choice in choices {
+        match choice {
+            Choice::Group { options, .. } => listed_values(options, catalog, allowed),
+            Choice::Value { value, rest, .. } => {
+                if listed_choice(catalog, value, rest).is_some() {
+                    allowed.insert(value.clone());
+                }
+            }
+        }
+    }
+}
+
 /// Keeps only the choices of `choices` that stand for a model `catalog` lists, and the one in use (`current`) even when it is not
 /// listed, marked as such; a choice the listing names by its id takes the listing's label. True when anything was dropped or
 /// reworded. A group left with no choice goes too.
@@ -760,8 +826,8 @@ fn keep_listed(
     let before = choices.len();
     choices.retain_mut(|choice| match choice {
         Choice::Group { options, .. } => !options.is_empty(),
-        Choice::Value { value, name, .. } => {
-            if let Some(model) = catalog.find(value) {
+        Choice::Value { value, name, rest } => {
+            if let Some(model) = listed_choice(catalog, value, rest) {
                 if *value == model.id
                     && let Some(label) = &model.label
                     && Words::text(name) != Some(label.as_str())
@@ -1152,6 +1218,42 @@ mod tests {
             "only a choice with the listed id takes the listing's label"
         );
         assert_eq!(option["options"][3]["name"], "Big, 1M");
+    }
+
+    #[test]
+    fn choosing_by_resolved_id_finds_the_value_the_agent_offered() {
+        let option = json!({"options": [{"options": [
+            {"value": "fast", "_meta": {(RESOLVED_MODEL_META_KEY): "acme-fast"}},
+            {"value": "large"}
+        ]}]});
+        assert_eq!(
+            super::value_resolving_to(&option, "acme-fast").as_deref(),
+            Some("fast")
+        );
+        assert_eq!(super::value_resolving_to(&option, "unknown"), None);
+    }
+
+    #[test]
+    fn an_alias_whose_resolved_id_is_listed_is_kept_and_can_be_set() {
+        let client = Client::default();
+        let catalog = || listing(vec![model("acme-fast-20251231", None, None)]);
+        let scope = ModelScope::new(&client, &catalog);
+        let answer = json!({"jsonrpc": "2.0", "id": 1, "result": {"configOptions": [
+            {"id": "model", "category": "model", "currentValue": "fast", "options": [
+                {"value": "fast", "name": "Fast", "_meta": {(RESOLVED_MODEL_META_KEY): "acme-fast[1m]"}},
+                {"value": "large", "name": "Large"}]}]}});
+        scope.send(&bytes(&answer)).expect("sent");
+        let answered = client.answered.lock().expect("lock");
+        let option = &answered[0]["result"]["configOptions"][0];
+        assert_eq!(values(option), ["fast"]);
+        assert_eq!(option["options"][0]["name"], "Fast");
+        drop(answered);
+        client
+            .requests
+            .lock()
+            .expect("lock")
+            .push_back(set(2, "model", &json!("fast")));
+        assert!(scope.receive(None).expect("accepted").is_some());
     }
 
     #[test]

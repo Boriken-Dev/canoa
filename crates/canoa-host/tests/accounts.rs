@@ -2559,6 +2559,25 @@ fn codex_on_a_key(api: &Api) -> Fixture {
 }
 
 #[test]
+fn a_start_on_a_key_leaves_a_name_its_list_lacks_to_the_session() {
+    // A key lists its API's ids only, so a name missing from the list may still be an alias the program takes.
+    let api = Api::listing(false, &["standin-small"]);
+    let fixture = codex_on_a_key(&api);
+    let config = std::fs::read_to_string(&fixture.config).expect("canoa.cfg");
+    let env = vec![
+        ("CODEX_HOME", fixture.codex_home().into_os_string()),
+        ("STANDIN_RECORD", fixture.record.clone().into_os_string()),
+    ];
+    let (host, _log) = Host::start_logged(fixture.scratch, &config, 3, &env);
+    let client = support::key();
+    host.pair(&client);
+    with_link(host.url("Codex"), &client, host.peer, |rpc| {
+        initialize_on(rpc, "one", Some("standin-alias")).expect("the start is served");
+    })
+    .expect("served");
+}
+
+#[test]
 fn codex_on_an_openai_key_offers_the_models_the_key_lists_and_refuses_one_it_does_not() {
     let api = Api::listing(false, &["standin-small", "standin-extra"]);
     let fixture = codex_on_a_key(&api);

@@ -3,10 +3,18 @@
 //! process starts, and a choice that is not available is refused by name: it is never replaced by another.
 
 use coqui_a2a::error::{A2aError, ErrorKind};
+use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use super::context::Kind;
 use super::{Host, Principal, Source};
+
+/// A listed model that says which id its alias resolves to.
+#[derive(Deserialize)]
+struct Resolution {
+    id: String,
+    resolved: String,
+}
 
 /// The choices a request carries, as the host read them from its metadata.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -199,18 +207,24 @@ impl Choice {
                 None => offered.push((id, efforts)),
             }
         }
-        let mut chosen = None;
-        if let Some(model) = &wanted_model {
-            chosen = offered.iter().find(|(id, _)| id == model);
+        let chosen = if let Some(wanted) = &wanted_model {
+            let id = models
+                .iter()
+                .filter_map(|model| Resolution::deserialize(model).ok())
+                .find(|model| model.resolved == *wanted)
+                .map(|model| model.id);
+            let chosen = offered
+                .iter()
+                .find(|(id, _)| id == wanted)
+                .or_else(|| offered.iter().find(|(name, _)| Some(name) == id.as_ref()));
             if chosen.is_none() {
-                let ids: Vec<String> = models.iter().filter_map(id_of).collect();
-                return Err(invalid(format!(
-                    "model {:?} is not one {by} lists{}",
-                    self.model.as_deref().unwrap_or(model),
-                    lists(&ids)
-                )));
+                // The account's catalog may only know the resolved id. Check the session's choices once it opens.
+                return Ok(());
             }
-        }
+            chosen
+        } else {
+            None
+        };
         if let Some(effort) = &wanted_effort {
             let efforts: Vec<String> = match chosen {
                 Some((_, efforts)) => efforts.clone(),
@@ -219,7 +233,7 @@ impl Choice {
                     .flat_map(|(_, efforts)| efforts.clone())
                     .collect(),
             };
-            if !efforts.contains(effort) {
+            if !efforts.is_empty() && !efforts.contains(effort) {
                 return Err(invalid(format!(
                     "effort {effort:?} is not one {by}{} lists{}",
                     wanted_model
@@ -324,23 +338,11 @@ mod tests {
     }
 
     #[test]
-    fn a_model_is_one_the_account_it_runs_on_lists_and_the_refusal_names_both() {
+    fn a_model_name_missing_from_the_catalog_is_left_to_the_session() {
         let offers = ["big", "small"];
-        // The account named lists it, or the task is refused naming the account and the model.
-        assert_eq!(refused("large", Some("big"), &offers), None);
-        let why = refused("large", Some("small"), &offers).expect("small lists no large");
-        assert!(
-            why.contains("\"large\"") && why.contains("\"small\""),
-            "{why}"
-        );
-        assert!(why.contains("it lists: small"), "{why}");
-        // A task that names no account runs on the entry's first, so its models are that account's.
-        assert_eq!(refused("large", None, &offers), None);
-        let why = refused("local-only", None, &offers).expect("the first account is not the login");
-        assert!(why.contains("\"big\""), "{why}");
-        // An entry that offers none runs on the login the program has where it runs.
-        assert_eq!(refused("local-only", None, &[]), None);
-        assert!(refused("large", None, &[]).is_some());
+        assert_eq!(refused("large", Some("small"), &offers), None);
+        assert_eq!(refused("local-only", None, &offers), None);
+        assert_eq!(refused("large", None, &[]), None);
     }
 
     #[test]
@@ -374,8 +376,7 @@ mod tests {
         assert!(why.contains("it lists: high, low"), "{why}");
         let why = refused(Some("neon-high"), Some("low")).expect("two efforts");
         assert!(why.contains("\"high\"") && why.contains("\"low\""), "{why}");
-        let why = refused(Some("xenon-high"), None).expect("not listed");
-        assert!(why.contains("\"xenon-high\""), "{why}");
+        assert_eq!(refused(Some("xenon-high"), None), None);
     }
 
     fn metadata(value: &Value) -> Map<String, Value> {

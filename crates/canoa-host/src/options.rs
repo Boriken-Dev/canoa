@@ -406,15 +406,24 @@ impl Choices {
         }
     }
 
-    /// Why `model` is not one that `who` (an account or a pool, named as a sentence reads it) lists, naming both; `None` when it
-    /// is listed, when the provider could not list its models at all, and when the list is an old one, which cannot show that a
-    /// model is absent: the session's own options then decide.
+    /// Whether this fresh listing identifies `model` by its id or resolution.
+    pub(crate) fn identifies(&self, model: &str) -> bool {
+        self.known
+            && self.stale_because.is_none()
+            && self
+                .models
+                .iter()
+                .any(|each| each.id == model || each.resolved.as_deref() == Some(model))
+    }
+
+    /// For pool routing, why `model` is not one that `who` (an account or a pool, as a sentence reads it) lists. `None` when
+    /// it is listed by id or resolution, and when there is no fresh list to show it absent: the session's options decide.
     #[must_use]
     pub fn refuses(&self, who: &str, model: &str) -> Option<String> {
         if !self.known
             || self.stale_because.is_some()
             || self.models.is_empty()
-            || self.models.iter().any(|each| each.id == model)
+            || self.identifies(model)
         {
             return None;
         }

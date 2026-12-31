@@ -2758,22 +2758,30 @@ impl Work<'_> {
         (category, what): (&str, &str),
         wanted: &str,
     ) -> Result<(), Outcome> {
-        let Some((option, values)) = privilege::option_of(opened, category) else {
+        let Some((id, option)) = privilege::option_of(opened, category) else {
             return Err(Outcome::Rejected(format!(
                 "{} lists no {what} to choose, so {what} {wanted:?} was not set",
                 self.child.source()
             )));
         };
-        if !values.iter().any(|value| value == wanted) {
+        let values = privilege::option_values(option);
+        let offered = if values.iter().any(|value| value == wanted) {
+            Some(wanted.to_owned())
+        } else if category == "model" {
+            crate::model_scope::value_resolving_to(option, wanted)
+        } else {
+            None
+        };
+        let Some(offered) = offered else {
             return Err(Outcome::Rejected(format!(
                 "{what} {wanted:?} is not one {} offers (it offers: {})",
                 self.child.source(),
                 values.join(", ")
             )));
-        }
+        };
         match self.call(
             "session/set_config_option",
-            json!({"sessionId": session, "configId": option, "value": wanted}),
+            json!({"sessionId": session, "configId": id, "value": offered}),
         ) {
             Ok(_) => Ok(()),
             Err(Outcome::Failed(why)) => Err(Outcome::Rejected(format!(

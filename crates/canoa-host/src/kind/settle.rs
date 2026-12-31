@@ -69,7 +69,7 @@ fn naming(first: &[u8], account: &str) -> Vec<u8> {
 impl Harness {
     /// Settles the start `first` asks for before the account is held for it: a pool it names becomes the first of the pool's
     /// accounts that can take it, and a model it names must be one that the account the start runs on lists, which the refusal
-    /// names. A provider that cannot list its models before a session leaves the model to the session's own options.
+    /// names. A key account, and a provider that cannot list its models before a session, leave the model to the session.
     ///
     /// # Errors
     ///
@@ -98,6 +98,14 @@ impl Harness {
             });
         };
         let picked = self.pick(first, any)?;
+        // A key's list is its API's ids, without the aliases a harness takes: the session's own options decide.
+        if picked.is_some_and(|(_, _, info)| info.key) {
+            return Ok(Settled {
+                first: first.to_vec(),
+                pool: None,
+                model: Some(model),
+            });
+        }
         let (who, listed) = match (picked, offer.and_then(|offer| offer.config.as_ref())) {
             (Some((name, ..)), Some(config)) => (
                 format!("account {name:?}"),

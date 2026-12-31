@@ -139,6 +139,7 @@ pub(crate) fn candidates(
     (hits, endpoints): (&[Hit], &Endpoints),
     any: bool,
 ) -> Vec<Standing> {
+    let identified = std::cell::OnceCell::new();
     names
         .iter()
         .map(|name| {
@@ -166,6 +167,17 @@ pub(crate) fn candidates(
                         lists.models.iter().map(|listed| listed.id.as_str()),
                         model,
                     )
+                    && (!info.key
+                        || *identified.get_or_init(|| {
+                            names.iter().any(|candidate| {
+                                built.account_named(candidate, any).is_some_and(
+                                    |(_, account, _)| {
+                                        listed(config, built, candidate, account, any)
+                                            .identifies(model)
+                                    },
+                                )
+                            })
+                        }))
                 {
                     standing = standing.unavailable(why);
                     return standing;
