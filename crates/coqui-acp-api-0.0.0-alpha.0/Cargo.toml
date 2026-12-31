@@ -1,4 +1,4 @@
-# coqui-acp/crates/coqui-acp-api at 64141288dc1715df95c45bafdbd8f5ad33689ff9, with what it inherits written out.
+# coqui-acp/crates/coqui-acp-api at 187dd8406d925692a88b7f7f59fd2a04a92158e9, with what it inherits written out.
 example = [{ name = "echo_harness", crate-type = ["cdylib"] }, { name = "echo_account_provider", crate-type = ["cdylib"] }]
 test = [{ name = "echo", required-features = ["contract"] }, { name = "check", required-features = ["contract"] }, { name = "account_provider", required-features = ["contract"] }]
 [package]
