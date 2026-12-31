@@ -38,7 +38,7 @@ ARG RUNTIME_IMAGE=docker.io/library/debian:bookworm-slim@sha256:734a72b3d6142a71
 # pin's; tools/flutter_pin.py check fails when this default is another).
 ARG FLUTTER_IMAGE_TAG=e54f9a8d5d
 # The deps branch at the commit that mirrors main's Cargo.lock and app/pubspec.lock (its manifest.json names the source).
-ARG DEPS_COMMIT=58d98bd6fd053158253161897114b2e12e86a259
+ARG DEPS_COMMIT=4684711918bbe34fd7669c00dcc2b6d335167c5b
 
 FROM ${BASE_IMAGE} AS base
 ENV DEBIAN_FRONTEND=noninteractive
