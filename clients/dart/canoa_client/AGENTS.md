@@ -24,6 +24,14 @@ ControlClient(HostLink link, {Duration timeout, String Function()? language});
 final class ControlFailed implements Exception { int code; String message; }
 String hostWords(Object error);  bool linkEnded(Object error);
 
+// control/program_link.dart: `canoa link` as a process (dart:io lives only here). The multiplexer is the cabuya package.
+ProgramLink.start(String program, {List<String> arguments = const ['link'], String? workingDirectory, Map<String, String>? environment, bool includeParentEnvironment = true, String? language});
+  Future<HostLink> open(String name);   // one stream for @control, @tools or an entry name; closing it ends that link
+  Future<void> close();                  // closes the program's input; the host goes on
+  Future<String> get ended;              // the sentence once the program has exited
+final class ProgramEnded extends StateError { String message; int? exitCode; String? reason; }
+String linkWords(String language, {int? code, String? reason, String? text, String stderr = ''});
+
 // control/host_control.dart: one shared control link, opened again when the host was started anew.
 typedef ControlLinkOpener = Future<HostLink> Function({required bool wait, required bool Function() closed});
 HostControl(ControlLinkOpener start, {Duration wait});          // a host the program runs

@@ -30,6 +30,12 @@ dependencies:
       ref: d29a684b99e2131c36bd650d2e6e1ced017d9a49
   crypto: ^3.0.6
   meta: ^1.19.0
+  # The multiplexer `canoa link` speaks, at the commit Cargo.toml names. This package only frames the length prefix.
+  cabuya:
+    git:
+      url: https://github.com/Boriken-Dev/cabuya.git
+      path: bindings/dart/cabuya
+      ref: 3a14c251fb7bb125a6e805ab30acce9545238caf
 
 # coqui_acp_chat may name another caney_core: the app and this package have one.
 dependency_overrides:

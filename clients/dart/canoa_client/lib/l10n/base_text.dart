@@ -1,5 +1,6 @@
 import 'package:caney_core/caney_core.dart' show WordPack;
 
+import 'link_text.dart';
 import 'roles_text.dart';
 
 /// The language every text exists in; a key with no text in another language reads in this one.
@@ -14,6 +15,7 @@ const WordPack canoaWords = WordPack(defaultLanguage: baseLanguage, strings: bas
 const Map<String, Map<String, String>> baseStrings = {
   'en': {
     ...rolesEnglish,
+    ...linkEnglish,
     'settings.layer.reset': 'Reset',
     'setup.first.title': 'Set up {brand}',
     'setup.first.intro': 'A few things need to be in place before everything can start. Answer them now, or later: what waits stays stopped and says why.',
@@ -1989,6 +1991,7 @@ const Map<String, Map<String, String>> baseStrings = {
   },
   'es': {
     ...rolesSpanish,
+    ...linkSpanish,
     'settings.layer.reset': 'Restablecer',
     'portal_signin.heading': 'Iniciar sesión',
     'portal_signin.account': 'Cuenta',
