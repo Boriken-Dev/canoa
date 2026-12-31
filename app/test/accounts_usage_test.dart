@@ -7,6 +7,7 @@ import 'package:canoa/accounts/accounts_controller.dart';
 import 'package:canoa/accounts/accounts_section.dart';
 import 'package:canoa/accounts/usage_view.dart';
 import 'package:canoa/config/canoa_config.dart';
+import 'package:canoa/l10n/app_text.dart';
 import 'package:coqui_acp_chat/coqui_acp_chat.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -69,6 +70,16 @@ void main() {
     expect(forecastText(_weekly(usedPermille: 50, resetsInSeconds: 7 * 86400 - 600), _noon), isNull);
     expect(forecastText(_weekly(usedPermille: 0, resetsInSeconds: 3 * 86400), _noon), isNull);
     expect(forecastText(const UsageBucket(id: 'x', used: 5, limit: 10), _noon), isNull);
+  });
+
+  test('the words follow the language', () {
+    final es = AppText(language: 'es');
+    final bucket = _weekly(usedPermille: 400, resetsInSeconds: 5 * 86400);
+    expect(leftText(bucket, _noon, words: es), 'queda 60%');
+    expect(resetText(bucket, _noon, words: es), 'Se renueva en 5 d');
+    expect(forecastText(bucket, _noon, words: es), 'A este ritmo se agota el sábado por la tarde');
+    expect(forecastText(_weekly(usedPermille: 800, resetsInSeconds: 5 * 86400), _noon, words: es), 'A este ritmo se agota mañana por la noche');
+    expect(windowSummary(UsageReport(supported: true, buckets: [bucket]), _noon, words: es), 'semana queda 60%');
   });
 
   testWidgets('the view shows each bucket with its figure, bar, reset and forecast, and the empty case in words', (tester) async {

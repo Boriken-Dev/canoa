@@ -723,13 +723,13 @@ class _SessionPickerState extends State<SessionPicker> {
     final offerFirst = !useMachine && accounts.needsOffer(entry, account);
     final enabled = usable && !offerFirst && (draft || canMove);
     final state = !draft && chosen
-        ? 'This conversation'
+        ? context.t('accounts.this_conversation')
         : useMachine
             ? context.t('accounts.machine_login_detail')
             : offerFirst
-                ? 'Its key reaches the agent; offer it to this agent first'
-                : holder == null ? account.statusLabel : 'In use by "$holder"';
-    final summary = account == null ? null : windowSummary(accounts.usageOf(account), now);
+                ? context.t('accounts.offer_first')
+                : holder == null ? account.statusLabel : context.t('accounts.in_use_by', {'name': holder});
+    final summary = account == null ? null : windowSummary(accounts.usageOf(account), now, words: AppText.of(context));
     return Tooltip(
       message: draft || chosen || block == null ? state : block,
       child: InkWell(

@@ -1,3 +1,4 @@
+import 'package:caney/appearance.dart' show AppWords;
 import 'package:coqui_acp_chat/coqui_acp_chat.dart' show UsageBucket, UsageReport;
 // The app's own `dollars` keeps a cost under a cent from reading as none.
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' hide dollars;
@@ -13,10 +14,10 @@ import '../usage/usage_warn.dart';
 /// How much of [bucket] is left, as Claude's and Codex's usage pages say it: `38% left`, to the nearest percent. Some is never said
 /// as none and some used is never said as none used. Null when the bucket gives no fraction, and for a window that has ended,
 /// whose figures are of the window before.
-String? leftText(UsageBucket bucket, int now) {
+String? leftText(UsageBucket bucket, int now, {AppWords? words}) {
   final used = bucket.fractionPermille;
   if (used == null || bucket.pastReset(now)) return null;
-  return '${percentOf(1000 - used)}% left';
+  return (words ?? AppText.english)('usage.family_left', {'percent': '${percentOf(1000 - used)}'});
 }
 
 /// [left] thousandths as a whole percent, to the nearest: some is never said as none, and some used never as none used.
@@ -29,10 +30,10 @@ int percentOf(int left) {
 
 /// The models [bucket] covers, in words: the names the harness gave, else the ids it covers, else `All models`. Null when it says
 /// nothing of them, so no line is shown.
-String? modelsText(UsageBucket bucket) {
+String? modelsText(UsageBucket bucket, {AppWords? words}) {
   if (bucket.modelNames.isNotEmpty) return bucket.modelNames.join(', ');
   return switch (bucket.models.kind) {
-    'all' => 'All models',
+    'all' => (words ?? AppText.english)('usage.all_models'),
     'only' when bucket.models.models.isNotEmpty => bucket.models.models.join(', '),
     _ => null,
   };
@@ -59,18 +60,19 @@ List<(String?, List<UsageBucket>)> usageSections(UsageReport report, int now) {
 
 /// Where an API key's figure came from, in words: the provider's rate-limit headers, a gateway's key information, or the tokens this
 /// host recorded. Null for a figure the provider itself reports (a plan's window), which needs no source said.
-String? sourceText(UsageBucket bucket) => switch (bucket.source) {
-  'response_headers' => "From the provider's rate-limit headers",
-  'gateway' => "From the gateway's key information",
-  'recorded' => 'Counted by ${Brand.name} from the sessions on this key',
+String? sourceText(UsageBucket bucket, {AppWords? words}) => switch (bucket.source) {
+  'response_headers' => (words ?? AppText.english)('usage.from_headers'),
+  'gateway' => (words ?? AppText.english)('usage.from_gateway'),
+  'recorded' => (words ?? AppText.english)('usage.from_recorded', {'app': Brand.name}),
   _ => null,
 };
 
 /// When [bucket] resets, as a countdown: `Resets in 3 h 20 m`. Null for a bucket that refills some other way.
-String? resetText(UsageBucket bucket, int now) {
+String? resetText(UsageBucket bucket, int now, {AppWords? words}) {
   final left = bucket.resetsIn(now);
   if (left == null) return null;
-  return left == 0 ? 'Reset, not yet reported' : 'Resets in ${spanText(left)}';
+  final say = words ?? AppText.english;
+  return left == 0 ? say('usage.reset_unreported') : say('usage.resets_in', {'span': spanText(left)});
 }
 
 /// What a window's pace says, in the words a person uses: `At this pace you'll run out Friday evening`, or that the allowance
@@ -78,7 +80,7 @@ String? resetText(UsageBucket bucket, int now) {
 /// whose first minutes say nothing of the rest.
 ///
 /// [local] turns a Unix second into the person's own clock; the system's by default.
-String? forecastText(UsageBucket bucket, int now, {DateTime Function(int seconds)? local}) {
+String? forecastText(UsageBucket bucket, int now, {DateTime Function(int seconds)? local, AppWords? words}) {
   final refill = bucket.refill;
   final end = refill.resetsAt, length = refill.length;
   final used = bucket.fractionPermille;
@@ -90,14 +92,13 @@ String? forecastText(UsageBucket bucket, int now, {DateTime Function(int seconds
   // Time to use what is left at the rate used so far: (1000 - used) / (used / elapsed).
   final toEmpty = (1000 - used) * elapsed ~/ used;
   final empty = now + toEmpty;
-  if (empty >= end) return 'On pace to last until it resets';
+  final say = words ?? AppText.english;
+  if (empty >= end) return say('usage.pace_lasts');
   final clock = local ?? (seconds) => DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
-  return "At this pace you'll run out ${_when(clock(empty), clock(now))}";
+  return say('usage.pace_runs_out', {'when': _when(clock(empty), clock(now), say)});
 }
 
-const _days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-
-String _when(DateTime at, DateTime from) {
+String _when(DateTime at, DateTime from, AppWords words) {
   final today = DateTime(from.year, from.month, from.day);
   final day = DateTime(at.year, at.month, at.day);
   final apart = day.difference(today).inDays;
@@ -110,29 +111,39 @@ String _when(DateTime at, DateTime from) {
   if (apart <= 0) {
     // Within the day, the hour is more use than a part of it.
     final hour = at.hour % 12 == 0 ? 12 : at.hour % 12;
-    return 'at $hour:${at.minute.toString().padLeft(2, '0')} ${at.hour < 12 ? 'AM' : 'PM'}';
+    return words('usage.at_time', {'time': '$hour:${at.minute.toString().padLeft(2, '0')} ${at.hour < 12 ? 'AM' : 'PM'}'});
   }
-  if (apart == 1) return 'tomorrow $part';
-  return '${_days[at.weekday - 1]} $part';
+  return words('usage.day_part', {'day': words(apart == 1 ? 'usage.tomorrow' : 'usage.weekday_${at.weekday}'), 'part': words('usage.part_$part')});
 }
 
 /// What the composer's account picker says of an account: the shortest window and the longest, each as `5 h 90% left`, so a person
 /// sees both what is left now and what is left for the week. Null when no bucket gives a fraction of a fixed window.
-String? windowSummary(UsageReport? report, int now) {
+String? windowSummary(UsageReport? report, int now, {AppWords? words}) {
   if (report == null) return null;
   final windows = [
     for (final bucket in report.buckets)
       if (bucket.refill.isFixedWindow && bucket.refill.length != null && leftText(bucket, now) != null) bucket,
   ]..sort((a, b) => a.refill.length!.compareTo(b.refill.length!));
   if (windows.isEmpty) return null;
-  String say(UsageBucket bucket) => '${_windowName(bucket.refill.length!)} ${leftText(bucket, now)}';
+  String say(UsageBucket bucket) => '${_windowName(bucket.refill.length!, words ?? AppText.english)} ${leftText(bucket, now, words: words)}';
   return windows.length == 1 ? say(windows.first) : '${say(windows.first)} · ${say(windows.last)}';
 }
 
-String _windowName(Duration length) {
-  if (length >= const Duration(days: 7)) return length.inDays == 7 ? 'week' : '${length.inDays} d';
+String _windowName(Duration length, AppWords words) {
+  if (length >= const Duration(days: 7)) return length.inDays == 7 ? words('usage.week') : '${length.inDays} d';
   if (length >= const Duration(hours: 24)) return '${length.inDays} d';
   return '${length.inHours} h';
+}
+
+/// How long ago, to the nearest unit: `just now`, `4 min ago`, `2 h ago`.
+String _ago(int seconds, AppWords words) {
+  if (seconds < 45) return words('usage.just_now');
+  final span = seconds < 3600
+      ? '${(seconds / 60).round()} min'
+      : seconds < 86400
+          ? '${(seconds / 3600).round()} h'
+          : '${(seconds / 86400).round()} d';
+  return words('usage.ago', {'span': span});
 }
 
 /// How old a reading may be before it is said to be out of date.
@@ -168,7 +179,7 @@ class AccountUsageView extends StatelessWidget {
     final sections = report == null ? const <(String?, List<UsageBucket>)>[] : usageSections(report!, at);
     if (sections.isEmpty && spent == null) {
       return Text(
-        report == null ? 'No usage heard yet: it shows once a session has run on this account.' : 'Nothing reported yet',
+        context.t(report == null ? 'usage.none_heard' : 'usage.nothing_reported'),
         key: const Key('account-usage-empty'),
         style: small,
       );
@@ -202,7 +213,7 @@ class AccountUsageView extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Text(group, style: text.titleSmall),
               // A group's windows share its models: they are said once, under its name.
-              if (_sharedModels(buckets) case final models?)
+              if (_sharedModels(buckets, AppText.of(context)) case final models?)
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
                   child: Text(context.t('usage.models', {'models': models}), key: Key('account-models $group'), style: small),
@@ -211,7 +222,7 @@ class AccountUsageView extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(left: 12),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  for (final bucket in buckets) bucketOf(bucket, models: _sharedModels(buckets) == null),
+                  for (final bucket in buckets) bucketOf(bucket, models: _sharedModels(buckets, AppText.of(context)) == null),
                 ]),
               ),
             ]),
@@ -263,8 +274,8 @@ class _Spending extends StatelessWidget {
 }
 
 /// What every bucket of a group says of its models, when they all say the same; null when one differs or none says.
-String? _sharedModels(List<UsageBucket> buckets) {
-  final said = {for (final bucket in buckets) modelsText(bucket)};
+String? _sharedModels(List<UsageBucket> buckets, AppWords words) {
+  final said = {for (final bucket in buckets) modelsText(bucket, words: words)};
   return said.length == 1 ? said.first : null;
 }
 
@@ -286,7 +297,8 @@ class _Bucket extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final small = text.bodySmall?.copyWith(color: scheme.onSurfaceVariant);
-    final left = bucket.isDisabled ? context.t('usage.disabled') : leftText(bucket, now) ?? (bucket.isExhausted ? 'Limit reached' : figureOf(bucket));
+    final words = AppText.of(context);
+    final left = bucket.isDisabled ? words('usage.disabled') : leftText(bucket, now, words: words) ?? (bucket.isExhausted ? words('usage.limit_reached') : figureOf(bucket));
     final level = levelOf(bucket, now, warnPermille: warnPermille);
     final colour = switch (level) {
       UsageLevel.danger => scheme.error,
@@ -294,7 +306,7 @@ class _Bucket extends StatelessWidget {
       UsageLevel.calm => scheme.primary,
     };
     final used = bucket.pastReset(now) ? null : bucket.fractionPermille;
-    final reset = bucket.isDisabled ? null : resetText(bucket, now), pace = forecastText(bucket, now);
+    final reset = bucket.isDisabled ? null : resetText(bucket, now, words: words), pace = forecastText(bucket, now, words: words);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Row(children: [
         Expanded(child: Text(bucket.name, style: text.bodyMedium)),
@@ -313,23 +325,26 @@ class _Bucket extends StatelessWidget {
         Row(key: Key('account-state ${bucket.id}'), children: [
           Icon(level == UsageLevel.danger ? Icons.error_outline : Icons.warning_amber_rounded, size: 16, color: colour),
           const SizedBox(width: 4),
-          Text(bucket.isExhausted ? 'Limit reached' : level == UsageLevel.danger ? 'Almost used up' : 'Running low', style: small?.copyWith(color: colour)),
+          Text(
+            words(bucket.isExhausted ? 'usage.limit_reached' : level == UsageLevel.danger ? 'usage.almost_used' : 'usage.running_low'),
+            style: small?.copyWith(color: colour),
+          ),
         ]),
       if (models)
-        if (modelsText(bucket) case final covered?) Text(context.t('usage.models', {'models': covered}), key: Key('account-models ${bucket.id}'), style: small),
+        if (modelsText(bucket, words: words) case final covered?) Text(context.t('usage.models', {'models': covered}), key: Key('account-models ${bucket.id}'), style: small),
       if (reset != null) Text(reset, key: Key('account-reset ${bucket.id}'), style: small),
-      if (sourceText(bucket) case final source?) Text(source, key: Key('account-source ${bucket.id}'), style: small),
+      if (sourceText(bucket, words: words) case final source?) Text(source, key: Key('account-source ${bucket.id}'), style: small),
       if (pace != null) Text(pace, key: Key('account-pace ${bucket.id}'), style: small?.copyWith(color: level == UsageLevel.calm ? null : colour)),
-      if (large && readAt > 0) _read(small, scheme),
+      if (large && readAt > 0) _read(small, scheme, words),
     ]);
   }
 
   /// When the figure was read, and a warning in words once it is old enough to have changed.
-  Widget _read(TextStyle? small, ColorScheme scheme) {
+  Widget _read(TextStyle? small, ColorScheme scheme, AppWords words) {
     final age = now - readAt;
     final stale = age > staleAfter.inSeconds;
     return Text(
-      stale ? 'Last read ${agoText(age)}; it may have changed since' : 'Read ${agoText(age)}',
+      words(stale ? 'usage.read_stale' : 'usage.read_at', {'ago': _ago(age, words)}),
       key: Key('account-read ${bucket.id}'),
       style: small?.copyWith(color: stale ? scheme.tertiary : null),
     );
