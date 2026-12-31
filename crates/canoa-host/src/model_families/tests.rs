@@ -270,7 +270,7 @@ fn a_listing_line_says_each_family_or_why_there_is_no_list() {
     };
     assert_eq!(
         text(&models),
-        "models claude-opus 38.0% left, claude-sonnet unlimited, claude-haiku unknown"
+        "models claude-opus 38.0% left, claude-sonnet unlimited, claude-haiku"
     );
     models.stale_because = Some("HTTP 500".to_owned());
     models.age_seconds = Some(720);

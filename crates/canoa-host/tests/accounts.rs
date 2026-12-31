@@ -2629,6 +2629,26 @@ fn codex_on_an_openai_key_offers_the_models_the_key_lists_and_refuses_one_it_doe
     );
 }
 
+#[test]
+fn a_keys_models_are_listed_by_name_with_no_allowance_said_to_be_unknown() {
+    let api = Api::listing(false, &["standin-small", "standin-extra"]);
+    let fixture = codex_on_a_key(&api);
+    let mut config = std::fs::read_to_string(&fixture.config).expect("canoa.cfg");
+    config.push_str("\n[host.roles.work]\nmembers = [{ agent = \"Codex\", account = \"one\" }]\n");
+    std::fs::write(&fixture.config, config).expect("canoa.cfg");
+    // An account's models are listed once its usage has been read.
+    let read = fixture.canoa(&["roles"], None);
+    assert!(read.status.success(), "{}", text(&read.stderr));
+    let listed = fixture.canoa(&["accounts", "list"], None);
+    assert!(listed.status.success(), "{}", text(&listed.stderr));
+    let said = text(&listed.stdout);
+    assert!(
+        said.lines()
+            .any(|line| line.trim() == "models standin-small, standin-extra"),
+        "{said}"
+    );
+}
+
 /// A proxy on loopback that answers every tunnel it is asked for, and the destinations asked.
 fn tunnels() -> (
     std::net::SocketAddr,

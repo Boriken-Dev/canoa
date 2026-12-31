@@ -223,7 +223,7 @@ pub(crate) fn of(listed: &LookedUp, report: Option<&UsageReport>, now: i64) -> A
     }
 }
 
-/// How a listing's line says `models`: each family with what is left of it, or why there is no list.
+/// How a listing's line says `models`: each family, with what is left of it where that is known, or why there is no list.
 pub(crate) fn text(models: &AccountModels) -> String {
     if let Some(why) = &models.unknown_because {
         // A login in use, or one only a chat reads, is no fault of the list.
@@ -235,13 +235,11 @@ pub(crate) fn text(models: &AccountModels) -> String {
     let listed = models
         .families
         .iter()
-        .map(|family| {
-            let left = match family.left_permille {
-                Some(left) => format!("{}.{}% left", left / 10, left % 10),
-                None if family.unlimited => "unlimited".to_owned(),
-                None => "unknown".to_owned(),
-            };
-            format!("{} {left}", family.name)
+        .map(|family| match family.left_permille {
+            Some(left) => format!("{} {}.{}% left", family.name, left / 10, left % 10),
+            None if family.unlimited => format!("{} unlimited", family.name),
+            // With no figure for it, as for an API key, the family is only named.
+            None => family.name.clone(),
         })
         .collect::<Vec<_>>()
         .join(", ");
