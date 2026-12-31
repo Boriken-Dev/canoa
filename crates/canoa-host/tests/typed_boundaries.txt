@@ -177,7 +177,7 @@ crates/canoa-host/src/control/tunnel.rs json_macro 3
 crates/canoa-host/src/control/tunnel.rs value_sig 1
 crates/canoa-host/src/control/typed_wire.rs value_sig 2
 crates/canoa-host/src/control/usage_read.rs value_sig 2
-crates/canoa-host/src/delegate.rs json_macro 17
+crates/canoa-host/src/delegate.rs json_macro 16
 crates/canoa-host/src/delegate.rs json_parse 4
 crates/canoa-host/src/delegate.rs key_read 11
 crates/canoa-host/src/delegate/agent.rs json_macro 5
