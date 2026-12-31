@@ -186,7 +186,7 @@ final class HostServices {
   late final HostSections hostSections;
   late final UsageController? usageHeld = control == null
       ? null
-      : UsageController(sources: [ControlUsageSource('This host', control!)], accounts: _accountsController?.call());
+      : UsageController(sources: [ControlUsageSource(UsageController.localHost, control!)], accounts: _accountsController?.call());
   late final SecretsController? secretsHeld;
   late final AgentMoves? moves;
   late final PortableAgents? portable;

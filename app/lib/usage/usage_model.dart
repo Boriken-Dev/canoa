@@ -6,9 +6,10 @@ import 'package:flutter/foundation.dart';
 import '../accounts/account_models.dart';
 import '../accounts/accounts_controller.dart';
 import '../chat/session_picker.dart' show machineLoginLabel;
-import '../desktop/control_client.dart' show hostWords;
+import '../desktop/control_client.dart' show ControlFailed, hostWords, linkEnded;
 import '../providers/provider_catalog.dart' show providerCatalog;
 import '../desktop/host_control.dart';
+import '../l10n/app_text.dart';
 import 'key_spending.dart';
 import 'spend_model.dart';
 
@@ -206,7 +207,23 @@ final class AccountLimits {
 /// Which accounts the Usage section shows and the figures of each, over every host it asks. The index, the toolbar's filters and
 /// the main view read the same selection.
 class UsageController extends ChangeNotifier {
-  UsageController({required this.sources, this.accounts, this.now});
+  UsageController({required this.sources, this.accounts, this.now}) {
+    // Providers are named by what these two list, which may arrive after the figures.
+    accounts?.addListener(_notify);
+    providerCatalog.addListener(_notify);
+  }
+
+  /// The name of the source that is the host this app is linked to; [hostName] says it in the app's words.
+  static const localHost = 'This host';
+
+  String hostName(String name) => name == localHost ? AppText.current('usage.this_host') : name;
+
+  /// The provider's name as Settings, Accounts say it; [provider] itself when nothing names it.
+  String providerTitle(String provider) => provider == otherProvider
+      ? AppText.current('usage.other')
+      : accounts?.accountProviders.where((each) => each.groupId == provider || each.id == provider).firstOrNull?.label ??
+            providerCatalog.resolve(provider)?.title ??
+            provider;
 
   final List<UsageSource> sources;
 
@@ -270,20 +287,42 @@ class UsageController extends ChangeNotifier {
     }
   }
 
+  /// The hosts whose link ended while they were read: what was read of them stays and nothing is said of each account.
+  final _lost = <String>{};
+  bool _again = false;
+
+  bool get linkLost => _lost.isNotEmpty;
+
+  /// Whether [error] says only that [source] cannot be reached since its link ended.
+  bool _gone(UsageSource source, Object error) {
+    if (!linkEnded(error) && !(_lost.contains(source.name) && error is! ControlFailed)) return false;
+    _lost.add(source.name);
+    return true;
+  }
+
   /// Asks every host again, and each account's provider anew: [fresh] false lets a host answer from what it read a moment ago,
   /// as when the page opens.
   Future<void> refresh({bool fresh = true}) async {
-    if (_loading) return;
+    if (_loading) {
+      // A link that came back while the read it broke is still ending: read once more after it.
+      _again |= linkLost;
+      return;
+    }
     _loading = true;
     _notify();
+    final wasLost = linkLost;
     try {
-      await Future.wait([for (final source in sources) _ask(source)]);
-      _notify();
-      await _readEach(fresh);
+      do {
+        _again = false;
+        await Future.wait([for (final source in sources) _ask(source)]);
+        _notify();
+        await _readEach(fresh);
+      } while (_again && !_disposed);
     } finally {
       _loading = false;
       _notify();
     }
+    if (wasLost && _view != UsageView.limits && !_disposed) await refreshSpend();
   }
 
   Future<void> _ask(UsageSource source) async {
@@ -291,8 +330,9 @@ class UsageController extends ChangeNotifier {
       final entries = await source.limits().timeout(_patience);
       _heard[source.name] = [for (final each in entries) ?_Heard.parse(each)];
       _problems.remove(source.name);
+      _lost.remove(source.name);
     } on Object catch (error) {
-      _problems[source.name] = '$error';
+      if (!_gone(source, error)) _problems[source.name] = '$error';
     }
   }
 
@@ -347,7 +387,7 @@ class UsageController extends ChangeNotifier {
       final note = _notes[source.name]?[id];
       if (note == null) continue;
       // A provider that answers with no figures, or none offered, has said nothing of the figures an earlier reading holds.
-      return note.kind == ReadNoteKind.failed ? note.text : 'the provider gave no figures this time (${note.text})';
+      return note.kind == ReadNoteKind.failed ? note.text : AppText.current('usage.read_no_figures', {'why': note.text});
     }
     return null;
   }
@@ -388,11 +428,12 @@ class UsageController extends ChangeNotifier {
                 final note = heard.report.buckets.isNotEmpty || spent != null
                     ? null
                     : heard.report.supported
-                    ? const ReadNote(ReadNoteKind.notYet, 'The provider answered and has no figures for this account yet.')
-                    : ReadNote(ReadNoteKind.notOffered, heard.report.unsupportedBecause ?? 'This provider reports no limits for this account.');
+                    ? ReadNote(ReadNoteKind.notYet, AppText.current('usage.read_none_yet'))
+                    : ReadNote(ReadNoteKind.notOffered, heard.report.unsupportedBecause ?? AppText.current('usage.read_not_offered'));
                 final notes = _notes[source.name] ??= {};
                 note == null ? notes.remove(account.id) : notes[account.id] = note;
               } on Object catch (error) {
+                if (_gone(source, error)) return;
                 // The question failed: said in words, and what the sessions reported stands.
                 (_notes[source.name] ??= {})[account.id] = ReadNote(ReadNoteKind.failed, hostWords(error));
               }
@@ -675,10 +716,10 @@ class UsageController extends ChangeNotifier {
 
   /// An account's name as the person knows it; Unknown when no host or account list names it.
   String accountName(String? key) {
-    if (key == null || key.isEmpty) return 'Unknown';
+    if (key == null || key.isEmpty) return AppText.current('usage.unknown');
     final known = all.where((each) => each.id == key).firstOrNull?.name;
     if (known != null) return known;
-    return _localHarnessOf(key) == null ? 'Unknown' : machineLoginLabel;
+    return _localHarnessOf(key) == null ? AppText.current('usage.unknown') : machineLoginLabel;
   }
 
   /// What every host recorded the session with this id spending, over all time; null when no host answered.
@@ -723,6 +764,7 @@ class UsageController extends ChangeNotifier {
     final asked = [for (final source in sources) if (_host == null || source.name == _host) source];
     final answers = <String, (SpendSummary, SpendSummary, SpendSummary?)>{};
     final failed = <String, String>{};
+    var gone = false;
     Future<SpendSummary> ask(UsageSource source, String groupBy) async {
       final answer = SpendSummary.parse(await source.summary({...base, 'group_by': groupBy}));
       if (answer == null) throw const FormatException('the answer was not a summary');
@@ -737,12 +779,23 @@ class UsageController extends ChangeNotifier {
             final account = await ask(source, 'account');
             final extra = other == null ? null : await ask(source, other);
             answers[source.name] = (day, account, extra);
+            _lost.remove(source.name);
           } on Object catch (error) {
-            failed[source.name] = '$error';
+            if (_gone(source, error)) {
+              gone = true;
+            } else {
+              failed[source.name] = '$error';
+            }
           }
         }(),
     ]);
     if (run != _spendRun || _disposed) return;
+    // The sums held stay while a link is gone.
+    if (gone) {
+      _spendLoading = false;
+      _notify();
+      return;
+    }
     final ok = answers.values.toList();
     _byDay = SpendSummary.merge([for (final each in ok) each.$1]);
     _byAccount = SpendSummary.merge([for (final each in ok) each.$2]);
@@ -764,6 +817,8 @@ class UsageController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    accounts?.removeListener(_notify);
+    providerCatalog.removeListener(_notify);
     super.dispose();
   }
 }

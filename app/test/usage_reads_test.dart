@@ -26,17 +26,21 @@ final class _Host implements UsageSource, UsageReader {
   /// The harness each read named, by the account's name: the host needs one for `local` and no other.
   final harnesses = <String, String?>{};
 
+  /// What every question throws while the link to the host is gone.
+  Object? gone;
+
   @override
   String get name => 'Laptop';
 
   @override
-  Future<List<Object?>> limits() async => const [];
+  Future<List<Object?>> limits() async => gone == null ? const [] : throw gone!;
 
   @override
   Future<Object?> summary(Map<String, Object?> params) async => const {};
 
   @override
   Future<Object?> read(String name, {String? harness, bool refresh = false}) async {
+    if (gone case final error?) throw error;
     reads.add(name);
     harnesses[name] = harness;
     final row = rows[name];
@@ -147,6 +151,38 @@ void main() {
     expect(find.text('50% left'), findsOneWidget);
     expect(find.text('a different reason'), findsOneWidget);
     expect(find.text('an API key or gateway token is billed by use and has no plan limits'), findsNothing);
+  });
+
+  testWidgets('a link that ends keeps the figures, says so once at the top, and reads them again when it is back', (tester) async {
+    final (usage, host) = await _open(tester, _rows);
+    Future<void> read() async {
+      await tester.tap(find.byKey(const Key('usage-refresh')));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+    }
+
+    // The link ending under a question, and then a dial that fails.
+    for (final error in [StateError('the link to the host has ended'), Exception('connection refused')]) {
+      host.gone = error;
+      await read();
+      expect(find.byKey(const Key('usage-link-lost')), findsOneWidget);
+      expect(find.text('88% left'), findsOneWidget, reason: 'the figures held stay');
+      expect(find.byKey(const Key('usage-failed id-work')), findsNothing);
+      expect(find.byKey(const Key('usage-problem Laptop')), findsNothing);
+      expect(find.textContaining('has ended'), findsNothing);
+      expect(find.textContaining('connection refused'), findsNothing);
+    }
+    host.gone = null;
+    host.rows['work'] = {'supported': true, 'buckets': [_window('five_hour', 'Session (5 hours)', 500, hours: 5, resetsIn: 3600)]};
+    await read();
+    expect(usage.linkLost, isFalse);
+    expect(find.byKey(const Key('usage-link-lost')), findsNothing);
+    expect(find.text('50% left'), findsOneWidget);
+  });
+
+  testWidgets('a provider is headed by its title, not its id', (tester) async {
+    await _open(tester, _rows);
+    expect(tester.widget<Text>(find.byKey(const Key('usage-provider claude'))).data, 'Claude');
   });
 
   testWidgets('the page copies: its figures, labels, reasons and errors are selectable text', (tester) async {

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/app_text.dart';
 import 'spend_view.dart';
 import 'usage_model.dart';
 
@@ -19,18 +20,18 @@ class CostView extends StatelessWidget {
   Widget build(BuildContext context) => SpendView(
     controller: controller,
     metric: SpendMetric(
-      name: 'Cost',
+      name: context.t('usage.view_cost'),
       columns: [
         MetricColumn(
-          'Reported cost',
-          'The cost, in US dollars, the agents said their turns came to.',
+          context.t('usage.reported_cost'),
+          context.t('usage.reported_cost_help'),
           (row) => row.costMicroUsd,
           dollars,
         ),
       ],
       chart: (row) => row.costMicroUsd,
       chartFormat: (value) => dollars(value.round()),
-      note: 'Only the cost agents reported, as they reported it: nothing is estimated, and subscription fees are not included.',
+      note: context.t('usage.cost_note'),
     ),
   );
 }

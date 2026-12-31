@@ -2530,7 +2530,10 @@ class _CanoaAppState extends State<CanoaApp> {
       unawaited(_accountsHeld?.refresh());
       unawaited(_rolesHeld?.refresh());
     }
-    if (_grants?.may(HostGrants.usage) ?? false) unawaited(_usageHeld?.refresh());
+    if (_grants?.may(HostGrants.usage) ?? false) {
+      unawaited(_usageHeld?.refresh());
+      unawaited(_services.limitsHeld?.refresh());
+    }
     if (_grants?.may(HostGrants.voice) ?? false) {
       unawaited(_hostSpeech?.refresh());
       unawaited(_hostVoices?.refresh());

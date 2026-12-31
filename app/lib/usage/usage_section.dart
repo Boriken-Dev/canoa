@@ -33,7 +33,7 @@ class UsageIndex extends StatelessWidget {
             key: const Key('usage-index all'),
             dense: true,
             leading: const Icon(Icons.stacked_bar_chart, size: 20),
-            title: const Text('All accounts'),
+            title: Text(context.t('usage.all_accounts')),
             selected: nothing,
             onTap: () => controller.select(host: controller.host),
           ),
@@ -43,7 +43,7 @@ class UsageIndex extends StatelessWidget {
               dense: true,
               leading: SourceMark.provider(provider, size: 18, key: Key('usage-index-mark $provider')),
               title: Text(
-                provider,
+                controller.providerTitle(provider),
                 style: Theme.of(context).textTheme.labelMedium?.copyWith(
                   color: scheme.onSurfaceVariant,
                 ),
@@ -113,6 +113,7 @@ class _UsagePageState extends State<UsagePage> {
 
   Widget _filter(
     String label,
+    String all,
     Key key,
     String? value,
     List<(String, String)> choices,
@@ -134,7 +135,7 @@ class _UsagePageState extends State<UsagePage> {
           items: [
             DropdownMenuItem<String?>(
               value: null,
-              child: Text('All ${label.toLowerCase()}s'),
+              child: Text(all),
             ),
             for (final (id, name) in choices)
               DropdownMenuItem<String?>(
@@ -163,10 +164,10 @@ class _UsagePageState extends State<UsagePage> {
             children: [
               Row(
                 children: [
-                  Expanded(child: Text('Usage', style: text.headlineSmall)),
+                  Expanded(child: Text(context.t('nav.usage'), style: text.headlineSmall)),
                   IconButton(
                     key: const Key('usage-refresh'),
-                    tooltip: _usage.view == UsageView.limits ? 'Read the limits again' : 'Read the figures again',
+                    tooltip: context.t(_usage.view == UsageView.limits ? 'usage.refresh_limits' : 'usage.refresh_figures'),
                     icon: _usage.loading
                         ? const SizedBox(
                             width: 18,
@@ -180,12 +181,24 @@ class _UsagePageState extends State<UsagePage> {
                   ),
                 ],
               ),
+              if (_usage.linkLost)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      context.t('usage.link_lost'),
+                      key: const Key('usage-link-lost'),
+                      style: text.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.tertiary),
+                    ),
+                  ),
+                ),
               SegmentedButton<UsageView>(
                 key: const Key('usage-view'),
                 showSelectedIcon: false,
                 segments: [
                   for (final each in UsageView.values)
-                    ButtonSegment(value: each, label: Text(each.label), tooltip: each.label),
+                    ButtonSegment(value: each, label: Text(context.t(each.labelKey)), tooltip: context.t(each.labelKey)),
                 ],
                 selected: {_usage.view},
                 onSelectionChanged: (chosen) => _usage.setView(chosen.first),
@@ -197,21 +210,24 @@ class _UsagePageState extends State<UsagePage> {
                 children: [
                   if (_usage.sources.length > 1)
                     _filter(
-                      'Host',
+                      context.t('usage.host'),
+                      context.t('usage.all_hosts'),
                       const Key('usage-filter host'),
                       _usage.host,
-                      [for (final s in _usage.sources) (s.name, s.name)],
+                      [for (final s in _usage.sources) (s.name, _usage.hostName(s.name))],
                       _usage.selectHost,
                     ),
                   _filter(
-                    'Provider',
+                    context.t('usage.provider'),
+                    context.t('usage.all_providers'),
                     const Key('usage-filter provider'),
                     _usage.provider,
-                    [for (final p in _usage.providers) (p, p)],
+                    [for (final p in _usage.providers) (p, _usage.providerTitle(p))],
                     _usage.selectProvider,
                   ),
                   _filter(
-                    'Account',
+                    context.t('usage.account'),
+                    context.t('usage.all_accounts'),
                     const Key('usage-filter account'),
                     _usage.account,
                     [
@@ -236,7 +252,7 @@ class _UsagePageState extends State<UsagePage> {
               const SizedBox(height: 16),
               if (_usage.view == UsageView.limits)
                 SettingsGroup(
-                  title: 'Warning',
+                  title: context.t('usage.warning'),
                   children: [
                     WarnFromRow(
                       value: widget.warnPermille,
@@ -266,7 +282,7 @@ class _UsagePageState extends State<UsagePage> {
                     key: const Key('usage-manage-accounts'),
                     onPressed: widget.onManageAccounts,
                     icon: const Icon(Icons.manage_accounts_outlined, size: 18),
-                    label: const Text('Manage accounts in Settings'),
+                    label: Text(context.t('usage.manage_accounts')),
                   ),
                 ),
             ],

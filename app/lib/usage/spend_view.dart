@@ -3,11 +3,12 @@ import 'dart:async';
 import 'package:caney/plots.dart' show BarPlot, BarSeries, PlotAxis;
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/app_text.dart';
 import 'spend_model.dart';
 import 'usage_model.dart';
 
 /// Said where a counter was not reported, which is not the same as none used.
-const notReported = 'Not reported';
+String get notReported => AppText.current('usage.not_reported');
 
 /// One figure a view sums: a token counter, or the cost.
 final class MetricColumn {
@@ -86,13 +87,13 @@ class SpendView extends StatelessWidget {
                 if (controller.model != null)
                   InputChip(
                     key: const Key('spend-chip model'),
-                    label: Text('Model: ${controller.model}'),
+                    label: Text(context.t('usage.chip_model', {'model': controller.model!})),
                     onDeleted: () => controller.selectModel(null),
                   ),
                 if (controller.session != null)
                   InputChip(
                     key: const Key('spend-chip session'),
-                    label: Text('Session: ${controller.session}'),
+                    label: Text(context.t('usage.chip_session', {'session': controller.session!})),
                     onDeleted: () => controller.selectSession(null),
                   ),
               ],
@@ -102,7 +103,7 @@ class SpendView extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(
-              '$key is not covered: it did not answer ($value)',
+              context.t('usage.not_covered', {'host': controller.hostName(key), 'why': value}),
               key: Key('spend-uncovered $key'),
               style: small?.copyWith(color: scheme.error),
             ),
@@ -112,7 +113,7 @@ class SpendView extends StatelessWidget {
           spacing: 12,
           runSpacing: 12,
           children: [
-            _Tile(label: 'Sessions', value: groupDigits(total.sessions), tileKey: const Key('spend-total Sessions')),
+            _Tile(label: context.t('usage.sessions'), value: groupDigits(total.sessions), tileKey: const Key('spend-total Sessions')),
             for (final column in metric.columns)
               _Tile(label: column.label, help: column.help, value: column.text(total), tileKey: Key('spend-total ${column.label}')),
           ],
@@ -123,15 +124,15 @@ class SpendView extends StatelessWidget {
             child: Text(metric.note!, key: const Key('spend-note'), style: small),
           ),
         const SizedBox(height: 24),
-        Text('By account', style: text.titleSmall),
+        Text(context.t('usage.by_account'), style: text.titleSmall),
         const SizedBox(height: 8),
         _Contributions(controller: controller, metric: metric),
         const SizedBox(height: 24),
-        Text('By day', style: text.titleSmall),
+        Text(context.t('usage.by_day'), style: text.titleSmall),
         const SizedBox(height: 8),
         _Daily(controller: controller, metric: metric),
         const SizedBox(height: 24),
-        Text('Breakdown', style: text.titleSmall),
+        Text(context.t('usage.breakdown'), style: text.titleSmall),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
@@ -140,7 +141,7 @@ class SpendView extends StatelessWidget {
             for (final each in Breakdown.values)
               ChoiceChip(
                 key: Key('spend-breakdown ${each.name}'),
-                label: Text(each.label),
+                label: Text(context.t(each.labelKey)),
                 selected: controller.breakdown == each,
                 onSelected: (_) => controller.setBreakdown(each),
               ),
@@ -217,7 +218,7 @@ class _RangeBar extends StatelessWidget {
             for (final each in SpendRange.values)
               ChoiceChip(
                 key: Key('spend-range ${each.name}'),
-                label: Text(each.label),
+                label: Text(context.t(each.labelKey)),
                 selected: controller.range == each,
                 onSelected: (_) => each == SpendRange.custom ? unawaited(_custom(context)) : controller.setRange(each),
               ),
@@ -225,7 +226,7 @@ class _RangeBar extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         Text(
-          '${dayKey(from)} to ${dayKey(to - 1)} · days are in ${controller.timezone}',
+          context.t('usage.span', {'from': dayKey(from), 'to': dayKey(to - 1), 'zone': controller.timezone}),
           key: const Key('spend-zone'),
           style: small,
         ),
@@ -245,7 +246,7 @@ class _Contributions extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final small = Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant);
     final groups = controller.byAccount.groups;
-    if (groups.isEmpty) return Text('Nothing recorded in this range.', key: const Key('spend-empty'), style: small);
+    if (groups.isEmpty) return Text(context.t('usage.nothing_in_range'), key: const Key('spend-empty'), style: small);
     final sorted = [...groups]..sort((a, b) => (metric.chart(b) ?? -1).compareTo(metric.chart(a) ?? -1));
     final largest = sorted.map((each) => metric.chart(each) ?? 0).fold<int>(0, (a, b) => b > a ? b : a);
     final column = metric.columns.length == 1 ? metric.columns.first : null;
@@ -317,7 +318,7 @@ class _Daily extends StatelessWidget {
     final chart = SizedBox(
       height: 200,
       child: BarPlot(
-        label: '${metric.name} by day, ${days.length} days',
+        label: context.t('usage.chart_by_day', {'metric': metric.name, 'days': '${days.length}'}),
         labels: days,
         series: [BarSeries(values: values)],
         valueAxis: PlotAxis(format: metric.chartFormat),
@@ -325,7 +326,7 @@ class _Daily extends StatelessWidget {
     );
     final rows = [...controller.byDay.groups]..sort((a, b) => (a.key ?? '').compareTo(b.key ?? ''));
     final table = rows.isEmpty
-        ? Text('Nothing recorded in this range.', key: const Key('spend-day-empty'), style: small)
+        ? Text(context.t('usage.nothing_in_range'), key: const Key('spend-day-empty'), style: small)
         : ConstrainedBox(
             key: const Key('spend-day-table'),
             constraints: const BoxConstraints(maxHeight: 280),
@@ -338,7 +339,7 @@ class _Daily extends StatelessWidget {
                   dataRowMinHeight: 32,
                   dataRowMaxHeight: 36,
                   columns: [
-                    const DataColumn(label: Text('Day')),
+                    DataColumn(label: Text(context.t('usage.day'))),
                     for (final column in metric.columns) DataColumn(label: _Head(column), numeric: true),
                   ],
                   rows: [
@@ -346,7 +347,7 @@ class _Daily extends StatelessWidget {
                       DataRow(
                         key: ValueKey('spend-day ${row.key}'),
                         cells: [
-                          DataCell(Text(row.key ?? 'Unknown', key: Key('spend-day ${row.key}'))),
+                          DataCell(Text(row.key ?? context.t('usage.unknown'), key: Key('spend-day ${row.key}'))),
                           for (final column in metric.columns) DataCell(Text(column.text(row), key: Key('spend-day ${row.key} ${column.label}'))),
                         ],
                       ),
@@ -406,8 +407,10 @@ class _BreakdownTableState extends State<_BreakdownTable> {
     final key = row.key;
     return switch (widget.controller.breakdown) {
       Breakdown.account => widget.controller.accountName(key),
-      Breakdown.model => key ?? 'Not named',
-      _ => key ?? 'Unknown',
+      Breakdown.model => key ?? context.t('usage.not_named'),
+      Breakdown.provider when key != null => widget.controller.providerTitle(key),
+      Breakdown.host when key != null => widget.controller.hostName(key),
+      _ => key ?? context.t('usage.unknown'),
     };
   }
 
@@ -438,7 +441,7 @@ class _BreakdownTableState extends State<_BreakdownTable> {
   Widget build(BuildContext context) {
     final small = Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant);
     final all = widget.controller.rows;
-    if (all.isEmpty) return Text('Nothing recorded in this range.', key: const Key('spend-breakdown-empty'), style: small);
+    if (all.isEmpty) return Text(context.t('usage.nothing_in_range'), key: const Key('spend-breakdown-empty'), style: small);
     final rows = [...all];
     if (_column == 0) {
       rows.sort((a, b) => _name(a).toLowerCase().compareTo(_name(b).toLowerCase()));
@@ -466,8 +469,8 @@ class _BreakdownTableState extends State<_BreakdownTable> {
             dataRowMinHeight: 36,
             dataRowMaxHeight: 40,
             columns: [
-              DataColumn(label: Text(widget.controller.breakdown.label), onSort: sort),
-              DataColumn(label: const Text('Sessions'), numeric: true, onSort: sort),
+              DataColumn(label: Text(context.t(widget.controller.breakdown.labelKey)), onSort: sort),
+              DataColumn(label: Text(context.t('usage.sessions')), numeric: true, onSort: sort),
               for (final column in widget.metric.columns) DataColumn(label: _Head(column), numeric: true, onSort: sort),
             ],
             rows: [
@@ -487,7 +490,7 @@ class _BreakdownTableState extends State<_BreakdownTable> {
         if (ordered.length > shown.length)
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: Text('Showing ${shown.length} of ${ordered.length}.', key: const Key('spend-truncated'), style: small),
+            child: Text(context.t('usage.showing', {'shown': '${shown.length}', 'total': '${ordered.length}'}), key: const Key('spend-truncated'), style: small),
           ),
       ],
     );

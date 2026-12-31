@@ -561,9 +561,9 @@ class WarnFromRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ChoiceRow<int>(
-    title: 'Warn from',
+    title: context.t('usage.warn_from'),
     configKey: const ['usage', 'warn_permille'],
-    description: 'The usage control shows a warning once this share of a limit is used',
+    description: context.t('usage.warn_from_help'),
     fieldKey: const Key('settings-warn'),
     value: value,
     choices: [for (final p in {500, 600, 700, 800, 900, 950, value}.toList()..sort()) (p, p % 10 == 0 ? '${p ~/ 10}%' : '${p / 10}%')],

@@ -104,39 +104,35 @@ final class SpendSummary {
 
 /// The Tokens and Cost views' ranges.
 enum SpendRange {
-  day('Past 24 hours', 1),
-  week('7 days', 7),
-  month('30 days', 30),
-  quarter('90 days', 90),
-  custom('Custom', 0);
+  day(1),
+  week(7),
+  month(30),
+  quarter(90),
+  custom(0);
 
-  const SpendRange(this.label, this.days);
+  const SpendRange(this.days);
 
-  final String label;
+  String get labelKey => 'usage.range_$name';
   final int days;
 }
 
 /// What the tables break the spend down by.
 enum Breakdown {
-  account('Account'),
-  provider('Provider'),
-  model('Model'),
-  host('Host'),
-  session('Session'),
-  day('Day');
+  account,
+  provider,
+  model,
+  host,
+  session,
+  day;
 
-  const Breakdown(this.label);
-
-  final String label;
+  String get labelKey => 'usage.$name';
 }
 
 /// Which of the Usage section's views is shown.
 enum UsageView {
-  limits('Limits'),
-  tokens('Tokens'),
-  cost('Cost');
+  limits,
+  tokens,
+  cost;
 
-  const UsageView(this.label);
-
-  final String label;
+  String get labelKey => 'usage.view_$name';
 }

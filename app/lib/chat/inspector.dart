@@ -511,7 +511,7 @@ class _SessionTokensState extends State<_SessionTokens> {
           key: const ValueKey('tokens spent'),
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            for (final column in tokenColumns)
+            for (final column in tokenColumns(context))
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 2),
                 child: Row(children: [

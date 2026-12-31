@@ -6,7 +6,7 @@ library;
 
 import 'package:flutter/foundation.dart';
 
-import '../../desktop/control_client.dart' show hostWords;
+import '../../desktop/control_client.dart' show hostWords, linkEnded;
 
 /// The `_meta` of `initialize` that says where a connection's sessions work: `{"run": NAME}` starts the agent in the environment.
 const environmentsMeta = 'dev.boriken.canoa/environments';
@@ -183,7 +183,7 @@ class HostEnvironments extends ChangeNotifier {
       kinds = [for (final each in offered['offers'] as List<Object?>? ?? const []) ?EnvironmentKind.read(each)];
       problem = null;
     } on Object catch (error) {
-      problem = hostWords(error);
+      if (!linkEnded(error)) problem = hostWords(error);
     }
     loaded = true;
     notifyListeners();

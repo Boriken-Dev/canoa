@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import '../desktop/control_client.dart' show ControlFailed;
+import '../desktop/control_client.dart' show ControlFailed, linkEnded;
 import '../settings/advanced_config.dart';
 
 /// Where a limit stands, as the host reads it.
@@ -176,6 +176,9 @@ class LimitsController extends ChangeNotifier implements LimitsLink {
       await _config.load();
     } on ControlFailed catch (error) {
       _problem = error.message;
+    } on StateError catch (error) {
+      // The link ended: the rows held stay, and are read again once it is back.
+      if (!linkEnded(error)) rethrow;
     } finally {
       _loaded = true;
       _loading = false;

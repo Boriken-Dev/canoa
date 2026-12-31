@@ -1,34 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/app_text.dart';
 import 'spend_view.dart';
 import 'usage_model.dart';
 
 /// The tokens each view counts, each with what it means.
-final tokenColumns = [
-  MetricColumn(
-    'Input (uncached)',
-    'Tokens the model read that were not served from the cache.',
-    (row) => row.input,
-    groupDigits,
-  ),
-  MetricColumn(
-    'Cache read',
-    'Tokens the model read from the cache, which the provider counts apart from fresh input.',
-    (row) => row.cacheRead,
-    groupDigits,
-  ),
-  MetricColumn(
-    'Cache write',
-    'Tokens written into the cache for later turns to read.',
-    (row) => row.cacheWrite,
-    groupDigits,
-  ),
-  MetricColumn(
-    'Output',
-    'Tokens the model wrote, including any reasoning the agent counts with them.',
-    (row) => row.output,
-    groupDigits,
-  ),
+List<MetricColumn> tokenColumns(BuildContext context) => [
+  MetricColumn(context.t('usage.input'), context.t('usage.input_help'), (row) => row.input, groupDigits),
+  MetricColumn(context.t('usage.cache_read'), context.t('usage.cache_read_help'), (row) => row.cacheRead, groupDigits),
+  MetricColumn(context.t('usage.cache_write'), context.t('usage.cache_write_help'), (row) => row.cacheWrite, groupDigits),
+  MetricColumn(context.t('usage.output'), context.t('usage.output_help'), (row) => row.output, groupDigits),
 ];
 
 /// A count as the chart's axis says it: 1.2k, 3.4M.
@@ -49,11 +30,11 @@ class TokensView extends StatelessWidget {
   Widget build(BuildContext context) => SpendView(
     controller: controller,
     metric: SpendMetric(
-      name: 'Tokens',
-      columns: tokenColumns,
+      name: context.t('usage.view_tokens'),
+      columns: tokenColumns(context),
       chart: (row) => row.tokens,
       chartFormat: compactTokens,
-      note: 'The chart and the account shares add the four counters; a counter an agent did not report is left out, not counted as none.',
+      note: context.t('usage.tokens_note'),
     ),
   );
 }

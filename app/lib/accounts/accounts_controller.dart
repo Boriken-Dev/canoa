@@ -6,7 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import '../brand.dart';
 import '../config/canoa_config.dart';
-import '../desktop/control_client.dart' show hostWords;
+import '../desktop/control_client.dart' show hostWords, linkEnded;
 import '../providers/provider_catalog.dart';
 import '../roles/roles_controller.dart';
 import '../usage/key_spending.dart';
@@ -268,7 +268,7 @@ class AccountsController extends ChangeNotifier implements SignInHost {
       spent == null ? _spent.remove(account.id) : _spent[account.id] = spent;
       _spentProblems.remove(account.id);
     } on Object catch (error) {
-      _spentProblems[account.id] = hostWords(error);
+      if (!linkEnded(error)) _spentProblems[account.id] = hostWords(error);
     } finally {
       _spentReading.remove(account.id);
       _notify();

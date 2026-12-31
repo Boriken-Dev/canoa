@@ -346,7 +346,7 @@ void main() {
 
   for (final (label, size, index) in [('desktop', const Size(1280, 1500), true), ('phone', const Size(390, 2000), false)]) {
     for (final view in [UsageView.tokens, UsageView.cost]) {
-      testWidgets('Usage, ${view.label} at $label width', (tester) async {
+      testWidgets('Usage, ${view.name} at $label width', (tester) async {
         final usage = await _controller([_Host('Laptop', _lines)], view);
         await _setRangeAfter(tester, usage, SpendRange.month, size: size, index: index);
         expect(tester.takeException(), isNull);

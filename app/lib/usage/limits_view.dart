@@ -33,20 +33,20 @@ class LimitsView extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Text(
-              '$key did not answer: $value',
+              context.t('usage.host_no_answer', {'host': controller.hostName(key), 'why': value}),
               key: Key('usage-problem $key'),
               style: small?.copyWith(color: scheme.error),
             ),
           ),
-        if (shown.isEmpty)
+        if (shown.isEmpty && !(controller.linkLost && controller.all.isEmpty))
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 24),
             child: Text(
               controller.loading
-                  ? 'Asking the host…'
+                  ? context.t('usage.asking')
                   : controller.all.isEmpty
-                  ? 'No limits reported yet: they show once a session has run on an account.'
-                  : 'Nothing reported for this choice.',
+                  ? context.t('usage.no_limits')
+                  : context.t('usage.nothing_for_choice'),
               key: const Key('usage-limits-empty'),
               style: small,
             ),
@@ -57,7 +57,7 @@ class LimitsView extends StatelessWidget {
             child: Row(children: [
               SourceMark.provider(provider, size: 20, key: Key('usage-provider-mark $provider')),
               const SizedBox(width: 8),
-              Text(provider, key: Key('usage-provider $provider'), style: text.titleSmall),
+              Flexible(child: Text(controller.providerTitle(provider), key: Key('usage-provider $provider'), style: text.titleSmall)),
             ]),
           ),
           for (final each in shown.where((each) => each.provider == provider))
@@ -88,10 +88,10 @@ class LimitsView extends StatelessWidget {
                       padding: const EdgeInsets.only(top: 2, bottom: 12),
                       child: Text(
                         each.note != null
-                            ? _noteHeading(each.note!.kind)
+                            ? context.t(_noteHeading(each.note!.kind))
                             : each.hosts.isEmpty
-                            ? 'Not reported yet: it shows once its provider says, or a session has run on it'
-                            : 'Reported by ${each.hosts.join(', ')}',
+                            ? context.t('usage.not_reported_long')
+                            : context.t('usage.reported_by', {'hosts': each.hosts.map(controller.hostName).join(', ')}),
                         key: Key('usage-hosts ${each.id}'),
                         style: small,
                       ),
@@ -189,7 +189,7 @@ class _Families extends StatelessWidget {
 }
 
 String _noteHeading(ReadNoteKind kind) => switch (kind) {
-  ReadNoteKind.notOffered => 'Not offered',
-  ReadNoteKind.notYet => 'Not reported yet',
-  ReadNoteKind.failed => 'Could not be read',
+  ReadNoteKind.notOffered => 'usage.not_offered',
+  ReadNoteKind.notYet => 'usage.not_reported_yet',
+  ReadNoteKind.failed => 'usage.could_not_read',
 };
