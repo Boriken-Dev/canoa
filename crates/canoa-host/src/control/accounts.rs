@@ -20,9 +20,9 @@ use coqui_transport::{Channel, Failure};
 use serde_json::{Map, Value, json};
 
 use super::accounts_rows::{
-    AddParams, Catalog, CatalogParams, EntryPoolRow, EntryRow, KindRow, LoginParams, LoginRow,
-    Notice, OfferParams, Offered, OpenPage, PoolAccount, Progress, ProviderRow, Providers,
-    RemoveParams, Removed, Signed,
+    AddParams, Catalog, CatalogLogin, CatalogParams, EntryPoolRow, EntryRow, KindRow, LoginParams,
+    LoginRow, Notice, OfferParams, Offered, OpenPage, PoolAccount, Progress, ProviderRow,
+    Providers, RemoveParams, Removed, Signed,
 };
 use super::params::{Refusal, read, refusal, reply};
 use super::typed_wire::{Settings as Given, Typed};
@@ -33,6 +33,7 @@ use crate::config::{Config, EntryKind, Layers, Settings};
 use crate::home::Home;
 use crate::secrets::Hub;
 use crate::secrets::ask::{Asked, Asker, METHOD};
+use crate::sources::account_programs;
 
 /// The accounts the host's own configuration names, and what asks the person for a typed value.
 pub(crate) struct Accounts {
@@ -351,18 +352,34 @@ impl Accounts {
             })),
             "accounts/catalog" => {
                 let CatalogParams { provider } = read(method, params)?;
-                let (kinds, logins) =
-                    commands::catalog_of(&config, &provider).map_err(|failed| {
+                let listed =
+                    crate::accounts::providers::find(&config, &provider).map_err(|failed| {
                         if failed.status == 2 {
                             (NOT_FOUND, failed.why)
                         } else {
                             refusal(&failed)
                         }
                     })?;
+                let missing = account_programs::missing_program(&config, &listed);
+                let logins = listed
+                    .offer
+                    .logins
+                    .iter()
+                    .map(|method| {
+                        let missing_program =
+                            missing.filter(|_| account_programs::requires_program(&listed, method));
+                        CatalogLogin {
+                            method: Typed(method.clone()),
+                            unavailable: missing_program
+                                .map(|program| format!("{program} is not installed")),
+                            missing_program: missing_program.map(str::to_owned),
+                        }
+                    })
+                    .collect();
                 Ok(reply(&Catalog {
                     provider,
-                    kinds: kinds.into_iter().map(Typed).collect(),
-                    logins: logins.into_iter().map(Typed).collect(),
+                    kinds: listed.offer.kinds.into_iter().map(Typed).collect(),
+                    logins,
                 }))
             }
             "accounts/list" => {

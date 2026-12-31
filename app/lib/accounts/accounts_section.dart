@@ -13,6 +13,7 @@ import '../providers/provider_catalog.dart';
 import '../settings/network_routes.dart';
 import '../settings/settings_row.dart';
 import '../sources/source_icons.dart';
+import '../store/programs.dart';
 import 'account_models.dart';
 import 'account_screens.dart';
 import 'accounts_controller.dart';
@@ -23,9 +24,10 @@ import 'usage_view.dart';
 /// it, and what the sessions on it last heard of its allowances), with Add account, sign in again, which entries offer it, and
 /// Remove. Management is the host's of this computer: a client on the network only picks among what an entry offers.
 class AccountsSection extends StatefulWidget {
-  const AccountsSection({super.key, required this.controller, this.routes});
+  const AccountsSection({super.key, required this.controller, this.routes, this.programs});
 
   final AccountsController controller;
+  final ProgramStores? programs;
 
   /// The host's network routes, which an account may be given one of for its own requests; null where there is no host to ask.
   final NetworkRoutes? routes;
@@ -60,7 +62,7 @@ class _AccountsSectionState extends State<AccountsSection> {
   }
 
   Future<void> _add(String provider) async {
-    await showCanoaAccountDialog(context, _accounts, provider: provider);
+    await showCanoaAccountDialog(context, _accounts, provider: provider, programs: widget.programs);
     if (mounted) unawaited(_accounts.refresh());
   }
 

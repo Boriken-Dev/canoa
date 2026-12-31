@@ -864,6 +864,7 @@ pub(crate) fn add_with(
             describe_methods(methods)
         )));
     };
+    crate::sources::account_programs::check(cfg.config, &listed, method)?;
     check_inputs(method, inputs)?;
     let accounts = accounts_of(cfg)?;
     let outcome = signer(&accounts, &Signing::from(&listed), &method.id)?;
@@ -998,6 +999,7 @@ pub(crate) fn login_with(
                 .join(", ")
         )));
     };
+    crate::sources::account_programs::check(cfg.config, &listed, method)?;
     check_inputs(method, inputs)?;
     let accounts = accounts_of(cfg)?;
     let _lease = accounts.exclusive(&account.id).map_err(refused)?;
@@ -1098,15 +1100,6 @@ pub(crate) fn remove_with(cfg: Cfg<'_>, name: &str) -> Result<(), Failed> {
     }
     drop(lease);
     Ok(())
-}
-
-/// The kinds and the sign-in methods the account provider `provider` offers, and no other provider's.
-pub(crate) fn catalog_of(
-    config: &Config,
-    provider: &str,
-) -> Result<(Vec<AccountKindInfo>, Vec<LoginMethodInfo>), Failed> {
-    let listed = providers::find(config, provider)?;
-    Ok((listed.offer.kinds, listed.offer.logins))
 }
 
 /// Runs a sign-in whose prompts a [`Relay`] carries, for a caller that shows them itself.

@@ -15,6 +15,8 @@ use canoa::preset::SourcePreset as Preset;
 use crate::config::{Config, Entry};
 use crate::store::shelf::{Current, ProgramDir, Shelf};
 
+pub(crate) mod account_programs;
+
 /// One source the host serves, and what it needs that this computer lacks.
 pub(crate) struct Source {
     pub(crate) entry: Entry,

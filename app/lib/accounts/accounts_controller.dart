@@ -225,9 +225,9 @@ class AccountsController extends ChangeNotifier implements SignInHost {
       AccountProviderInfo(id: each.id, title: each.label, description: each.info.description, unavailable: each.info.unavailable),
   ];
 
-  /// What the host last said of each kind and sign-in method of the account provider [provider], asked once.
+  /// The current sign-in methods, which can change when a program is installed or removed.
   @override
-  Future<AccountCatalog> catalog(String provider) async => _catalogs[provider] ??= _usableFromHere(await host.catalog(provider));
+  Future<AccountCatalog> catalog(String provider) async => _catalogs[provider] = _usableFromHere(await host.catalog(provider));
 
   /// A method that opens no page does nothing on the host's screen (what it asks comes to this app), so it is used from wherever
   /// the person is, whether or not its provider marks it so.

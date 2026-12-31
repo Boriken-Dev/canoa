@@ -117,7 +117,17 @@ pub(super) struct Providers {
 pub(super) struct Catalog {
     pub provider: String,
     pub kinds: Vec<Typed<AccountKindInfo>>,
-    pub logins: Vec<Typed<LoginMethodInfo>>,
+    pub logins: Vec<CatalogLogin>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub(super) struct CatalogLogin {
+    #[serde(flatten)]
+    pub method: Typed<LoginMethodInfo>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unavailable: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub missing_program: Option<String>,
 }
 
 /// What `accounts/list` answers.

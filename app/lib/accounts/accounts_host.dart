@@ -7,6 +7,7 @@ import '../acp/link_secret.dart';
 import '../brand.dart';
 import '../desktop/control_client.dart';
 import '../desktop/host_control.dart';
+import '../l10n/app_text.dart';
 import '../providers/provider_catalog.dart';
 import '../usage/key_spending.dart';
 import 'account_models.dart';
@@ -101,7 +102,22 @@ final class ControlAccountsHost implements AccountsHost {
   }
 
   @override
-  Future<AccountCatalog> catalog(String provider) async => AccountCatalog.fromJson(await _call('accounts/catalog', {'provider': provider}));
+  Future<AccountCatalog> catalog(String provider) async {
+    final result = await _call('accounts/catalog', {'provider': provider});
+    if (result case {'logins': final List logins}) {
+      return AccountCatalog.fromJson({
+        ...result as Map,
+        'logins': [
+          for (final login in logins)
+            if (login case {'missing_program': final String title})
+              {...login, 'unavailable':AppText.current('accounts.program_missing', {'name': title})}
+            else
+              login,
+        ],
+      });
+    }
+    return AccountCatalog.fromJson(result);
+  }
 
   @override
   Future<List<AccountInfo>> list() async {
@@ -218,7 +234,11 @@ final class ControlAccountsHost implements AccountsHost {
           run.done(made.name);
         }
       } on ControlFailed catch (error) {
-        run.fail(error.message);
+        const missingAddress = ' showed no address to open';
+        final message = error.message;
+        run.fail(message.endsWith(missingAddress)
+            ? AppText.current('accounts.no_address', {'name': message.substring(0, message.length - missingAddress.length)})
+            : message);
       } on Object catch (error) {
         // A cancel closes the link, which ends the request with an error that is not news.
         if (run.running) run.fail('$error');

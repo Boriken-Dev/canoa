@@ -614,7 +614,7 @@ class _SessionPickerState extends State<SessionPicker> {
             avatar: const Icon(Icons.add, size: 16),
             label: const Text('Add account…'),
             onPressed: () async {
-              await showCanoaAccountDialog(context, accounts, provider: accounts.accountProviders.where((each) => each.agent == harness).firstOrNull?.id);
+              await showCanoaAccountDialog(context, accounts, provider: accounts.accountProviders.where((each) => each.agent == harness).firstOrNull?.id, programs: session.host == null ? kit.programs : null);
               unawaited(accounts.refresh());
             },
           ),

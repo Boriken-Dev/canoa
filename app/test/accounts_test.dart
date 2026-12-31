@@ -11,6 +11,7 @@ import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/ledger/session_ledger.dart';
 import 'package:canoa/session_store.dart';
 import 'package:canoa/sources/sources.dart';
+import 'package:canoa/store/programs.dart';
 import 'package:coqui_acp/secret.dart';
 import 'package:coqui_acp_chat_ui/accounts.dart';
 import 'package:material_ui/material_ui.dart';
@@ -22,6 +23,7 @@ import 'fixtures/providers_fixture.dart' show providersOf;
 import 'fixtures/secret_host.dart' show until;
 import 'fixtures/guatiao_fixture.dart';
 import 'fixtures/removal.dart';
+import 'fixtures/store_link.dart' show FakeStore, FakeStoreHost, planOf;
 
 const _canary = 'sk-ant-CANARY-4f9a2c71e8d0';
 
@@ -45,7 +47,7 @@ AccountsController _controller(
   );
 }
 
-Future<void> _show(WidgetTester tester, AccountsController controller) async {
+Future<void> _show(WidgetTester tester, AccountsController controller, {ProgramStores? programs}) async {
   tester.view.physicalSize = const Size(900, 1400);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -53,7 +55,7 @@ Future<void> _show(WidgetTester tester, AccountsController controller) async {
     MaterialApp(
       home: Scaffold(
         body: SingleChildScrollView(
-          child: AccountsSection(controller: controller),
+          child: AccountsSection(controller: controller, programs: programs),
         ),
       ),
     ),
@@ -745,6 +747,60 @@ void main() {
       findsOneWidget,
     );
     expect(find.byKey(const Key('account-done')), findsOneWidget);
+  });
+
+  testWidgets('an unanswered sign-in says it is still waiting for the program', (tester) async {
+    final host = FakeAccountsHost();
+    await _show(tester, _controller(host));
+    await tester.tap(find.byKey(const Key('add-account-claude_accounts')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('account-start')));
+    await tester.pump();
+    expect(find.text('Still waiting for the sign-in program to respond'), findsOneWidget);
+    host.signIns.single.showPage(const SignInPage(url: 'https://example.test'));
+    await tester.pump();
+    expect(find.text('Still waiting for the sign-in program to respond'), findsNothing);
+  });
+
+  testWidgets('a missing program can be installed without blocking a program-free key', (tester) async {
+    final host = FakeAccountsHost();
+    host.catalogs['claude'] = {
+      ...claudeCatalog,
+      'logins': [
+        for (final method in claudeCatalog['logins'] as List<Map<String, Object>>)
+          if (method['produces'] == 'claude-login')
+            {...method, 'unavailable': 'Claude is not installed'}
+          else
+            method,
+      ],
+    };
+    final store = FakeStoreHost([
+      FakeStore('one_store', title: 'Program One', serves: [{'provider': 'claude'}], latest: '1.0.0',
+        plan: {'install': planOf('install', '1.0.0')}),
+    ])..afterApply = (_, _) => host.catalogs['claude'] = claudeCatalog;
+    final programs = store.programs();
+    addTearDown(programs.dispose);
+    await _show(tester, _controller(host), programs: programs);
+    await tester.tap(find.byKey(const Key('add-account-claude_accounts')));
+    await tester.pumpAndSettle();
+    final subscription = find.byKey(const Key('login-method subscription'));
+    expect(tester.widget<RadioListTile<String>>(subscription).enabled, isFalse);
+    expect(tester.widget<RadioListTile<String>>(find.byKey(const Key('login-method api-key'))).enabled, isTrue);
+    final more = find.byKey(const Key('account-more'));
+    await tester.ensureVisible(more);
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    final install = find.byKey(const Key('account-install'));
+    expect(install, findsOneWidget);
+    await tester.ensureVisible(install);
+    await tester.tap(install);
+    final close = find.byKey(const Key('program-close'));
+    await until(tester, close);
+    await tester.tap(close);
+    await tester.pumpAndSettle();
+    expect(tester.widget<RadioListTile<String>>(subscription).enabled, isTrue);
+    expect(store.calls, contains('store/apply one_store'));
+    expect(host.signIns, isEmpty);
   });
 
   testWidgets(

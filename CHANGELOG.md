@@ -784,6 +784,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 - **Signing in to Grok shows its page again.** Adding a Grok account waited with nothing to open until it timed out, with a code or with a browser. It shows the page now, and the code where there is one.
+- Add account explains when a sign-in method needs an uninstalled program. Open **More** to install it from the Store and return to the account provider. Sign-in says when it is still waiting for a response and names the program if it times out before showing its page. The host logs whether a page was shown.
 - Queued Store installs name the job ahead of them. The host logs the action, program, version, outcome and reason when Store jobs end.
 - **Every page on a phone has a way out.** For you, Hosts, Terminal, Usage and Secrets had no button that opens the navigation in a narrow window. Every section has it now, from the first frame, and Android's Back goes to the section you came from, then to Conversations, instead of leaving the page.
 - **A zoomed page can be moved on a phone.** With Chrome's "Desktop site", or any zoom the browser made, the page stayed where it was, often blank, since the app took every touch. While only a part of the page is in view, a finger now pans it and a pinch brings it back; at fit nothing changes.

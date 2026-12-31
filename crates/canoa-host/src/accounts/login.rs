@@ -6,7 +6,7 @@
 )]
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::{cell::RefCell, fmt};
 
 use coqui_acp_api::guatiao::library::ProviderError;
@@ -108,22 +108,35 @@ fn logged(
         inner: interaction,
         what: what.clone(),
         forms: AtomicUsize::new(0),
+        showed_address: AtomicBool::new(false),
     });
-    let result = run(asked.clone());
+    let mut result = run(asked.clone());
+    let forms = asked.forms.load(Ordering::Relaxed);
+    let showed_address = asked.showed_address.load(Ordering::Relaxed);
+    let stopped = asked.cancelled();
+    if let Err(error) = &mut result
+        && error.1 == "timed out"
+        && !showed_address
+        && forms == 0
+        && !stopped
+        && let Some(program) = crate::sources::account_programs::address_program(signing, method)
+    {
+        error.0 = format!("{program} showed no address to open");
+    }
     match &result {
         Ok(outcome) => tracing::info!(
-            "sign-in of {what} ended with a {} account after {} forms",
+            showed_address,
+            "sign-in of {what} ended with a {} account after {forms} forms",
             outcome.kind,
-            asked.forms.load(Ordering::Relaxed)
         ),
         Err(error) => tracing::info!(
-            "sign-in of {what} ended without an account ({}) after {} forms",
-            if asked.cancelled() {
+            showed_address,
+            "sign-in of {what} ended without an account ({}) after {forms} forms",
+            if stopped {
                 "cancelled"
             } else {
                 error.1.as_str()
             },
-            asked.forms.load(Ordering::Relaxed)
         ),
     }
     result
@@ -160,6 +173,7 @@ struct Asked {
     inner: Arc<dyn Interaction>,
     what: String,
     forms: AtomicUsize,
+    showed_address: AtomicBool,
 }
 
 impl Interaction for Asked {
@@ -168,6 +182,7 @@ impl Interaction for Asked {
     }
 
     fn open_url(&self, open: &OpenUrl) {
+        self.showed_address.store(true, Ordering::Relaxed);
         self.inner.open_url(open);
     }
 

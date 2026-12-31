@@ -15,7 +15,7 @@ use coqui_acp_api::{
     LoginForm, LoginOutcome, LoginPrompter, LoginRequest, OpenUrl, ProcessSpawner, SpawnSpec,
 };
 
-use super::{Interaction, sign_in};
+use super::{Interaction, SignInError, logged, sign_in};
 use crate::accounts::Accounts;
 use crate::accounts::commands::Signing;
 use crate::accounts::store::FileStore;
@@ -117,7 +117,11 @@ impl AccountProvider for Printing {
     }
 
     fn offers(&self) -> Result<AccountOffer, ProviderError> {
-        Ok(AccountOffer::new())
+        let mut method = coqui_acp_api::LoginMethodInfo::new("browser", "Browser", "stand-in");
+        method.steps.push(coqui_acp_api::OPEN_URL.to_owned());
+        let mut offer = AccountOffer::new();
+        offer.logins.push(method);
+        Ok(offer)
     }
 
     fn provides(&self, _: AccountRef) -> Result<Vec<String>, ProviderError> {
@@ -191,6 +195,31 @@ impl AccountProvider for Printing {
             self.printed(&spawner)?,
         ))
     }
+}
+
+#[test]
+fn a_sign_in_that_times_out_before_an_address_names_the_program() {
+    let provider = Printing(None);
+    let makers = Makers::default();
+    let signing = Signing {
+        provider: &provider,
+        makers: &makers,
+        account: None,
+    };
+    let timeout = || {
+        Err(SignInError(
+            "sign-in timed out".to_owned(),
+            "timed out".to_owned(),
+        ))
+    };
+    let error = logged(&signing, "browser", Arc::new(Mute), |_| timeout()).expect_err("no page");
+    assert_eq!(error.to_string(), "Printing showed no address to open");
+    let error = logged(&signing, "browser", Arc::new(Mute), |interaction| {
+        interaction.open_url(&OpenUrl::new("https://example.test"));
+        timeout()
+    })
+    .expect_err("a page was shown");
+    assert_eq!(error.to_string(), "sign-in timed out");
 }
 
 const ROUTES: &str = "[network.routes.corp]\nprovider = \"manual\"\nsettings = { all_proxy = \"http://corp-proxy.test:3128\" }\n";

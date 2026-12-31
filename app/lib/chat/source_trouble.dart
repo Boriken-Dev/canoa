@@ -98,7 +98,7 @@ Future<void> actOnTrouble(BuildContext context, SessionStore store, ComposerKit 
     case TroubleKind.signIn:
       final accounts = kit.accountsFor(session);
       if (accounts == null || !context.mounted) return;
-      await showCanoaAccountDialog(context, accounts, provider: accounts.accountProviders.where((each) => each.agent == trouble.source.harness).firstOrNull?.id);
+      await showCanoaAccountDialog(context, accounts, provider: accounts.accountProviders.where((each) => each.agent == trouble.source.harness).firstOrNull?.id, programs: session?.host == null ? kit.programs : null);
       unawaited(accounts.refresh());
     case TroubleKind.failed:
       break;
