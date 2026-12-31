@@ -1382,7 +1382,10 @@ Exit status:
   11  not started: the agent never took its task, so nothing was done and it may be begun again
   12  a wait could not read the runs for a minute (the runs go on)
   13  stopped half way: the turn ended after a tool call with no final message, or the reply lacks the --ends-with word
+  14  stopped by the provider's policy: handed to no other agent, account or model, so whoever started the run decides
 ```
+
+A turn that fails says why in the agent's own words, on standard error and in `task ID`. A harness run by the host also names the failure: its own name for the error and its kind follow the words, and `task ID --json` has them as `failure` (`message`, `name`, `kind`, `http_status`, `details`; each but `message` only when the harness said it). Words that only mention a limit do not make such a failure one: a run moves to another member for the limit the harness reports. When the provider's policy stopped the turn (`kind` `policy`), the run fails with status 14 and the provider's sentence, and stays on the member it ran on. A session in the app that fails on such a turn is not moved to another account either.
 
 A turn that ends on a usage limit is never completed. When no member goes on with it (`retry_task = false`, or none has room), the run fails with status 10: `why`, in `--json` and on standard error, names the login, what ran out and when it refills. What the agent had written before is kept as the artifact `progress`, which `task ID` shows; it is not the reply, and the limit's own words are in no reply, artifact or output. A turn that ends in any other refusal fails the run with status 1.
 

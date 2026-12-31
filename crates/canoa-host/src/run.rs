@@ -65,6 +65,11 @@ pub(crate) const STOPPED_SHORT: &str = "stopped_half_way";
 pub(crate) const STOPPED_SHORT_WHY: &str = "stopped half way";
 /// The `last_kind` of a run that failed for lack of usage.
 pub(crate) const USED_UP: &str = "used_up";
+/// The provider's policy stopped the agent's turn.
+pub(crate) const EXIT_POLICY: i32 = 14;
+/// The row's `last_kind` and `why` of such a run.
+pub(crate) const POLICY: &str = "policy";
+pub(crate) const POLICY_WHY: &str = "stopped by the provider's policy";
 
 /// How `canoa run` and `canoa task` end: the one table, which `--help` prints and the docs repeat line for line.
 pub(crate) const EXIT_CODES: &str = "Exit status:
@@ -81,7 +86,8 @@ pub(crate) const EXIT_CODES: &str = "Exit status:
   10  out of usage: the run ran out and no member of the role could go on (a run that never began for lack of room is 4)
   11  not started: the agent never took its task, so nothing was done and it may be begun again
   12  a wait could not read the runs for a minute (the runs go on)
-  13  stopped half way: the turn ended after a tool call with no final message, or the reply lacks the --ends-with word";
+  13  stopped half way: the turn ended after a tool call with no final message, or the reply lacks the --ends-with word
+  14  stopped by the provider's policy: handed to no other agent, account or model, so whoever started the run decides";
 
 /// What [`EXIT_CODES`] says `status` means, from its table.
 pub(crate) fn exit_meaning(status: i32) -> Option<&'static str> {
@@ -159,6 +165,7 @@ pub(crate) mod refusal {
 /// | `failed` | `used_up` | 10 |
 /// | `failed` | `not_started` | 11 |
 /// | `failed` | `stopped_half_way` | 13 |
+/// | `failed` | `policy` | 14 |
 /// | `rejected` | `refused`, or none said | 2 |
 /// | `lost` | | 3 |
 /// | `rejected` | `no_room` | 4 |
@@ -172,6 +179,7 @@ pub(crate) fn exit_of(state: &str, last_kind: Option<&str>) -> Option<i32> {
         (state::FAILED, Some(USED_UP)) => Some(EXIT_USED_UP),
         (state::FAILED, Some(NOT_STARTED)) => Some(EXIT_NOT_STARTED),
         (state::FAILED, Some(STOPPED_SHORT)) => Some(EXIT_STOPPED_SHORT),
+        (state::FAILED, Some(POLICY)) => Some(EXIT_POLICY),
         (state::FAILED, _) => Some(EXIT_FAILED),
         (state::LOST, _) => Some(EXIT_LOST),
         (state::INPUT_REQUIRED, _) => Some(EXIT_INPUT),

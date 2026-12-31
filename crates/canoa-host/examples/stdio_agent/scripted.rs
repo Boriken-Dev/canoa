@@ -12,7 +12,8 @@
 //! prompt `quota N` sets its five-hour window to N thousandths used (exhausted at 1000) and tells a client that asked;
 //! `--usage-claims=ID` makes it report under that account instead of the one it was given. `--name=` and `--version=` are what
 //! it says of itself, and `--no-reopen` leaves out session/load and session/list. A prompt `fail TEXT` is answered with a
-//! JSON-RPC error whose message is TEXT, `fail-data TEXT` with a plain message and TEXT in the error's data, and `refuse TEXT`
+//! JSON-RPC error whose message is TEXT, `fail-data TEXT` with a plain message and TEXT in the error's data, `fail-turn JSON`
+//! with the error a harness answers a failed turn with (JSON is its `TurnFailure`), and `refuse TEXT`
 //! says TEXT and ends the turn `refusal`: how a limit reaches a client from an agent that reports no usage. `--limit=TEXT` answers every prompt
 //! as `fail TEXT` does, an agent that is out of usage. `--system-prompt`
 //! says it takes a system prompt with a new session and notes the one it is given, as the session's `system`.
@@ -67,6 +68,7 @@ use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use coqui_acp_api::{FAILURE_META_KEY, TurnFailure};
 use serde_json::{Map, Value, json};
 
 /// How the person answered a permission request.
@@ -289,6 +291,22 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 const BRIEFING: &str = "Environments available in this session";
 /// What the host tells a run's agent of its task tools starts with this.
 const TASK_GUIDE: &str = "Task tools of this run";
+
+/// The error of a turn that says why it failed: the failure's words, and the failure itself in `data._meta`. `said` starts
+/// with the `TurnFailure` as JSON.
+fn turn_failed(said: &str) -> Option<Value> {
+    let failure = serde_json::Deserializer::from_str(said)
+        .into_iter::<TurnFailure>()
+        .next()?
+        .ok()?;
+    let message = failure.message.clone();
+    let mut meta = Map::new();
+    meta.insert(
+        FAILURE_META_KEY.to_owned(),
+        serde_json::to_value(failure).ok()?,
+    );
+    Some(json!({"code": -32603, "message": message, "data": {"_meta": meta}}))
+}
 
 /// The text blocks of a prompt, joined, but for the host's briefing.
 fn prompt_text(blocks: &Value) -> String {
@@ -1717,6 +1735,7 @@ impl Shared {
                             text.strip_prefix("fail ")
                                 .map(|said| json!({"code": -32603, "message": said}))
                         })
+                        .or_else(|| text.strip_prefix("fail-turn ").and_then(turn_failed))
                         .or_else(|| {
                             text.strip_prefix("fail-data ").map(|said| {
                                 json!({"code": -32603, "message": "Internal error", "data": {"details": said}})

@@ -19,6 +19,7 @@
 //! reset has not passed, since a gateway may accept one request in a window it refused the one before.
 
 use alloc::borrow::ToOwned;
+use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::{String, ToString};
 use alloc::sync::Arc;
@@ -27,10 +28,11 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use coqui_acp_api::{
-    DEFAULT_LIMIT_PHRASES, LimitHit, Source, USAGE_CAPABILITY, USAGE_METHOD, USAGE_NOTIFICATION,
-    USAGE_VERSION, UsageReport, infer_limit,
+    DEFAULT_LIMIT_PHRASES, FAILURE_META_KEY, LIMIT_META_KEY, LimitHit, Source, TurnFailure,
+    USAGE_CAPABILITY, USAGE_METHOD, USAGE_NOTIFICATION, USAGE_VERSION, UsageReport, infer_limit,
 };
 use coqui_transport::Failure;
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::limits::{Asking, Context, Gate, META_KEY};
@@ -76,6 +78,18 @@ pub(crate) struct TurnEnded {
     pub(crate) cost_micros: Option<u64>,
     /// What the agent put in the answer's `_meta`.
     pub(crate) meta: Option<Value>,
+    /// Why the agent said the turn failed.
+    pub(crate) failure: Option<TurnFailure>,
+}
+
+/// Why a turn failed, as the error of its prompt says in `data._meta`, and the limit said beside it, when one is.
+pub(crate) fn turn_failure(error: &Value) -> Option<(TurnFailure, Option<Box<LimitHit>>)> {
+    let meta = error.get("data")?.get("_meta")?;
+    let failure = TurnFailure::deserialize(meta.get(FAILURE_META_KEY)?).ok()?;
+    let limit = meta
+        .get(LIMIT_META_KEY)
+        .and_then(|hit| Box::<LimitHit>::deserialize(hit).ok());
+    Some((failure, limit))
 }
 
 /// Something that wants to hear each turn of an entry's sessions end, such as the roles that move a session when its usage runs out.

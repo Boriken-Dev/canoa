@@ -17,6 +17,7 @@ use clap::{Args, Subcommand};
 use coqui_a2a::model::{
     Artifact, CancelTaskRequest, SendMessageResponse, StreamResponse, SubscribeToTaskRequest, Task,
 };
+use coqui_acp_api::TurnFailure;
 use coqui_peer_webcrypto::PeerId;
 use serde::Serialize;
 use serde_json::Value;
@@ -668,10 +669,25 @@ fn why_of(row: &Run, shown: &str, task: Option<&Task>) -> String {
             canoa::brand::PROGRAM,
             row.id
         )),
+        // The status message says the policy stopped it, in the provider's words.
+        (Some(runs::POLICY_WHY), Some(reason)) => Some(reason.clone()),
         _ => row.why.clone(),
     };
+    // The harness's own name for the failure and its kind, after the words.
+    let named = task.and_then(runner::failure).map(|failure| {
+        let name = failure.name.map(|name| format!("error {name}"));
+        let kind = failure
+            .kind
+            .map(|kind| format!("kind {}", String::from(kind)));
+        let named: Vec<String> = name.into_iter().chain(kind).collect();
+        named.join(", ")
+    });
     let said = why
         .or(reason)
+        .map(|why| match &named {
+            Some(named) if !named.is_empty() => format!("{why} ({named})"),
+            _ => why,
+        })
         .map(|why| format!(": {}", said::shown(&why)))
         .unwrap_or_default();
     match shown {
@@ -718,6 +734,9 @@ struct Printed<'a> {
     from_agent: Option<FromAgent>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     left_out: Vec<String>,
+    /// Why the agent said its turn failed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    failure: Option<TurnFailure>,
     #[serde(flatten)]
     row: serde_json::Map<String, Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -745,6 +764,7 @@ pub(super) fn row_json(row: &Run, shown: &str) -> Result<String, Failed> {
         replies: task.as_ref().map(runner::replies).unwrap_or_default(),
         from_agent: task.as_ref().map(from_agent),
         left_out: task.as_ref().map(runner::left_out).unwrap_or_default(),
+        failure: task.as_ref().and_then(runner::failure),
         row: fields,
         task,
     };

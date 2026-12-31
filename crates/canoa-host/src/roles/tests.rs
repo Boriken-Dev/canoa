@@ -771,6 +771,21 @@ mod hub {
     }
 
     #[test]
+    fn a_failed_turn_that_says_why_moves_no_session_for_the_limit_words_in_it() {
+        let (hub, told, _history, _dir) = ready();
+        let mut failed = ended(true, "You've hit your usage limit");
+        failed.failure = Some(coqui_acp_api::TurnFailure::new(
+            "You've hit your usage limit",
+        ));
+        hub.run("Claude", &failed);
+        assert!(told.asked.lock().expect("told").is_empty());
+        assert_eq!(
+            hub.hit("Claude/one///", crate::usage_splice::unix_now()),
+            None
+        );
+    }
+
+    #[test]
     fn a_turn_that_used_the_allowance_up_holds_its_member_and_a_later_good_turn_lets_it_go() {
         let (hub, _told, _history, _dir) = ready();
         let now = crate::usage_splice::unix_now();

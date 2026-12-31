@@ -28,6 +28,8 @@ use super::{Conn, ConnInfo, Engine, Principal, Session, lock};
 
 /// The key of a task's metadata that says why it failed for lack of usage.
 pub(crate) const RAN_OUT: &str = "ranOut";
+/// The key of a task's metadata that says why its agent said the turn failed: a `TurnFailure`.
+pub(crate) const FAILURE: &str = "failure";
 /// The key of a run's task's metadata that names the members it left out, which its follow-ups leave out too.
 pub(crate) const LEFT_OUT: &str = "leftOut";
 /// The key of a run's task's metadata that names the word its last message ends with, which its follow-ups must too.
@@ -301,6 +303,12 @@ impl RunSeat {
                 .and_then(|ran_out| serde_json::to_value(ran_out).ok())
             {
                 metadata.insert(RAN_OUT.to_owned(), ran_out);
+            }
+            if let Some(failure) = child
+                .turn_failure()
+                .and_then(|failure| serde_json::to_value(failure).ok())
+            {
+                metadata.insert(FAILURE.to_owned(), failure);
             }
         }
         Some(task)

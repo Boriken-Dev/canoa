@@ -362,11 +362,17 @@ impl Hub {
             .as_ref()
             .and_then(|meta| meta.get(LIMIT_META_KEY))
             .and_then(|hit| serde_json::from_value(hit.clone()).ok());
-        let inferred = infer_limit(&ended.said, &phrases).map(|mut hit| {
-            // The words carry no clock: a wait they name runs from now.
-            hit.observed_at = now;
-            hit
-        });
+        // An agent that says why a turn failed says a limit too: its words are searched for none.
+        let inferred = ended
+            .failure
+            .is_none()
+            .then(|| infer_limit(&ended.said, &phrases))
+            .flatten()
+            .map(|mut hit| {
+                // The words carry no clock: a wait they name runs from now.
+                hit.observed_at = now;
+                hit
+            });
         let how = match (&reported, &inferred) {
             (Some(hit), _) if ended.failed || ended.refused => HowEnded::Limit {
                 until: crate::usage_splice::lapses_at(hit),

@@ -17,7 +17,7 @@ use std::sync::{Mutex, PoisonError};
 use coqui_acp_api::{ModelSpend, Spend, USAGE_NOTIFICATION, UsageReport};
 use serde_json::Value;
 
-use super::{Ends, MAX_OPEN, MAX_SAID, TurnEnded, contains, unix_now};
+use super::{Ends, MAX_OPEN, MAX_SAID, TurnEnded, contains, turn_failure, unix_now};
 use crate::usage_log::{Turn, UsageLog};
 
 #[derive(Debug, Default)]
@@ -338,6 +338,7 @@ impl Tap {
                 cached: used.as_ref().map(|spend| spend.cache_read),
                 cost_micros: used.as_ref().and_then(|spend| spend.cost_micro_usd),
                 meta: answer.pointer("/result/_meta").cloned(),
+                failure: error.and_then(turn_failure).map(|(failure, _)| failure),
             },
         );
     }

@@ -17,7 +17,8 @@ use coqui_a2a::error::A2aError;
 use coqui_a2a::model::{Artifact, Message, Part, Role, TaskState};
 use coqui_a2a::tasks::TaskStore;
 use coqui_acp_api::{
-    DEFAULT_LIMIT_PHRASES, LIMIT_META_KEY, LimitHit, LimitKind, Source, infer_limit, limit_kind_of,
+    DEFAULT_LIMIT_PHRASES, FailureKind, LIMIT_META_KEY, LimitHit, LimitKind, Source, TurnFailure,
+    infer_limit, limit_kind_of,
 };
 use coqui_acp_harness::acp::CHILD_META_KEY;
 use coqui_acp_history::{Body, Document};
@@ -76,6 +77,11 @@ pub(crate) enum Outcome {
     Cancelled,
     /// The work failed.
     Failed(String),
+    /// The turn failed and the agent said why; `reported` is the limit it said beside that, when it did.
+    TurnFailed {
+        failure: Box<TurnFailure>,
+        reported: Option<Box<LimitHit>>,
+    },
     /// The task was refused after its session opened: no mode could be given it.
     Rejected(String),
 }
@@ -477,6 +483,8 @@ pub(crate) struct Child {
     /// The account its connection was given, which of a pool is one of its accounts, for the attempt it is on.
     account: Mutex<Option<String>>,
     ran_out: Mutex<Option<RanOut>>,
+    /// Why the agent said its turn failed, when it ended the task.
+    failure: Mutex<Option<TurnFailure>>,
     cancelling: AtomicBool,
     link: Mutex<Option<Arc<Link>>>,
     /// Ends the task's work when it runs on another machine, where there is no process of ours to end.
@@ -548,6 +556,7 @@ impl Child {
             left_out: Mutex::new(Vec::new()),
             account: Mutex::new(None),
             ran_out: Mutex::new(None),
+            failure: Mutex::new(None),
             cancelling: AtomicBool::new(false),
             link: Mutex::new(None),
             closer: Mutex::new(None),
@@ -688,6 +697,10 @@ impl Child {
     }
 
     /// Why the task failed for lack of usage, when it did.
+    pub(crate) fn turn_failure(&self) -> Option<TurnFailure> {
+        lock(&self.failure).clone()
+    }
+
     pub(crate) fn why_ran_out(&self) -> Option<RanOut> {
         lock(&self.ran_out).clone()
     }
@@ -1459,6 +1472,29 @@ impl RanOut {
 /// The longest part of an agent's last words a task that starts again is told, in characters.
 const LAST_WORDS: usize = 1500;
 
+/// What a request of `method` that ended in `error` came to.
+fn failed_request(method: &str, error: &Value) -> Outcome {
+    if method == "session/prompt"
+        && let Some((failure, reported)) = crate::usage_splice::turn_failure(error)
+    {
+        return Outcome::TurnFailed {
+            failure: Box::new(failure),
+            reported,
+        };
+    }
+    let said = RpcError::deserialize(error)
+        .ok()
+        .and_then(|error| error.message);
+    let said = said.as_deref().unwrap_or("an error");
+    Outcome::Failed(format!("{method} failed: {said}"))
+}
+
+/// The words of a JSON-RPC error.
+#[derive(Deserialize)]
+struct RpcError {
+    message: Option<String>,
+}
+
 /// The limit `said` names that another member helps with, read by the role's phrases or the usual ones. A limit that follows the
 /// work (the conversation does not fit a context window) is not one.
 fn named_limit(said: &str, own: Option<&[String]>) -> Option<Box<LimitHit>> {
@@ -1600,6 +1636,11 @@ fn unfit(child: &Child, outcome: &Outcome) -> Option<String> {
             limit: Some(hit), ..
         } => hit.kind == Some(LimitKind::ContextWindow),
         Outcome::Failed(why) => limit_kind_of(why) == Some(LimitKind::ContextWindow),
+        // What a policy stopped is not tried again.
+        Outcome::TurnFailed { failure, .. } => {
+            failure.kind != Some(FailureKind::Policy)
+                && limit_kind_of(&failure.message) == Some(LimitKind::ContextWindow)
+        }
         _ => false,
     };
     too_long.then(|| "the session does not fit the member's context window".to_owned())
@@ -2083,6 +2124,20 @@ fn settle(
             store.update_status(task, TaskState::Failed, Some(note(&said.join("; "))))
         }
         Outcome::Rejected(why) => store.update_status(task, TaskState::Rejected, Some(note(&why))),
+        Outcome::TurnFailed { failure, .. } => {
+            let why = if failure.kind == Some(FailureKind::Policy) {
+                format!(
+                    "the provider's policy stopped the turn, and it was handed to no other agent, account or model: {}",
+                    failure.message
+                )
+            } else {
+                failure.message.clone()
+            };
+            *lock(&child.failure) = Some(*failure);
+            let mut said = vec![why];
+            said.extend(child.turn_notes());
+            store.update_status(task, TaskState::Failed, Some(note(&said.join("; "))))
+        }
     };
     // A task cancelled meanwhile is already over, and says so.
     drop(ended);
@@ -2724,12 +2779,19 @@ impl Work<'_> {
         self.child.leave_running(open);
     }
 
-    /// A request that ended in an error whose words name a limit: the work ended on the limit, not on a fault.
+    /// A request that ended in an error on a limit: the work ended on the limit, not on a fault. An agent that says why its
+    /// turn failed says a limit too, so its words are searched for none, and what a policy stopped is never one.
     fn ended_by_error(&mut self, outcome: Outcome) -> Outcome {
-        let Outcome::Failed(why) = &outcome else {
-            return outcome;
+        let hit = match &outcome {
+            Outcome::Failed(why) => named_limit(why, self.phrases),
+            Outcome::TurnFailed { failure, reported }
+                if failure.kind != Some(FailureKind::Policy) =>
+            {
+                reported.clone().filter(|hit| hit.can_continue())
+            }
+            _ => None,
         };
-        let Some(hit) = named_limit(why, self.phrases) else {
+        let Some(hit) = hit else {
             return outcome;
         };
         self.leave_open();
@@ -2827,7 +2889,10 @@ impl Work<'_> {
     /// Sends a request and reads until its answer, serving what the agent asks meanwhile.
     fn call(&mut self, method: &str, params: Value) -> Result<Value, Outcome> {
         let answered = self.ask(method, params);
-        self.failed |= matches!(answered, Err(Outcome::Failed(_)));
+        self.failed |= matches!(
+            answered,
+            Err(Outcome::Failed(_) | Outcome::TurnFailed { .. })
+        );
         answered
     }
 
@@ -2857,13 +2922,7 @@ impl Work<'_> {
                             self.record_spending(&message);
                         }
                         return match message.get("error") {
-                            Some(error) => Err(Outcome::Failed(format!(
-                                "{method} failed: {}",
-                                error
-                                    .get("message")
-                                    .and_then(Value::as_str)
-                                    .unwrap_or("an error")
-                            ))),
+                            Some(error) => Err(failed_request(method, error)),
                             None => Ok(message.get("result").cloned().unwrap_or(Value::Null)),
                         };
                     }

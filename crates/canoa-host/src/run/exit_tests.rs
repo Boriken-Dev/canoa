@@ -18,6 +18,7 @@ fn each_ending_has_its_status_and_the_reason_a_start_was_refused_decides_it() {
     let cases = [
         (state::COMPLETED, None, Some(0)),
         (state::FAILED, None, Some(1)),
+        (state::FAILED, Some(super::POLICY), Some(14)),
         (state::REJECTED, Some(refusal::REFUSED), Some(2)),
         (state::REJECTED, None, Some(2)),
         (state::LOST, None, Some(3)),
@@ -152,6 +153,7 @@ fn the_exit_table_is_one_and_the_docs_say_it_line_for_line() {
         super::EXIT_NOT_STARTED,
         super::EXIT_UNREADABLE,
         super::EXIT_STOPPED_SHORT,
+        super::EXIT_POLICY,
     ];
     let lines: Vec<&str> = super::EXIT_CODES.lines().skip(1).collect();
     assert_eq!(lines.len(), codes.len(), "{}", super::EXIT_CODES);

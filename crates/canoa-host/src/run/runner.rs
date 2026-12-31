@@ -21,6 +21,7 @@ use coqui_a2a::model::{
     SendMessageResponse, Task, TaskState,
 };
 use coqui_a2a::{Agent as _, Caller, Watch};
+use coqui_acp_api::{FailureKind, TurnFailure};
 use coqui_peer::storage::Folder;
 use coqui_peer_webcrypto::TrustStore;
 use serde::{Deserialize, Serialize};
@@ -28,7 +29,7 @@ use serde_json::{Map, Value};
 
 use super::records::{self, Run, Runs, state};
 use crate::config::{Config, EntryKind, RoleConfig, RoleMember};
-use crate::delegate::run::{RAN_OUT, RanOut, RunRule, RunSeat, UNANSWERED, Unanswered};
+use crate::delegate::run::{FAILURE, RAN_OUT, RanOut, RunRule, RunSeat, UNANSWERED, Unanswered};
 use crate::serve::{ServeOptions, Serving, Stopper};
 
 /// How often the runner looks at its task.
@@ -522,6 +523,11 @@ fn stopped_short(task: &Task) -> bool {
         .is_some_and(|metadata| metadata.contains_key(crate::delegate::run::STOPPED_SHORT))
 }
 
+/// Why the agent said the task's turn failed, from its metadata.
+pub(crate) fn failure(task: &Task) -> Option<TurnFailure> {
+    TurnFailure::deserialize(task.metadata.as_ref()?.get(FAILURE)?).ok()
+}
+
 /// Why a task failed for lack of usage, from its metadata.
 fn ran_out(task: &Task) -> Option<RanOut> {
     let kept = task.metadata.as_ref()?.get(RAN_OUT)?;
@@ -956,6 +962,11 @@ pub(crate) fn drive(
                     if let Some(ran_out) = ran_out(&task) {
                         row.last_kind = Some(super::USED_UP.to_owned());
                         row.why = Some(used_up_line(row.login.as_deref(), &ran_out));
+                    } else if failure(&task)
+                        .is_some_and(|failure| failure.kind == Some(FailureKind::Policy))
+                    {
+                        row.last_kind = Some(super::POLICY.to_owned());
+                        row.why = Some(super::POLICY_WHY.to_owned());
                     } else if not_started(&task) {
                         row.last_kind = Some(super::NOT_STARTED.to_owned());
                         row.why = Some(super::NOT_STARTED_WHY.to_owned());
