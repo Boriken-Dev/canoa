@@ -11,7 +11,7 @@ import 'package:canoa/chat/inspector.dart';
 import 'package:canoa/chat/git_changes.dart' show ChangeScope;
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/theme/look.dart';
-import 'package:canoa/usage/chart.dart';
+import 'package:caney/plots.dart' show BarPlot;
 import 'package:canoa/usage/spend_model.dart';
 import 'package:canoa/usage/usage_model.dart';
 import 'package:canoa/usage/usage_section.dart';
@@ -144,7 +144,7 @@ Future<void> _pump(WidgetTester tester, UsageController usage, {Size size = cons
 String _tile(WidgetTester tester, String label) =>
     tester.widgetList<Text>(find.descendant(of: find.byKey(Key('spend-total $label')), matching: find.byType(Text))).map((text) => text.data).join('|');
 
-String _chart(WidgetTester tester) => tester.widget<UsageBarChart>(find.byType(UsageBarChart)).description;
+String _chart(WidgetTester tester) => tester.widget<BarPlot>(find.byType(BarPlot)).label;
 
 Future<void> _setRange(WidgetTester tester, SpendRange range) async {
   await tester.ensureVisible(find.byKey(Key('spend-range ${range.name}')));

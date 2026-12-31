@@ -1,14 +1,13 @@
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
+import 'package:caney/pictures.dart' show AppPicture;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:coqui_aos/coqui_aos.dart' as aos;
 
 /// An overlay's or a catalog's icon as AOS lets a store show one: PNG or WebP only, its size and the dimensions in its
-/// header checked against [limits] before anything decodes it, decoded at no more than twice [size] on a side, and
-/// shown as the still pixels of its first frame. Anything refused or undecodable shows [OverlayPlaceholder] drawn from
-/// [name], never another image.
+/// header checked against [limits] before anything decodes it, and shown as the still pixels of its first frame. Anything
+/// refused or undecodable shows [OverlayPlaceholder] drawn from [name], never another image.
 class StillIcon extends StatefulWidget {
   const StillIcon({super.key, required this.name, required this.path, required this.bytes, this.size = 40,
       this.limits});
@@ -27,66 +26,35 @@ class StillIcon extends StatefulWidget {
 }
 
 class _StillIconState extends State<StillIcon> {
-  ui.Image? _image;
-  var _generation = 0;
+  /// The bytes to draw, null where there is no icon or AOS refuses it. Held: another list is another picture.
+  late Uint8List? _shown = _accepted();
 
-  @override
-  void initState() {
-    super.initState();
-    _decode();
+  Uint8List? _accepted() {
+    final path = widget.path, bytes = widget.bytes;
+    if (path == null || bytes == null) return null;
+    try {
+      final held = Uint8List.fromList(bytes);
+      aos.readIcon(held, path, widget.limits ?? aos.defaultSettings);
+      return held;
+    } on Object {
+      return null;
+    }
   }
 
   @override
   void didUpdateWidget(StillIcon old) {
     super.didUpdateWidget(old);
-    if (old.bytes != widget.bytes || old.path != widget.path || old.size != widget.size) _decode();
+    if (old.bytes != widget.bytes || old.path != widget.path || old.limits != widget.limits) _shown = _accepted();
   }
 
   @override
-  void dispose() {
-    _generation++;
-    _image?.dispose();
-    super.dispose();
+  Widget build(BuildContext context) {
+    final placeholder = OverlayPlaceholder(name: widget.name, size: widget.size);
+    return SizedBox.square(
+      dimension: widget.size,
+      child: AppPicture.bytes(_shown, animate: false, empty: placeholder, loading: placeholder, failed: (_, _) => placeholder),
+    );
   }
-
-  Future<void> _decode() async {
-    final generation = ++_generation;
-    // Called from initState or didUpdateWidget, so the build that follows no longer paints the image disposed here.
-    final old = _image;
-    _image = null;
-    old?.dispose();
-    final path = widget.path, bytes = widget.bytes;
-    if (path == null || bytes == null) return;
-    try {
-      final header = aos.readIcon(Uint8List.fromList(bytes), path, widget.limits ?? aos.defaultSettings);
-      // The longer side decodes to at most twice the space shown, keeping the aspect ratio.
-      final side = (widget.size * 2).ceil();
-      final wide = header.width >= header.height;
-      final codec = await ui.instantiateImageCodec(Uint8List.fromList(bytes),
-          targetWidth: wide && header.width > side ? side : null,
-          targetHeight: !wide && header.height > side ? side : null);
-      try {
-        final frame = await codec.getNextFrame();
-        if (!mounted || generation != _generation) {
-          frame.image.dispose();
-          return;
-        }
-        setState(() => _image = frame.image);
-      } finally {
-        codec.dispose();
-      }
-    } on Object {
-      if (mounted && generation == _generation) setState(() => _image = null);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => SizedBox.square(
-    dimension: widget.size,
-    child: _image == null
-        ? OverlayPlaceholder(name: widget.name, size: widget.size)
-        : RawImage(image: _image, fit: BoxFit.contain, filterQuality: FilterQuality.medium),
-  );
 }
 
 /// The store's own placeholder for an overlay with no icon it may show: the first letter of its name on a colour taken

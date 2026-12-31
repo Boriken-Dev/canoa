@@ -1,8 +1,8 @@
 import 'dart:async';
 
+import 'package:caney/plots.dart' show BarPlot, BarSeries, PlotAxis;
 import 'package:material_ui/material_ui.dart';
 
-import 'chart.dart';
 import 'spend_model.dart';
 import 'usage_model.dart';
 
@@ -311,13 +311,17 @@ class _Daily extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final small = Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant);
     final byKey = {for (final row in controller.byDay.groups) row.key: row};
-    final bars = [
-      for (final day in _days()) ChartBar(day, byKey[day] == null ? null : metric.chart(byKey[day]!)?.toDouble()),
-    ];
-    final chart = UsageBarChart(
-      bars: bars,
-      format: metric.chartFormat,
-      description: '${metric.name} by day, ${bars.length} days',
+    final days = _days();
+    // A day nothing was recorded on has no bar: it is missing, not zero.
+    final values = [for (final day in days) (byKey[day] == null ? null : metric.chart(byKey[day]!)?.toDouble()) ?? double.nan];
+    final chart = SizedBox(
+      height: 200,
+      child: BarPlot(
+        label: '${metric.name} by day, ${days.length} days',
+        labels: days,
+        series: [BarSeries(values: values)],
+        valueAxis: PlotAxis(format: metric.chartFormat),
+      ),
     );
     final rows = [...controller.byDay.groups]..sort((a, b) => (a.key ?? '').compareTo(b.key ?? ''));
     final table = rows.isEmpty
