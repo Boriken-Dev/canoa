@@ -4372,7 +4372,7 @@
         ".github": 3,
         "docs": 9,
         "example": 145,
-        "test": 653
+        "test": 659
       },
       "deletedFlaggedFiles": [],
       "directories": [
@@ -4399,42 +4399,42 @@
         "mode": "checkout",
         "package": "caney",
         "path": ".",
-        "ref": "76fc3ec62e23eb122eea650602783bd2218570ad",
+        "ref": "9101dc8387e7936d78e67049e0c6f2117bc51751",
         "url": "https://github.com/Boriken-Dev/caney.git"
       },
       {
         "mode": "checkout",
         "package": "caney_core",
         "path": "packages/caney_core",
-        "ref": "76fc3ec62e23eb122eea650602783bd2218570ad",
+        "ref": "9101dc8387e7936d78e67049e0c6f2117bc51751",
         "url": "https://github.com/Boriken-Dev/caney.git"
       },
       {
         "mode": "checkout",
         "package": "caney_forms",
         "path": "packages/caney_forms",
-        "ref": "76fc3ec62e23eb122eea650602783bd2218570ad",
+        "ref": "9101dc8387e7936d78e67049e0c6f2117bc51751",
         "url": "https://github.com/Boriken-Dev/caney.git"
       },
       {
         "mode": "checkout",
         "package": "coqui_acp",
         "path": "bindings/dart/coqui_acp",
-        "ref": "80a4ce1983a26fa932dd89376bcdf60d6ae7ee31",
+        "ref": "a03d1192ee93bf7ce11442e6fe6f712235f00075",
         "url": "https://github.com/Boriken-Dev/coqui-acp.git"
       },
       {
         "mode": "checkout",
         "package": "coqui_acp_chat",
         "path": "bindings/dart/coqui_acp_chat",
-        "ref": "80a4ce1983a26fa932dd89376bcdf60d6ae7ee31",
+        "ref": "a03d1192ee93bf7ce11442e6fe6f712235f00075",
         "url": "https://github.com/Boriken-Dev/coqui-acp.git"
       },
       {
         "mode": "checkout",
         "package": "coqui_acp_chat_ui",
         "path": "bindings/dart/coqui_acp_chat_ui",
-        "ref": "80a4ce1983a26fa932dd89376bcdf60d6ae7ee31",
+        "ref": "a03d1192ee93bf7ce11442e6fe6f712235f00075",
         "url": "https://github.com/Boriken-Dev/coqui-acp.git"
       },
       {
@@ -4650,7 +4650,7 @@
     "require": [],
     "systemPackages": []
   },
-  "sourceCommit": "21acc07e9e325200578fc77f0f112a8f279984f6",
+  "sourceCommit": "225574f9795fe90c771c39adeff2b46e5296e530",
   "trees": {
     "office-js": {
       "commit": "498e88261bc578243d40dd79083953d86f84e7f6",
@@ -8525,7 +8525,7 @@
       "crates": 839,
       "gitSources": 31,
       "lock": "Cargo.lock",
-      "lockSha256": "6f0d8be0d06e95b1e50f1a68c57d357566020af6c611f94e8eac29cca78b41c9"
+      "lockSha256": "e4a1ceb0da65ae4728491ea3377e4e8d4106d755dd35dadf38ea2a10d3713919"
     },
     "crates-wasm-bindgen-cli": {
       "crates": 254,
