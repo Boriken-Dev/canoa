@@ -1,15 +1,18 @@
-// The transcripts of a subagent's thread and of a pop-out window are selection areas of their own: their text can be selected with
+// The transcripts of a subagent's thread, of a pop-out window and of a side chat are selections of their own: their text can be selected with
 // Ctrl+A and copied with Ctrl+C, and what is copied is the transcript's text alone.
 import 'dart:async';
 
 import 'package:canoa/popout/popout_hub.dart';
 import 'package:canoa/session_store.dart';
-import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show SelectableTranscript;
+import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show ChatTranscript, conversationText;
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fixtures/app_fixture.dart';
 import 'fixtures/delegation_scene.dart';
+import 'fixtures/options_agent.dart';
 import 'fixtures/popout_windows.dart';
 import 'fixtures/scripted_agent.dart';
 
@@ -44,9 +47,11 @@ void main() {
     await tester.pump();
     expect(scene.session.openChild, 'c0');
 
-    final transcript = find.byType(SelectableTranscript);
+    final transcript = find.byType(ChatTranscript);
     expect(transcript, findsOneWidget);
-    await tester.tap(find.descendant(of: transcript, matching: find.text('Edit share.dart')));
+    await tester.tap(find.descendant(of: transcript, matching: find.text('Edit share.dart')), kind: PointerDeviceKind.mouse);
+    // The click also opens the card: let it finish.
+    await tester.pump(const Duration(seconds: 1));
     await tester.pump(const Duration(milliseconds: 100));
     await _chord(tester, LogicalKeyboardKey.keyA);
     await _chord(tester, LogicalKeyboardKey.keyC);
@@ -71,13 +76,38 @@ void main() {
     await tester.runAsync(() => hub.moveToNewWindow(session));
     await showLiveWindow(tester, windows.opened.single);
 
-    final transcript = find.byType(SelectableTranscript);
+    final transcript = find.byType(ChatTranscript);
     expect(transcript, findsOneWidget);
-    await tester.tap(find.descendant(of: transcript, matching: find.text('Fix addNumbers')));
+    await tester.tap(find.descendant(of: transcript, matching: find.text('Fix addNumbers')), kind: PointerDeviceKind.mouse);
     await tester.pump(const Duration(milliseconds: 100));
     await _chord(tester, LogicalKeyboardKey.keyA);
     await _chord(tester, LogicalKeyboardKey.keyC);
     expect(_copied, contains('Fix addNumbers'));
     expect(_copied, contains('Reading calc.js.'));
+    final shown = tester.widget<ChatTranscript>(transcript);
+    expect(_copied, conversationText(shown.entries, agentName: shown.agentName, terminals: shown.terminals), reason: 'the transcript and nothing of the window\'s header');
+    expect(shown.agentName, session.agent);
+  });
+
+  testWidgets('a side chat selects all of its transcript and nothing of the dialog around it', (tester) async {
+    final agent = OptionsAgent();
+    final store = SessionStore();
+    await pumpApp(tester, store, linked: agent.openLink);
+    await newSession(tester);
+    await chooseSource(tester, 'Scripted');
+    await send(tester, 'Fix the failing test');
+    await settle(tester);
+    await send(tester, '/btw which file did you read');
+    await settle(tester);
+
+    final transcript = find.descendant(of: find.byKey(const Key('side-chat')), matching: find.byType(ChatTranscript));
+    await tester.tap(find.descendant(of: transcript, matching: find.textContaining('which file did you read')).first, kind: PointerDeviceKind.mouse);
+    await tester.pump(const Duration(milliseconds: 100));
+    await _chord(tester, LogicalKeyboardKey.keyA);
+    await _chord(tester, LogicalKeyboardKey.keyC);
+    final shown = tester.widget<ChatTranscript>(transcript);
+    expect(_copied, conversationText(shown.entries, agentName: shown.agentName, terminals: shown.terminals));
+    expect(_copied, contains('which file did you read'));
+    await finish(tester);
   });
 }

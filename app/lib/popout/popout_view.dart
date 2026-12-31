@@ -162,19 +162,17 @@ class _PopoutChatState extends State<PopoutChat> {
             actions: [TextButton(onPressed: widget.onDock, child: const Text('Close'))],
           ),
         Expanded(
-          // The transcript is its own selection area, apart from any the window sits in.
           child: AttachDrop(
             store: view.store,
             session: view.canoa,
             kit: widget.kit,
-            child: SelectionContainer.disabled(
-              child: chat.ChatTranscript(
-                entries: withAnswers(context, view.canoa, [for (final message in session.messages) chat.ModelEntry(message)], now: view.store.clock()),
-                terminals: _terminals.of(session.terminals),
-                plan: session.plan,
-                working: working,
-                renderers: withWebPictures(widget.renderers),
-              ),
+            child: chat.ChatTranscript(
+              entries: withAnswers(context, view.canoa, [for (final message in session.messages) chat.ModelEntry(message)], now: view.store.clock()),
+              terminals: _terminals.of(session.terminals),
+              plan: session.plan,
+              working: working,
+              agentName: session.agent,
+              renderers: withWebPictures(widget.renderers),
             ),
           ),
         ),

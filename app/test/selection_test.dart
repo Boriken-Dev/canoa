@@ -1,5 +1,6 @@
 // The conversation as text a person can select and copy: Ctrl+A and Ctrl+C there, dragging across messages, the context
 // menu's Copy, the copy buttons on a message and a code block, and the composer's own Ctrl+A.
+import 'package:canoa/brand.dart';
 import 'package:canoa/session_store.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,7 +12,7 @@ import 'fixtures/options_agent.dart';
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 
 /// [text] in the conversation, not in the side list or the header.
-Finder _said(String text) => find.descendant(of: find.byType(SelectableTranscript), matching: find.text(text, findRichText: true));
+Finder _said(String text) => find.descendant(of: find.byType(ChatTranscript), matching: find.text(text, findRichText: true));
 
 /// What the app put on the clipboard last.
 String? _copied;
@@ -53,7 +54,43 @@ void main() {
     await tester.pumpAndSettle();
     await _chord(tester, LogicalKeyboardKey.keyA);
     await _chord(tester, LogicalKeyboardKey.keyC);
-    expect(_copied, 'First question\n\nDone.\n\nHere:\nfinal x = 1;\nfinal y = 2;\n\nSecond question\n\nDone.');
+    final session = tester.widget<ChatTranscript>(find.byType(ChatTranscript));
+    expect(_copied, conversationText(session.entries, agentName: session.agentName, terminals: session.terminals));
+    expect(_copied, startsWith('You\nFirst question\n\n'));
+    expect(_copied, contains('final x = 1;\nfinal y = 2;'));
+    expect(_copied, endsWith('Done.'));
+    await finish(tester);
+  });
+
+  testWidgets('Ctrl+A in the transcript copies nothing of the window around it', (tester) async {
+    await _conversation(tester);
+    await tester.enterText(find.byType(TextField).last, 'draft words');
+    await tester.tap(_said('First question'));
+    await tester.pumpAndSettle();
+    await _chord(tester, LogicalKeyboardKey.keyA);
+    await _chord(tester, LogicalKeyboardKey.keyC);
+    final shown = tester.widget<ChatTranscript>(find.byType(ChatTranscript));
+    expect(_copied, conversationText(shown.entries, agentName: shown.agentName, terminals: shown.terminals));
+    expect(_copied, isNot(contains('draft words')));
+    expect(_copied, isNot(contains(Brand.name)));
+    await finish(tester);
+  });
+
+  testWidgets('a drag that leaves the transcript takes nothing from outside it', (tester) async {
+    await _conversation(tester);
+    await tester.enterText(find.byType(TextField).last, 'draft words');
+    final from = tester.getTopLeft(_said('First question')) + const Offset(1, 4);
+    final gesture = await tester.startGesture(from, kind: PointerDeviceKind.mouse);
+    await tester.pump();
+    // Down past the composer to the window's corner.
+    await gesture.moveTo(const Offset(2, 998));
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
+    await _chord(tester, LogicalKeyboardKey.keyC);
+    expect(_copied, contains('First question'));
+    expect(_copied, isNot(contains('draft words')));
+    expect(_copied, isNot(contains(Brand.name)));
     await finish(tester);
   });
 
@@ -95,7 +132,7 @@ void main() {
     await tester.tap(find.text('Select all'));
     await tester.pumpAndSettle();
     await _chord(tester, LogicalKeyboardKey.keyC);
-    expect(_copied, startsWith('First question'));
+    expect(_copied, startsWith('You\nFirst question'));
     await finish(tester);
   });
 

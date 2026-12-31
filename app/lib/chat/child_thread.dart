@@ -161,8 +161,8 @@ class ChildThreadBody extends StatelessWidget {
       Flexible(flex: 2, child: ChildFacts(task: task, parent: parent, full: full)),
       Expanded(
         flex: 3,
-        // The thread is its own selection area: the one around the screen does not take part in its drag or Select all.
-        child: SelectionContainer.disabled(
+        // The thread's own selection area: a drag or Select all in it takes nothing of the screen around it.
+        child: SelectionArea(
           child: ChatTranscript(
             key: ValueKey('thread-${task.id}'),
             entries: withAnswers(context, session, thread.entries, now: store.clock()),

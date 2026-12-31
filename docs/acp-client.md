@@ -269,15 +269,18 @@ as it is: nothing is left out of a message without saying so.
 
 ## Selecting and copying
 
-The conversation is one selection, across messages, tool cards, code and diffs; the plan and the changes pane are selections
-of their own. Ctrl+A (⌘A) in the conversation selects all of it and Ctrl+C copies it, as text in reading order: an agent's
-Markdown as the text it shows, a code block as its code, a folded thought or summary as its heading. The context menu has
-Copy and Select all. Each message and each code block has a copy button. In the message being written, Ctrl+A selects only
-its text, and the text field keeps its own Cut, Copy and Paste.
+The conversation is one selection, across messages, tool cards, code and diffs; the changes pane is a selection of its own,
+and so are a subagent's thread, a side chat and a conversation in a window of its own. Ctrl+A (⌘A) in the conversation
+selects all of it, the plan and what is scrolled out of sight included, and Ctrl+C copies it in reading order. Where a copy
+goes beyond one entry, each message has who said it on the line before (**You**, or the agent's name) and a blank line sets
+entries apart. A message is copied as the text its Markdown shows, a thought and a summary with their words, and a tool call
+with its title, places, output and changed lines, folded or not. The context menu has Copy and Select all. Each message and
+each code block has a copy button. In the message being written, Ctrl+A selects only its text, and the text field keeps its
+own Cut, Copy and Paste.
 
 Everything else is selectable too: the side list, the header, the settings, every dialog and sheet, and each page opened over
 the screen (the overlay store) is a selection of its own, so Select all inside a dialog never reaches the screen behind it.
-A drag never runs from one selection into another (the screen, the conversation, the plan, the changes pane). Not selectable
+A drag never runs from one selection into another (the screen, the conversation, the changes pane). Not selectable
 on purpose: menus (a menu item is a command) and tooltips.
 
 ## A queue while the agent works

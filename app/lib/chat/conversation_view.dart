@@ -560,8 +560,8 @@ class _ConversationViewState extends State<ConversationView> {
               Expanded(
                 child: _dropping(
                   session,
-                  // The transcript is its own selection area: the one around the screen does not take part in its drag or Select all.
-                  SelectionContainer.disabled(
+                  // The transcript's own selection area: a drag or Select all in it takes nothing of the screen around it.
+                  SelectionArea(
                     child: chat.ChatTranscript(
                       key: _transcript,
                       controller: _scroll,

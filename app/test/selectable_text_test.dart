@@ -20,7 +20,7 @@ import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 import 'fixtures/guatiao_fixture.dart';
 
 /// [text] in the conversation, not in the side list, which shows a session by its first message.
-Finder _said(String text) => find.descendant(of: find.byType(SelectableTranscript), matching: find.text(text));
+Finder _said(String text) => find.descendant(of: find.byType(ChatTranscript), matching: find.text(text));
 
 /// What the app put on the clipboard last.
 String? _copied;

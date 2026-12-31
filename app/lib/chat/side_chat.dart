@@ -123,16 +123,14 @@ class _SideChatDialogState extends State<SideChatDialog> {
                           child: Text(context.t('side.empty'), textAlign: TextAlign.center, style: TextStyle(color: look.muted)),
                         ),
                       )
-                    : SelectionContainer.disabled(
-                        child: ChatTranscript(
-                          entries: withAnswers(context, side, [for (final message in side.messages) ModelEntry(message)], now: widget.store.clock()),
-                          terminals: side.terminals,
-                          plan: side.plan,
-                          working: side.status == SessionStatus.working || widget.store.isStarting(side),
-                          agentName: side.agent,
-                          renderers: withWebPictures(widget.renderers),
-                          narrow: true,
-                        ),
+                    : ChatTranscript(
+                        entries: withAnswers(context, side, [for (final message in side.messages) ModelEntry(message)], now: widget.store.clock()),
+                        terminals: side.terminals,
+                        plan: side.plan,
+                        working: side.status == SessionStatus.working || widget.store.isStarting(side),
+                        agentName: side.agent,
+                        renderers: withWebPictures(widget.renderers),
+                        narrow: true,
                       ),
               ),
               if (side != null && side.pendingPermissions.isNotEmpty)
