@@ -131,7 +131,8 @@ void main() {
     await frames(tester);
     expect(find.byKey(const Key('settings-search')), findsOneWidget);
     expect(find.byType(SectionRail), findsNothing, reason: 'the drawer closed');
-    await tester.tap(find.byKey(const ValueKey('open-navigation')));
+    // Conversations is kept, unpainted, with a button of its own.
+    await tester.tap(find.byKey(const ValueKey('open-navigation')).hitTestable());
     await frames(tester);
     expect(find.byType(SectionRail), findsOneWidget);
   });

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/look.dart';
 import '../settings/shell_settings.dart' show HostShell;
+import '../shell/shell.dart' show ShellScope;
 import 'terminal_controller.dart';
 import 'terminal_panel.dart';
 import 'terminal_section.dart';
@@ -272,7 +273,7 @@ class TerminalMain extends StatelessWidget {
     builder: (context, _) {
       final group = controller.shown;
       if (group == null) {
-        return Center(
+        final start = Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
             child: Column(
@@ -307,22 +308,29 @@ class TerminalMain extends StatelessWidget {
             ),
           ),
         );
+        return Column(children: [?ShellScope.menuHeader(context), Expanded(child: start)]);
       }
+      final menu = ShellScope.menuButton(context);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Material(
             color: context.shellLook.bar,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-              child: Text(
-                '${group.target.name}  ·  ${group.cwd ?? 'the host\'s default folder'}',
-                key: const ValueKey('terminal-section title'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodySmall,
+            child: Row(children: [
+              ?menu,
+              Expanded(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: menu == null ? 14 : 4, vertical: 6),
+                  child: Text(
+                    '${group.target.name}  ·  ${group.cwd ?? 'the host\'s default folder'}',
+                    key: const ValueKey('terminal-section title'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
               ),
-            ),
+            ]),
           ),
           if (controller.refusal case final why?)
             Container(

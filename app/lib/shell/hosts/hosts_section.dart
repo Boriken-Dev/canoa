@@ -280,8 +280,13 @@ class HostsOverview extends StatelessWidget {
   Widget _title(BuildContext context, HostItem item, {Widget? trailing}) => Row(children: [
     Icon(_iconOf(item), size: 28),
     const SizedBox(width: 12),
-    Expanded(child: Text(item.name, style: Theme.of(context).textTheme.headlineSmall)),
-    ?trailing,
+    // The state goes under the name where the two have no room side by side.
+    Expanded(
+      child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 12, runSpacing: 4, children: [
+        Text(item.name, style: Theme.of(context).textTheme.headlineSmall),
+        ?trailing,
+      ]),
+    ),
   ]);
 
   Widget _block(BuildContext context, String title, List<Widget> children, {Key? key}) => Padding(

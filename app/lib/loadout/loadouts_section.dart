@@ -10,7 +10,6 @@ import 'package:material_ui/material_ui.dart';
 import '../brand.dart';
 import '../config/canoa_config.dart';
 import '../profile/profile_home.dart';
-import '../shell/shell.dart' show ShellScope;
 import '../store/overlay_page.dart' show SaveConfig;
 import 'loadout_editor.dart';
 import 'loadout_page.dart';
@@ -187,22 +186,13 @@ class LoadoutsSectionState extends State<LoadoutsSection> {
     listenable: widget.selection,
     builder: (context, _) => ValueListenableBuilder<LoadoutDraft?>(
       valueListenable: _editing,
-      builder: (context, draft, _) {
-        // On a narrow window the index is in the drawer, which this button opens.
-        final menu = ShellScope.menuButton(context);
-        return Column(children: [
-          if (menu != null) Align(alignment: Alignment.centerLeft, child: menu),
-          Expanded(
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 760),
-                child: draft != null ? _editor(draft) : _shown(context),
-              ),
-            ),
-          ),
-        ]);
-      },
+      builder: (context, draft, _) => Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: draft != null ? _editor(draft) : _shown(context),
+        ),
+      ),
     ),
   );
 

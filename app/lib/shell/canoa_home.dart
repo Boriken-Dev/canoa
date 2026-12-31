@@ -283,14 +283,15 @@ class CanoaHome extends StatelessWidget {
 
   /// The sections, in the rail's order.
   List<AppSection> _sections(BuildContext context, {required bool narrow, required ConversationPanels? panels}) {
-    AppSection section(String id, String symbol, Widget main, {Widget? index, String? tooltip, bool atFoot = false, bool ownsLayoutToggles = false, ShellPanel? right, ShellPanel? bottom, ValueListenable<int>? badge}) =>
-        canoaSection(id: id, label: context.t('nav.$id'), symbol: symbol, main: main, index: index, tooltip: tooltip, atFoot: atFoot, ownsLayoutToggles: ownsLayoutToggles, right: right, bottom: bottom, badge: badge);
+    AppSection section(String id, String symbol, Widget main, {Widget? index, String? tooltip, bool atFoot = false, bool ownsLayoutToggles = false, bool ownsMenuButton = false, ShellPanel? right, ShellPanel? bottom, ValueListenable<int>? badge}) =>
+        canoaSection(id: id, label: context.t('nav.$id'), symbol: symbol, main: main, index: index, tooltip: tooltip, atFoot: atFoot, ownsLayoutToggles: ownsLayoutToggles, ownsMenuButton: ownsMenuButton, right: right, bottom: bottom, badge: badge);
     return [
       section(
         CanoaLayout.conversations,
         'conversations',
         index: chatOnly ? _relatedRail() : _rail(context),
         ownsLayoutToggles: true,
+        ownsMenuButton: true,
         right: panels?.panel(context, PanelSlot.right),
         bottom: panels?.panel(context, PanelSlot.bottom),
         // The selection is what the conversation in front is keyed by; its own changes it follows itself.
@@ -321,12 +322,12 @@ class CanoaHome extends StatelessWidget {
       if (!chatOnly) ...[
         if (asks case final asks?) section(AsksFeature.section, 'asks', AsksView(feature: asks), badge: asks.due),
         section(HostsController.section, 'hosts', hostsPage, index: hostsIndex),
-        section('terminal', 'terminal', terminalMain, index: terminalIndex),
+        section('terminal', 'terminal', terminalMain, index: terminalIndex, ownsMenuButton: true),
         if (usagePage case final page?) section('usage', 'usage', page, index: usageIndex),
         if (secretsPage case final page?) section('secrets', 'secrets', page, index: secretsIndex),
         section('loadouts', 'loadouts', loadouts, index: loadoutsIndex),
-        section('store', 'store', loadout, index: storeIndex, ownsLayoutToggles: true),
-        section('settings', 'settings', settings, tooltip: context.t('nav.settings_tooltip'), atFoot: true),
+        section('store', 'store', loadout, index: storeIndex, ownsLayoutToggles: true, ownsMenuButton: true),
+        section('settings', 'settings', settings, tooltip: context.t('nav.settings_tooltip'), atFoot: true, ownsMenuButton: true),
       ],
     ];
   }

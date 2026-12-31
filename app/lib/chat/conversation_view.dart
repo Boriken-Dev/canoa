@@ -488,7 +488,7 @@ class _ConversationViewState extends State<ConversationView> {
           child: LayoutBuilder(
             builder: (context, headerBox) => Row(children: [
               if (widget.narrow)
-                Builder(builder: (inner) => IconButton(tooltip: 'Sessions', icon: _indexIcon(), onPressed: () => Scaffold.of(inner).openDrawer())),
+                Builder(builder: (inner) => IconButton(key: const ValueKey('open-navigation'), tooltip: 'Sessions', icon: _indexIcon(), onPressed: () => Scaffold.of(inner).openDrawer())),
               Expanded(
                 child: start ? const SizedBox.shrink() : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(widget.assistant != null ? context.t('assistant.title') : session?.title ?? Brand.name, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis),
