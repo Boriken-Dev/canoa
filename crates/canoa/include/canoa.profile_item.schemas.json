@@ -163,12 +163,12 @@
                 "pattern": {
                   "type": "string",
                   "title": "Hosts",
-                  "description": "A host name (`api.example.com`), a name and everything under it (`*.example.com`), an address, or any other regular expression, matched whole and without regard to case against the destination as the program names it (a name, or an address): `.*` matches every destination, `(api|auth)[.]example[.]com` two."
+                  "description": "A host name, `*.example.com`, an IP address, or a regular expression matching the whole host. `.*` matches every host."
                 },
                 "identity": {
                   "type": "string",
                   "title": "Certificate",
-                  "description": "`system` presents what the operating system's keystores choose by the authorities the server names, as a browser would; or the thumbprint (SHA-256, in hex) of one certificate the host lists as available.",
+                  "description": "Use `system` to let the system choose, or pick an available certificate.",
                   "default": "system"
                 }
               },
@@ -279,12 +279,12 @@
             "pattern": {
               "type": "string",
               "title": "Hosts",
-              "description": "A host name (`api.example.com`), a name and everything under it (`*.example.com`), an address, or any other regular expression, matched whole and without regard to case against the destination as the program names it (a name, or an address): `.*` matches every destination, `(api|auth)[.]example[.]com` two."
+              "description": "A host name, `*.example.com`, an IP address, or a regular expression matching the whole host. `.*` matches every host."
             },
             "identity": {
               "type": "string",
               "title": "Certificate",
-              "description": "`system` presents what the operating system's keystores choose by the authorities the server names, as a browser would; or the thumbprint (SHA-256, in hex) of one certificate the host lists as available.",
+              "description": "Use `system` to let the system choose, or pick an available certificate.",
               "default": "system"
             }
           },
@@ -328,12 +328,12 @@
       "pattern": {
         "type": "string",
         "title": "Hosts",
-        "description": "A host name (`api.example.com`), a name and everything under it (`*.example.com`), an address, or any other regular expression, matched whole and without regard to case against the destination as the program names it (a name, or an address): `.*` matches every destination, `(api|auth)[.]example[.]com` two."
+        "description": "A host name, `*.example.com`, an IP address, or a regular expression matching the whole host. `.*` matches every host."
       },
       "identity": {
         "type": "string",
         "title": "Certificate",
-        "description": "`system` presents what the operating system's keystores choose by the authorities the server names, as a browser would; or the thumbprint (SHA-256, in hex) of one certificate the host lists as available.",
+        "description": "Use `system` to let the system choose, or pick an available certificate.",
         "default": "system"
       }
     },

@@ -235,14 +235,11 @@ fn system_identity() -> String {
 #[map(crate = ::coqui_acp_api::guatiao)]
 #[non_exhaustive]
 pub struct ClientCertificateHost {
-    /// A host name (`api.example.com`), a name and everything under it (`*.example.com`), an address, or any other regular
-    /// expression, matched whole and without regard to case against the destination as the program names it (a name, or an
-    /// address): `.*` matches every destination, `(api|auth)[.]example[.]com` two.
+    /// A host name, `*.example.com`, an IP address, or a regular expression matching the whole host. `.*` matches every host.
     #[schema(title = "Hosts")]
     #[form(placeholder = ".*")]
     pub pattern: String,
-    /// `system` presents what the operating system's keystores choose by the authorities the server names, as a browser would; or
-    /// the thumbprint (SHA-256, in hex) of one certificate the host lists as available.
+    /// Use `system` to let the system choose, or pick an available certificate.
     #[map(default = system_identity())]
     #[schema(title = "Certificate")]
     #[form(widget = "client_certificate")]

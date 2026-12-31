@@ -180,7 +180,7 @@ pub(crate) fn pages() -> Texts {
             "Los destinos para los que es esta ruta: un nombre de host, *.nombre para un nombre y lo que hay debajo, una dirección o una expresión regular que se compara con el host completo. Vacío: todos los destinos que ninguna otra ruta nombra.",
         ),
         (
-            "A host name (`api.example.com`), a name and everything under it (`*.example.com`), an address, or any other regular expression, matched whole and without regard to case against the destination as the program names it (a name, or an address): `.*` matches every destination, `(api|auth)[.]example[.]com` two.",
+            "A host name, `*.example.com`, an IP address, or a regular expression matching the whole host. `.*` matches every host.",
             "Un nombre de host (`api.example.com`), un nombre y todo lo que hay debajo (`*.example.com`), una dirección o cualquier otra expresión regular, comparada completa y sin distinguir mayúsculas con el destino como lo nombra el programa (un nombre o una dirección): `.*` coincide con todos los destinos, `(api|auth)[.]example[.]com` con dos.",
         ),
         ("Hosts", "Hosts"),
@@ -199,7 +199,7 @@ pub(crate) fn pages() -> Texts {
             "Cada entrada une unos hosts (un nombre, `*.nombre`, una dirección o una expresión regular; `.*` es todo host) con el certificado que se les muestra: `system`, o uno de este equipo. Decide la primera entrada que coincide. Para esos hosts, el proxy de la sesión abre él mismo la conexión cifrada, con una autoridad en la que solo confían los programas de la sesión; un programa que solo acepta ciertos certificados, o que ignora las variables de CA, falla con ellos. Vacío no cambia nada.",
         ),
         (
-            "`system` presents what the operating system's keystores choose by the authorities the server names, as a browser would; or the thumbprint (SHA-256, in hex) of one certificate the host lists as available.",
+            "Use `system` to let the system choose, or pick an available certificate.",
             "`system` presenta lo que eligen los almacenes de claves del sistema operativo según las autoridades que nombra el servidor, como haría un navegador; o la huella (SHA-256, en hexadecimal) de un certificado que el host lista como disponible.",
         ),
         // Agent entries.

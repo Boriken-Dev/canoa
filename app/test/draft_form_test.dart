@@ -12,7 +12,6 @@ import 'package:canoa/forms/form_paths.dart';
 import 'package:canoa/forms/guatiao_library.dart';
 import 'package:canoa/l10n/app_text.dart';
 import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -78,16 +77,22 @@ void main() {
     });
   });
 
-  test('a saved password is requested again under its field in both languages', () {
-    final draft = _draft();
-    for (final language in ['en', 'es']) {
+  for (final language in ['en', 'es']) {
+    testForm('a saved password is requested again under its field in $language', (tester) async {
+      final draft = _draft();
+      await tester.pumpWidget(_page(DraftForm(draft: draft, schema: _schema), language: language));
+      await tester.pumpAndSettle();
       final refused = FieldRefusal.enterAgain({'keyword': 'enterAgain', 'member': 'token', 'setting': 'server'});
       draft.refuse(refused!, AppText(language: language));
-      expect(draft.problems.keys, ['token']);
-      expect(draft.problems['token'], contains(language == 'es' ? 'Vuelve' : 'Enter'));
-      expect(draft.problems['token'], contains('server'));
-    }
-  });
+      await tester.pumpAndSettle();
+      final message = find.textContaining(language == 'es' ? 'Vuelve' : 'Enter');
+      expect(message, findsOneWidget);
+      expect(tester.widget<Text>(message).data, contains('server'));
+      await tester.enterText(find.byKey(const Key('form-field-token')), 'new value');
+      await tester.pumpAndSettle();
+      expect(message, findsNothing);
+    });
+  }
 
   tearDown(() {
     loaderForTest = null;
@@ -131,7 +136,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(draft.check(), isFalse);
     await tester.pumpAndSettle();
-    expect(draft.problems.keys, contains('folder'));
     expect(find.text('This is needed.'), findsOneWidget);
     await tester.enterText(find.byKey(const Key('form-field-folder')), 'C:/ana');
     await tester.pumpAndSettle();
@@ -182,7 +186,8 @@ void main() {
     await tester.pumpWidget(_page(DraftForm(draft: _draft(), schema: _schema, onEnter: () => entered++)));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('form-field-folder')));
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    // What the system's text input sends a one-line box for Enter.
+    await tester.testTextInput.receiveAction(TextInputAction.done);
     expect(entered, 1);
   });
 

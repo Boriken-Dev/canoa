@@ -103,7 +103,8 @@ class _MethodInputsState extends State<_MethodInputs> {
     draft: _form,
     schema: widget.method.inputs,
     values: _start,
-    // What is wrong is said at the members once something was typed.
-    onChanged: (_) => _report(_form.check()),
+    // Not `check`, which takes the focus to the first member that is wrong: what typed text is wrong with is said at its member
+    // as it is typed, and one still needed only holds the button.
+    onChanged: (_) => _report(_form.acceptable),
   );
 }

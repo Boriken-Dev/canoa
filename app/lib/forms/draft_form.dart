@@ -8,11 +8,8 @@
 /// says so where it would be, and draws once they are.
 library;
 
-import 'dart:async';
-
 import 'package:caney_forms/caney_forms.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../desktop/control_client.dart' show FieldRefusal;
@@ -26,27 +23,22 @@ export 'form_types.dart';
 
 /// What a caller keeps of one [DraftForm]: whether it is drawn yet, what is wrong with it and what it holds.
 class FormDraft extends ChangeNotifier {
+  final _controller = CaneyFormController();
   FormModel? _model;
   Map<String, Object?> _schema = const {};
   Set<String> _byTheApp = const {};
-  Map<String, String> _problems = const {};
   Map<String, SecretSource?> _sources = const {}, _began = const {};
-  // What each wrong member held when it was judged, and whether one has been changed since.
-  Map<String, String?> _judged = const {};
-  bool _dropped = false, _nothingToAsk = false, _disposed = false;
+  bool _checksBlankRows = false, _nothingToAsk = false;
 
   /// Whether the form has been made: guatiao's functions were found and the schema and the form fit (or it has nothing to ask).
   bool get ready => _model != null || _nothingToAsk;
-
-  /// What is wrong with each member, by its path, as the last [check] found it.
-  Map<String, String> get problems => _problems;
 
   /// Where each member marked `x-from-secret` comes from now, by its name.
   Map<String, SecretSource?> get sources => _sources;
 
   /// Puts the host's refusal of a saved secret under the field that asks for it.
   void refuse(FieldRefusal refused, AppText text) =>
-      _judge({refused.member: text('form.enterAgain', {'setting': titleOf(refused.setting)})});
+      _controller.show({refused.member: text('form.enterAgain', {'setting': titleOf(refused.setting)})});
 
   /// The title of the member [name], or [name] where the schema gives it none.
   String titleOf(String name) {
@@ -62,8 +54,10 @@ class FormDraft extends ChangeNotifier {
     final model = _model;
     if (_nothingToAsk) return true;
     if (model == null) return false;
-    final found = _found(model);
-    _judge(found);
+    if (!_checksBlankRows) return _controller.check();
+    final pending = model.commitPendingEntries();
+    final found = {..._found(model), ...pending};
+    _controller.show(found);
     return found.isEmpty;
   }
 
@@ -76,24 +70,6 @@ class FormDraft extends ChangeNotifier {
       for (final MapEntry(:key, :value) in model.check(placeholder: secretPlaceholder, except: _byTheApp).entries)
         if (!inBlankRow(_schema, held, key)) key: value,
     };
-  }
-
-  // The form drops a message once its member is changed, and takes a judgement only when it differs from the last one it was given:
-  // the same judgement, made again after such a change, is given after a frame of none.
-  void _judge(Map<String, String> found) {
-    final again = _dropped && found.isNotEmpty && mapEquals(found, _problems);
-    _dropped = false;
-    _judged = {for (final path in found.keys) path: _model?.text(path)};
-    _problems = again ? const {} : found;
-    notifyListeners();
-    if (!again) return;
-    WidgetsBinding.instance
-      ..addPostFrameCallback((_) {
-        if (_disposed) return;
-        _problems = found;
-        notifyListeners();
-      })
-      ..ensureVisualUpdate();
   }
 
   /// What the form holds, to keep: the members shown now that have a value, a secret as it was typed, and a secret the host holds as
@@ -122,12 +98,6 @@ class FormDraft extends ChangeNotifier {
   void _source(String key, SecretSource? source) {
     _sources = {..._sources, key: source};
     notifyListeners();
-  }
-
-  @override
-  void dispose() {
-    _disposed = true;
-    super.dispose();
   }
 }
 
@@ -224,8 +194,7 @@ class _DraftFormState extends State<DraftForm> {
       // A schema with no members asks for nothing, so there is nothing to draw and no need of guatiao's functions.
       _draft
         .._nothingToAsk = true
-        .._model = null
-        .._problems = const {};
+        .._model = null;
     } else if (guatiaoIsReady) {
       _make();
     } else {
@@ -248,8 +217,7 @@ class _DraftFormState extends State<DraftForm> {
     final byTheApp = {for (final key in _properties.keys) if (_fromSecretField(key)) key};
     try {
       final model = FormModel(
-        // A member that comes from another secret is never typed here, so the form asks for none.
-        schema: byTheApp.isEmpty ? widget.schema : {...widget.schema, 'required': [...schemaRequired(widget.schema).difference(byTheApp)]},
+        schema: widget.schema,
         form: widget.form.isEmpty ? null : widget.form,
         value: {for (final MapEntry(:key, :value) in widget.values.entries) if (!byTheApp.contains(key)) key: value},
         words: CanoaFormWords(AppText.of(context), textPrefix: widget.textPrefix, unsetOf: _unsetOf),
@@ -261,9 +229,9 @@ class _DraftFormState extends State<DraftForm> {
         .._model = model
         .._schema = widget.schema
         .._byTheApp = byTheApp
+        .._checksBlankRows = _properties.values.any(isObjectRows)
         .._sources = {...widget.sources}
-        .._began = {...widget.sources}
-        .._problems = const {};
+        .._began = {...widget.sources};
       _model = model;
     } on StateError catch (error) {
       _unfit = error.message;
@@ -275,8 +243,6 @@ class _DraftFormState extends State<DraftForm> {
   void _changed() {
     final model = _model;
     if (model == null) return;
-    final draft = _draft;
-    draft._dropped = draft._dropped || draft._judged.entries.any((judged) => model.text(judged.key) != judged.value);
     // Caney gives the model its words once the form is drawn, which the person did not do.
     if (!identical(model.words, _words)) {
       _words = model.words;
@@ -320,43 +286,17 @@ class _DraftFormState extends State<DraftForm> {
     return widget.choices[name]?.where((pick) => pick.value.isEmpty).firstOrNull?.label;
   }
 
-  /// Whether the member is a list of texts that nothing offers, which is written a line at a time.
-  bool _linesOf(FormFieldSlot slot) {
-    final items = slot.schema.items;
-    return slot.schema.isList &&
-        items != null &&
-        items.isText &&
-        !items.hasMembers &&
-        items.choices == null &&
-        items.suggestions == null &&
-        !slot.sensitive &&
-        _choicesFor(slot) == null;
-  }
-
-  Widget _field(BuildContext context, FormFieldSlot slot, Widget standard) {
-    final key = Key('form-field-${slot.path}');
-    final Widget drawn;
-    if (_linesOf(slot)) {
-      drawn = _LinesField(key: key, slot: slot);
-    } else if (widget.unsetChoice && !widget.unsetWithDefault && slot.schema.isBool && !slot.required && slot.schema.hasDefault) {
-      drawn = _DefaultedSwitch(key: key, slot: slot);
-    } else if (slot.schema.node['x-from-secret'] == true) {
-      final member = slot.path;
-      drawn = _SecretSourceField(
-        key: Key('form-from-source-$member'),
-        slot: slot,
-        source: _draft.sources[member],
-        choices: widget.sourceChoices,
-        fallbackName: widget.sourceNamePrefix.isEmpty ? member : '${widget.sourceNamePrefix}_$member',
-        onSource: (source) => _draft._source(member, source),
-      );
-    } else {
-      drawn = standard;
-    }
-    // A form under a button of the caller's goes to the first thing wrong, as one saved by its own button does.
-    return widget.onSave != null
-        ? drawn
-        : _Seen(wrong: _draft.problems.keys.firstOrNull == slot.path, child: drawn);
+  Widget? _field(BuildContext context, FormFieldSlot slot, Widget standard) {
+    if (slot.schema.node['x-from-secret'] != true) return null;
+    final member = slot.path;
+    return _SecretSourceField(
+      key: Key('form-from-source-$member'),
+      slot: slot,
+      source: _draft.sources[member],
+      choices: widget.sourceChoices,
+      fallbackName: widget.sourceNamePrefix.isEmpty ? member : '${widget.sourceNamePrefix}_$member',
+      onSource: (source) => _draft._source(member, source),
+    );
   }
 
   @override
@@ -380,12 +320,15 @@ class _DraftFormState extends State<DraftForm> {
         ),
       );
     }
-    final form = ListenableBuilder(
+    return ListenableBuilder(
       listenable: _draft,
       builder: (context, _) {
         final save = widget.onSave;
+        final enter = widget.onEnter;
         return CaneyForm(
           model: model,
+          controller: _draft._controller,
+          onEnter: enter == null ? null : (_) => enter(),
           onSave: save == null
               ? null
               : (_) async {
@@ -399,164 +342,20 @@ class _DraftFormState extends State<DraftForm> {
           fieldBuilder: _field,
           notes: {for (final MapEntry(:key, :value) in widget.notes.entries) if (!value.refused) key: value.text},
           problems: {
-            ..._draft.problems,
             for (final MapEntry(:key, :value) in widget.notes.entries)
               if (value.refused) key: value.text,
           },
+          unchecked: _draft._byTheApp,
+          // The source picker supplies a reference separately from the form's settings.
+          onUnchecked: (_) {},
           unsetChoice: widget.unsetChoice,
+          unsetWithDefault: widget.unsetWithDefault,
+          textLines: true,
           placeholder: secretPlaceholder,
           localPathPickers: FormPaths.of(context),
           choicesFor: widget.choices.isEmpty ? null : _choicesFor,
         );
       },
-    );
-    final enter = widget.onEnter;
-    return enter == null ? form : _EnterDoes(onEnter: enter, child: form);
-  }
-}
-
-/// Enter in a one-line box under [child] does [onEnter]: caney's form answers it only in a dialog of its own.
-class _EnterDoes extends StatelessWidget {
-  const _EnterDoes({required this.onEnter, required this.child});
-
-  final VoidCallback onEnter;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Focus(
-    canRequestFocus: false,
-    skipTraversal: true,
-    onKeyEvent: (_, event) {
-      final enter = event.logicalKey == LogicalKeyboardKey.enter || event.logicalKey == LogicalKeyboardKey.numpadEnter;
-      if (event is! KeyDownEvent || !enter) return KeyEventResult.ignored;
-      final box = FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<EditableText>();
-      if (box == null || box.maxLines != 1) return KeyEventResult.ignored;
-      onEnter();
-      return KeyEventResult.handled;
-    },
-    child: child,
-  );
-}
-
-/// Scrolls [child] into view as it becomes the first thing [wrong], unless the person is in it: on a phone it is often under the fold.
-class _Seen extends StatefulWidget {
-  const _Seen({required this.wrong, required this.child});
-
-  final bool wrong;
-  final Widget child;
-
-  @override
-  State<_Seen> createState() => _SeenState();
-}
-
-class _SeenState extends State<_Seen> {
-  final _node = FocusNode(canRequestFocus: false, skipTraversal: true);
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.wrong) _show();
-  }
-
-  @override
-  void didUpdateWidget(_Seen old) {
-    super.didUpdateWidget(old);
-    if (widget.wrong && !old.wrong) _show();
-  }
-
-  @override
-  void dispose() {
-    _node.dispose();
-    super.dispose();
-  }
-
-  void _show() => WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (mounted && !_node.hasFocus) unawaited(Scrollable.ensureVisible(context, alignment: 0.5, duration: const Duration(milliseconds: 150)));
-  });
-
-  @override
-  Widget build(BuildContext context) => Focus(focusNode: _node, includeSemantics: false, child: widget.child);
-}
-
-/// What a field Canoa draws shows of its slot, as the form's own fields do.
-InputDecoration _decoration(FormFieldSlot slot, {String? hint, String? suffix}) {
-  final said = [FormProse.plain(slot.help), if (slot.note case final note?) FormProse.plain(note)].where((text) => text.isNotEmpty).join('\n');
-  return InputDecoration(
-    labelText: slot.required ? slot.model.words.requiredTitle(slot.title) : slot.title,
-    helperText: said.isEmpty ? null : said,
-    helperMaxLines: 6,
-    errorText: slot.problem,
-    errorMaxLines: 6,
-    hintText: hint,
-    suffixText: suffix,
-  );
-}
-
-/// An optional boolean with a schema default, drawn as a switch showing the default.
-class _DefaultedSwitch extends StatelessWidget {
-  const _DefaultedSwitch({super.key, required this.slot});
-
-  final FormFieldSlot slot;
-
-  @override
-  Widget build(BuildContext context) {
-    final held = slot.value;
-    final on = held is bool ? held : slot.schema.defaultValue == true;
-    final editable = slot.enabled && !slot.schema.readOnly;
-    final said = _decoration(slot);
-    final title = Text(said.labelText!);
-    final below = said.helperText == null && slot.problem == null
-        ? null
-        : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (said.helperText case final help?) Text(help),
-            if (slot.problem case final problem?) Text(problem, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-          ]);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: slot.widget == 'checkbox'
-          ? CheckboxListTile(contentPadding: EdgeInsets.zero, title: title, subtitle: below, value: on, onChanged: editable ? (value) => slot.setValue(value == true) : null)
-          : SwitchListTile(contentPadding: EdgeInsets.zero, title: title, subtitle: below, value: on, onChanged: editable ? slot.setValue : null),
-    );
-  }
-}
-
-/// A list of texts in one box, an entry to a line: a blank line is no entry and a line is kept without the space around it. Enter makes
-/// the next line.
-class _LinesField extends StatefulWidget {
-  const _LinesField({super.key, required this.slot});
-
-  final FormFieldSlot slot;
-
-  @override
-  State<_LinesField> createState() => _LinesFieldState();
-}
-
-class _LinesFieldState extends State<_LinesField> {
-  late final _text = TextEditingController(text: switch (widget.slot.value) {
-    final List<Object?> held => held.join('\n'),
-    _ => '',
-  });
-
-  @override
-  void dispose() {
-    _text.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final slot = widget.slot;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: TextField(
-        controller: _text,
-        enabled: slot.enabled,
-        minLines: 1,
-        maxLines: 4,
-        keyboardType: TextInputType.multiline,
-        decoration: _decoration(slot, hint: slot.hints.placeholder, suffix: slot.hints.unit),
-        onChanged: (text) => slot.setValue([for (final line in text.split('\n')) if (line.trim().isNotEmpty) line.trim()]),
-      ),
     );
   }
 }
@@ -591,11 +390,21 @@ class _SecretSourceFieldState extends State<_SecretSourceField> {
     final entries = [for (final choice in widget.choices) choice.entry];
     final source = widget.source;
     final chosen = source != null && entries.contains(source.entry) ? source.entry : null;
+    final help = [
+      FormProse.plain(widget.slot.help),
+      if (widget.slot.note case final note?) FormProse.plain(note),
+    ].where((text) => text.isNotEmpty).join('\n');
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
         InputDecorator(
-          decoration: _decoration(widget.slot),
+          decoration: InputDecoration(
+            labelText: widget.slot.title,
+            helperText: help.isEmpty ? null : help,
+            helperMaxLines: 6,
+            errorText: widget.slot.problem,
+            errorMaxLines: 6,
+          ),
           child: DropdownButtonHideUnderline(
             child: DropdownButton<String?>(
               key: Key('form-from-$member'),

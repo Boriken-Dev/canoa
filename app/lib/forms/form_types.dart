@@ -101,12 +101,11 @@ bool inBlankRow(Map<String, Object?> schema, Map<String, Object?> values, String
   return rest.startsWith('.') && inBlankRow(entry, row, rest.substring(1));
 }
 
-/// What a row a person adds to a list of objects begins with: each member's default, so that what is shown chosen is what is kept. A row
-/// the form started with is kept as it was given.
-Map<String, Object?> newRow(Map<String, Object?> entry) => {
-  for (final MapEntry(:key, value: spec) in schemaProperties(entry).entries)
-    if (_map(spec)['default'] != null) key: _map(spec)['default'],
-};
+/// Whether [spec] describes a list of rows with named fields.
+bool isObjectRows(Object? spec) {
+  final field = _map(spec);
+  return field['type'] == 'array' && _map(field['items'])['properties'] is Map;
+}
 
 /// What a form sends of [values] when it is kept: the members the schema declares that hold something (an empty text is nothing, a
 /// secret excepted), and of a list of objects the rows that hold something the person gave, each the same way. A member nobody declared
@@ -118,8 +117,7 @@ Map<String, Object?> keptValues(Map<String, Object?> schema, Map<String, Object?
     final field = _map(spec);
     if (held == null || (held is String && held.isEmpty && !_isSecret(field))) continue;
     final items = _map(field['items']);
-    final isRows = field['type'] == 'array' && items['properties'] is Map;
-    if (isRows && held is List) {
+    if (isObjectRows(field) && held is List) {
       final rows = [
         for (final row in held)
           if (row is Map && !_blankRow(items, row.cast<String, Object?>())) keptValues(items, row.cast<String, Object?>()),

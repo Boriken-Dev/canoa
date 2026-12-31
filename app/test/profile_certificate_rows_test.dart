@@ -10,6 +10,7 @@ import 'package:canoa/profile/profile_items.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'fixtures/guatiao_fixture.dart';
+import 'fixtures/sample_render.dart' show loadSampleFonts;
 
 /// The network item as the host lists it (`profile_items/list`), written by canoa-host's own test from what the build answers.
 Object? _networkAnswer() => jsonDecode(File('test/fixtures/profile_items_network.json').readAsStringSync());
@@ -319,7 +320,21 @@ void main() {
       ]),
       size: const Size(900, 1700),
     );
+    final pattern = find.byKey(Key(_cell(0, 'pattern')));
+    final identity = find.byKey(Key(_cell(0, 'identity')));
+    expect(tester.getCenter(pattern).dy, closeTo(tester.getCenter(identity).dy, 4));
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/profile_certificate_rows_desktop.png'));
+  });
+
+  testForm('the first certificate rule fits in the network section at phone width', (tester) async {
+    // The test font is a full square a letter and wraps the helps far sooner than a phone does, so this measures in the app's own.
+    await tester.runAsync(loadSampleFonts);
+    await _pump(tester, _held([
+      {'pattern': 'api[.]example[.]com', 'identity': 'system'},
+    ]), size: const Size(390, 844));
+    await tester.ensureVisible(find.byKey(const Key('item-section-network')));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.byKey(Key(_cell(0, 'identity')))).bottom, lessThanOrEqualTo(844));
   });
 }
 
