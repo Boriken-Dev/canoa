@@ -464,8 +464,16 @@ fn prompted(conn: &Arc<super::Conn>, id: u64, text: &str) -> Vec<Value> {
 /// Antigravity take a system prompt, each their own way; Grok takes none.
 fn stand_ins() -> [(&'static str, Value, bool); 4] {
     [
-        ("Claude", json!({"sessionCapabilities": {"systemPrompt": {}}}), true),
-        ("Codex", json!({"sessionCapabilities": {"systemPrompt": {}}}), true),
+        (
+            "Claude",
+            json!({"sessionCapabilities": {"systemPrompt": {}}}),
+            true,
+        ),
+        (
+            "Codex",
+            json!({"sessionCapabilities": {"systemPrompt": {}}}),
+            true,
+        ),
         (
             "Antigravity",
             json!({"_meta": {"antigravity": {"systemPrompt": {"append": true}}}}),
@@ -479,26 +487,46 @@ fn stand_ins() -> [(&'static str, Value, bool); 4] {
 fn a_session_given_the_tools_is_told_once_when_to_use_them_by_the_way_its_agent_takes_text() {
     let says = |block: &Value| {
         let text = block["text"].as_str().unwrap_or("");
-        for part in ["delegate_task", "account", "machine", "built-in subagents stay"] {
+        for part in [
+            "delegate_task",
+            "account",
+            "machine",
+            "built-in subagents stay",
+        ] {
             assert!(text.contains(part), "{part}: {text:?}");
         }
     };
     for (entry, capabilities, system_prompt) in stand_ins() {
-        let (conn, params) = told(entry, capabilities, DelegateConfig::default(), json!({"cwd": "/work"}));
+        let (conn, params) = told(
+            entry,
+            capabilities,
+            DelegateConfig::default(),
+            json!({"cwd": "/work"}),
+        );
         assert_eq!(params["mcpServers"][0]["name"], SERVER_NAME, "{entry}");
         if system_prompt {
-            assert_eq!(params["systemPrompt"]["mode"], "append", "{entry}: {params}");
+            assert_eq!(
+                params["systemPrompt"]["mode"], "append",
+                "{entry}: {params}"
+            );
             let content = params["systemPrompt"]["content"].as_array().expect(entry);
             assert_eq!(content.len(), 1, "{entry}");
             says(&content[0]);
-            assert_eq!(prompted(&conn, 3, "hello").len(), 1, "{entry}: told already");
+            assert_eq!(
+                prompted(&conn, 3, "hello").len(),
+                1,
+                "{entry}: told already"
+            );
         } else {
             assert!(params.get("systemPrompt").is_none(), "{entry}: {params}");
             // A command goes alone, so nothing is read as its argument; the next prompt tells.
             assert_eq!(prompted(&conn, 3, "/help").len(), 1, "{entry}");
             let blocks = prompted(&conn, 4, "hello");
             assert_eq!(blocks.len(), 2, "{entry}: {blocks:?}");
-            assert_eq!(blocks[0]["text"], "hello", "{entry}: the person's words stay first");
+            assert_eq!(
+                blocks[0]["text"], "hello",
+                "{entry}: the person's words stay first"
+            );
             says(&blocks[1]);
             assert_eq!(prompted(&conn, 5, "again").len(), 1, "{entry}: told once");
         }
@@ -511,7 +539,9 @@ fn a_session_given_the_tools_is_told_once_when_to_use_them_by_the_way_its_agent_
         DelegateConfig::default(),
         own,
     );
-    let content = params["systemPrompt"]["content"].as_array().expect("content");
+    let content = params["systemPrompt"]["content"]
+        .as_array()
+        .expect("content");
     assert_eq!(content.len(), 2, "{params}");
     assert_eq!(content[0]["text"], "rules");
     says(&content[1]);
@@ -525,7 +555,10 @@ fn the_guidance_switch_and_an_agent_that_takes_no_server_leave_a_session_untold(
     };
     for (entry, capabilities, _) in stand_ins() {
         let (conn, params) = told(entry, capabilities, off.clone(), json!({"cwd": "/work"}));
-        assert_eq!(params["mcpServers"][0]["name"], SERVER_NAME, "{entry}: the tools are still given");
+        assert_eq!(
+            params["mcpServers"][0]["name"], SERVER_NAME,
+            "{entry}: the tools are still given"
+        );
         assert!(params.get("systemPrompt").is_none(), "{entry}: {params}");
         assert_eq!(prompted(&conn, 3, "hello").len(), 1, "{entry}");
     }
