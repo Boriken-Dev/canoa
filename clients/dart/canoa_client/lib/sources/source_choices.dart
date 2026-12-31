@@ -133,6 +133,7 @@ final class SourceChoices {
     this.listedAt,
     this.notRead,
     this.signedOut = false,
+    this.unreached = false,
     this.models = const [],
     this.modes = const [],
     this.defaultMode,
@@ -171,6 +172,9 @@ final class SourceChoices {
   /// Whether the provider listed its models and says nobody is signed in on the machine's own login. Says nothing of an
   /// account the host applies.
   final bool signedOut;
+
+  /// Whether this stands for an answer the host never gave: it could not be asked. A list already held is kept over it.
+  final bool unreached;
   final List<ModelChoice> models;
 
   /// The modes a program that lists them in its session listed, as (id, name), and the one it started in.
@@ -214,6 +218,7 @@ final class SourceChoices {
         listedAt: listedAt,
         notRead: notRead,
         signedOut: signedOut,
+        unreached: unreached,
         models: models,
         modes: modes,
         defaultMode: defaultMode,

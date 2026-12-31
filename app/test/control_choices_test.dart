@@ -26,7 +26,7 @@ final class _Control implements HostLink {
   _Control({this.answer, this.code});
 
   final Map<String, Object?>? answer;
-  final int? code;
+  int? code;
   final asked = <Map<String, Object?>>[];
   final _out = StreamController<String>();
 
@@ -96,6 +96,29 @@ void main() {
       await control.close();
     }
     expect(await choicesOverControl(HostControl.dialing(() async => throw StateError('down')), _claude), isNull);
+  });
+
+  test('a list held stays, said to be from earlier, when the host cannot be asked again', () async {
+    for (final account in [null, 'work']) {
+      final link = _Control(answer: claudeAnswer);
+      final control = HostControl.dialing(() async => link);
+      final store = SessionStore()
+        ..choicesLoader = ((source) => choicesOverControl(control, source))
+        ..accountChoicesLoader = ((source, account) => accountChoicesOverControl(control, source, account))
+        ..defaultAccountOf = (source) => account;
+      final draft = store.createDraft(source: _claude);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final good = [for (final model in store.choicesFor(draft)!.models) model.id];
+      expect(good, isNotEmpty);
+
+      link.code = -32603;
+      await store.askChoicesAgain(_claude);
+      final kept = store.choicesFor(draft)!;
+      expect([for (final model in kept.models) model.id], good, reason: 'account $account');
+      expect(kept.isStale, isTrue, reason: 'account $account');
+      expect(kept.staleBecause, contains(account == null ? 'could not be asked' : 'work'));
+      await control.close();
+    }
   });
 
   testWidgets('a page served by a host lists the models before a session starts', (tester) async {

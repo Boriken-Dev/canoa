@@ -335,7 +335,11 @@ class SessionStore extends ChangeNotifier implements AgentSecrets {
     return _asking[key] = () async {
       try {
         final got = await _loadChoices(source, as);
-        if (got != null && !_disposed && _asks[key] == mine) {
+        final current = !_disposed && _asks[key] == mine;
+        // A host that could not be asked leaves a good list held, as one that threw does.
+        final kept = current && (got == null || got.unreached) &&
+            _keepHeld(key, as, got?.unknownBecause ?? AppText.current('composer.models_unreached'));
+        if (got != null && current && !kept) {
           final held = _answered(got, DateTime.now());
           _choices[key] = held;
           _answeredAs[key] = as;
@@ -346,18 +350,21 @@ class SessionStore extends ChangeNotifier implements AgentSecrets {
         debugPrint(
           '${Brand.name}: choices of ${source.label} could not be asked: ${reasonOf(error)}',
         );
-        if (!_disposed && _asks[key] == mine) {
-          final previous = _answeredAs[key] == as ? _choices[key] : null;
-          if (previous != null && previous.known && (previous.models.isNotEmpty || previous.modes.isNotEmpty)) {
-            final now = DateTime.now();
-            _choices[key] = previous.keptOnFailure(reasonOf(error), now).at(now);
-          }
-        }
+        if (!_disposed && _asks[key] == mine) _keepHeld(key, as, reasonOf(error));
       } finally {
         if (_asks[key] == mine) _asking.remove(key);
         if (!_disposed) notifyListeners();
       }
     }();
+  }
+
+  /// Marks the good list held for [key] as [account] as one from earlier, with [why]; false when none is held.
+  bool _keepHeld(String key, String? account, String why) {
+    final previous = _answeredAs[key] == account ? _choices[key] : null;
+    if (previous == null || !previous.known || (previous.models.isEmpty && previous.modes.isEmpty)) return false;
+    final now = DateTime.now();
+    _choices[key] = previous.keptOnFailure(why, now).at(now);
+    return true;
   }
 
   /// A draft that runs on [account] and holds a model its choices do not list is taken back to the agent's own: an account lists

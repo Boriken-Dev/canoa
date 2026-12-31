@@ -11,7 +11,7 @@ import 'sources.dart';
 /// is a listing that is not known, with the reason, so a draft on an account shows why it has no models and not another login's.
 Future<SourceChoices> accountChoicesOverControl(HostControl control, AgentSource source, String account) async =>
     await choicesOverControl(control, source, account: account) ??
-    SourceChoices(known: false, unknownBecause: 'the host could not list the models of the account $account');
+    SourceChoices(known: false, unreached: true, unknownBecause: 'the host could not list the models of the account $account');
 
 /// What the host lists of [source] before a session starts, asked over its control channel as [account] when one is named
 /// (the machine's own login when null or [machineLogin]). The host runs the lookup, so a page that only reaches a host asks it
