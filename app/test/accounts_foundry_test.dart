@@ -39,16 +39,16 @@ void main() {
     await tester.tap(find.byKey(const Key('add-account-claude_accounts')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('login-method foundry-local')), findsOneWidget);
+    expect(find.byType(RadioListTile<String>), findsNothing);
     expect(find.text('Use a Foundry Local model'), findsOneWidget);
     await tester.enterText(find.byKey(const Key('account-name')), 'qwen');
-    await tester.tap(find.byKey(const Key('login-method foundry-local')));
     await tester.pump();
     await tester.tap(find.byKey(const Key('account-start')));
     await tester.pumpAndSettle();
 
     // The form is the method's inputs: the model is asked, and nothing in it is a secret.
     expect(find.byKey(const Key('account-back')), findsOneWidget);
-    expect(find.text('Model'), findsWidgets);
+    expect(find.text('Model (required)'), findsWidgets);
     await tester.enterText(find.byKey(const Key('form-field-model')), 'qwen3-14b-generic-gpu:2');
     await tester.pump();
     await tester.tap(find.byKey(const Key('account-start')));

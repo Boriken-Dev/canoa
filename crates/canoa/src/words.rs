@@ -226,6 +226,10 @@ pub fn texts() -> Texts {
                 "A gateway's address and key",
                 "La dirección y la clave de una pasarela",
             ),
+            (
+                "Give the gateway's address and what it speaks, then paste its API key. The key is kept encrypted.",
+                "Indica la dirección de la pasarela y lo que habla, y pega su clave de API. La clave se guarda cifrada.",
+            ),
             ("API gateway", "Pasarela de API"),
             (
                 "Accounts that name an address and a key and the standards the address speaks, for any gateway or proxy.",

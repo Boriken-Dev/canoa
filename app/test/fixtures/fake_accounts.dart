@@ -40,8 +40,20 @@ const claudeCatalog = {
     },
   ],
   'logins': [
-    {'id': 'subscription', 'title': 'Subscription', 'description': 'Sign in with your Claude plan', 'produces': 'claude-login', 'steps': ['open_url', 'paste_code']},
-    {'id': 'api-key', 'title': 'API key', 'description': 'Paste a key from the console', 'produces': 'anthropic-api-key', 'steps': ['ask']},
+    {
+      'id': 'subscription',
+      'title': 'Sign in with a Claude subscription',
+      'description': 'Open a page, sign in, and paste the code it shows.',
+      'produces': 'claude-login',
+      'steps': ['open_url', 'paste_code'],
+      'inputs': {
+        'type': 'object',
+        'properties': {
+          'email': {'type': ['string', 'null'], 'title': 'Email', 'format': 'email', 'description': 'Filled in for you on the sign-in page.'},
+        },
+      },
+    },
+    {'id': 'api-key', 'title': 'Use an Anthropic API key', 'description': 'Paste an API key. It is checked, then kept encrypted.', 'produces': 'anthropic-api-key', 'steps': ['ask']},
     {
       'id': 'token-first',
       'title': 'Token first',

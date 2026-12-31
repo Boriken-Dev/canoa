@@ -549,6 +549,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - Update the shared libraries together. Settings forms ask for a value again when a stored secret placeholder no longer belongs in that field.
+- Add account opens with the first way to sign in already chosen and its optional fields under More. Secret fields there and in secret prompts have Paste and show buttons.
 - **A picture added to a message has its metadata taken out,** the place a photograph was taken included. It is scaled to a 2048 px long edge (8192 px when pasted from the clipboard), and its name ends as the form it is sent in does. A file that has a picture's name and is no picture is refused with the reason instead of being sent as it is. A picture file over 5 MB still goes as a link to the file, unchanged.
 - **Git's changes view draws differences as the rest of the app does.** It marks the words that changed in a line, shows old and new line numbers, takes the keys (Up and Down between lines, Enter to comment), and a long file is cut off under **Show more**. A line is still commented on by pressing it.
 - **Selecting a conversation copies who said what.** Ctrl+A or a drag over more than one message puts "You" or the agent's name before each, with a blank line between entries; a tool call is copied with its title, places, output and changed lines, and a thought or summary with its words. This holds in the conversation, a subagent's thread, a side chat and a conversation in a window of its own.

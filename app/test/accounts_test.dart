@@ -98,17 +98,17 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const Key('login-method api-key')), findsOneWidget);
-      expect(find.text('Paste a key from the console'), findsOneWidget);
+      expect(find.text('Paste an API key. It is checked, then kept encrypted.'), findsOneWidget);
       expect(
         find.text("A login on disk the agent's commands can read"),
         findsWidgets,
       );
-      // Nothing is chosen, so nothing starts.
+      expect(tester.widget<RadioGroup<String>>(find.byType(RadioGroup<String>)).groupValue, 'subscription');
       expect(
         tester
             .widget<FilledButton>(find.byKey(const Key('account-start')))
             .onPressed,
-        isNull,
+        isNotNull,
       );
       // What a name may hold is the host's to say: the dialog takes any text and asks for a name only when there is none.
       await tester.enterText(
@@ -146,6 +146,26 @@ void main() {
       );
     },
   );
+
+  testForm('the first sign-in method takes an optional email under More', (tester) async {
+    final host = FakeAccountsHost();
+    await _show(tester, _controller(host));
+    await tester.tap(find.byKey(const Key('add-account-claude_accounts')));
+    await tester.pumpAndSettle();
+    final email = find.byKey(const Key('form-field-email'));
+    expect(email.hitTestable(), findsNothing);
+    final more = find.byKey(const Key('account-more'));
+    await tester.ensureVisible(more);
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(email);
+    await tester.enterText(email, 'ana@example.org');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('account-start')));
+    await tester.pump();
+    expect(host.signIns.single.method, 'subscription');
+    expect(host.inputsGiven.single, {'email': 'ana@example.org'});
+  });
 
   testWidgets(
     "an agent's own login is listed beside the accounts, as the Usage page lists it, and it is neither removed nor offered",
@@ -259,7 +279,7 @@ void main() {
       await tester.pumpAndSettle();
       // The variable is asked first: a text field, with the providers' variables offered as suggestions, not as the only choices.
       expect(find.byKey(const Key('account-back')), findsOneWidget);
-      expect(find.text('Variable'), findsWidgets);
+      expect(find.text('Variable (required)'), findsWidgets);
       await tester.tap(find.byKey(const Key('form-field-variable')));
       await tester.pumpAndSettle();
       expect(find.text('OPENAI_API_KEY'), findsOneWidget);
@@ -388,6 +408,25 @@ void main() {
     },
   );
 
+  testForm('typing in one input of a method leaves the focus there while another is still needed', (tester) async {
+    final host = FakeAccountsHost();
+    await _show(tester, _controller(host));
+    await tester.tap(find.byKey(const Key('add-account-opencode_accounts')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('account-name')), 'chatgpt');
+    await tester.tap(find.byKey(const Key('login-method provider-code')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('account-start')));
+    await tester.pumpAndSettle();
+    final method = find.byKey(const Key('form-field-method'));
+    await tester.tap(method);
+    await tester.enterText(method, 'Manual');
+    await tester.pumpAndSettle();
+    bool focused(Finder field) => tester.widget<EditableText>(find.descendant(of: field, matching: find.byType(EditableText))).focusNode.hasFocus;
+    expect(focused(find.byKey(const Key('form-field-provider'))), isFalse);
+    expect(focused(method), isTrue);
+  });
+
   testWidgets(
     'away from the host Codex signs in by a device code unless the person chooses the browser',
     (tester) async {
@@ -424,29 +463,24 @@ void main() {
   );
 
   testWidgets(
-    'on the host\'s own machine no method is chosen first, and away from it a provider with no device code leaves the choice',
+    'Sign in is ready as the dialog opens: the first method on the host\'s own machine, and Claude\'s API key away from it',
     (tester) async {
       final host = FakeAccountsHost();
       await _show(tester, _controller(host));
       await tester.tap(find.byKey(const Key('add-account-codex_accounts')));
       await tester.pumpAndSettle();
-      expect(
-        tester
-            .widget<FilledButton>(find.byKey(const Key('account-start')))
-            .onPressed,
-        isNull,
-      );
-      await tester.tap(find.byKey(const Key('account-cancel')));
-      await tester.pumpAndSettle();
-      await _show(tester, _controller(FakeAccountsHost(), hostIsHere: false));
+      await tester.tap(find.byKey(const Key('account-start')));
+      await tester.pump();
+      expect(host.signIns.single.method, 'chatgpt');
+
+      final away = FakeAccountsHost();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await _show(tester, _controller(away, hostIsHere: false));
       await tester.tap(find.byKey(const Key('add-account-claude_accounts')));
       await tester.pumpAndSettle();
-      expect(
-        tester
-            .widget<FilledButton>(find.byKey(const Key('account-start')))
-            .onPressed,
-        isNull,
-      );
+      await tester.tap(find.byKey(const Key('account-start')));
+      await tester.pump();
+      expect(away.signIns.single.method, 'api-key');
     },
   );
 
@@ -522,7 +556,7 @@ void main() {
       await tester.tap(find.byKey(const Key('account-start')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('account-back')), findsOneWidget);
-      expect(find.text('Work email'), findsWidgets);
+      expect(find.text('Work email (required)'), findsWidgets);
       await tester.enterText(
         find.byKey(const Key('form-field-email')),
         'ana@example.org',
