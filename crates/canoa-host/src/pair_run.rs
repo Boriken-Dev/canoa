@@ -16,8 +16,8 @@ use cabuya::auth::{self, Identity};
 use cabuya::pairing;
 use coqui_peer_webcrypto::TrustStore;
 use coqui_peer_webcrypto::pair::PairingDesk;
-use coqui_transport::{Channel as _, Failure};
-use coqui_transport_web::Limits;
+use coqui_transport::Channel as _;
+use coqui_transport_web::{Limits, ListenFault};
 use serde_json::{Value, json};
 
 /// How long one connection may take to pair.
@@ -155,9 +155,11 @@ pub(crate) fn run(
                 json!({"url": format!("ws://{bound}")}),
                 Box::new(move || {
                     let pending = match listener.next(Some(POLL)) {
-                        Ok(pending) => pending,
-                        Err(Failure::Timeout) => return Ok(None),
-                        Err(failure) => return Err(failure.to_string()),
+                        Ok(Some(pending)) => pending,
+                        Err(error) if error.fault == ListenFault::Listener => {
+                            return Err(error.failure.to_string());
+                        }
+                        Ok(None) | Err(_) => return Ok(None),
                     };
                     let (identity, store, desk, dir, origin) = (
                         Arc::clone(&identity),

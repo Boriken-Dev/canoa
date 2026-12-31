@@ -17,8 +17,8 @@ use cabuya::mux;
 use coqui_builder::builder::BuildError;
 use coqui_peer_webcrypto::PeerId;
 use coqui_transport::{Channel, Failure};
-use coqui_transport_web::Limits;
 use coqui_transport_web::websocket::{self, Frames};
+use coqui_transport_web::{Limits, ListenFault};
 
 use super::{
     Agent, Entered, FIRST_MESSAGE, MAX_BEFORE_INITIALIZE, PROOF_LIMIT, Process, Run, STOP_POLL,
@@ -61,6 +61,8 @@ pub(super) fn unproven_limits() -> Limits {
 
 /// A plain WebSocket listener of binary frames on `address`, for peers that prove themselves in-band.
 ///
+/// `origins` are the pages that may connect; none given lets any.
+///
 /// Where the socket sits is the person's to choose, so a non-loopback address binds; the caller reports it through
 /// [`websocket::Listener::plain_beyond_loopback`].
 pub(crate) fn plain_listener(
@@ -71,7 +73,7 @@ pub(crate) fn plain_listener(
     websocket::Listener::builder(address, websocket::ServerTls::Plain)
         .limits(limits)
         .frames(Frames::Binary)
-        .origins(origins)
+        .origins((!origins.is_empty()).then_some(origins))
         .plain_beyond_loopback(true)
         .build()
         .map_err(|error| match error {
@@ -88,10 +90,15 @@ pub(super) fn accept_loop(
 ) {
     while !shared.stopped.load(Ordering::SeqCst) {
         let pending = match listener.next(Some(STOP_POLL)) {
-            Ok(pending) => pending,
-            Err(Failure::Timeout) => continue,
-            Err(failure) => {
-                tracing::warn!(entry = served.name, "a connection failed: {failure}");
+            Ok(Some(pending)) => pending,
+            Ok(None) => continue,
+            Err(error) if error.fault == ListenFault::Listener => {
+                tracing::error!(entry = served.name, "it takes no more connections: {error}");
+                return;
+            }
+            // Where the system has nothing left for another connection, `next` paused before it said so.
+            Err(error) => {
+                tracing::warn!(entry = served.name, "{error}");
                 continue;
             }
         };
