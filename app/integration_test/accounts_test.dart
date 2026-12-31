@@ -77,8 +77,8 @@ void main() {
     final claude = File(sandbox.placeStandin('claude', standin));
     final cfg = File('${dir.path}${Platform.pathSeparator}canoa.cfg');
     await cfg.writeAsString('''
-[host]
-account_store = "file"
+[secrets]
+accounts = "file"
 
 [host.agents.claude-accounts]
 harness = "claude"

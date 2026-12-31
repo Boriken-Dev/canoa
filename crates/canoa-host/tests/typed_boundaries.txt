@@ -51,7 +51,6 @@ crates/canoa-host/src/contributions.rs json_fmt 1
 crates/canoa-host/src/control.rs json_macro 11
 crates/canoa-host/src/control.rs json_parse 8
 crates/canoa-host/src/control.rs key_read 5
-crates/canoa-host/src/control/account_keeping.rs value_sig 4
 crates/canoa-host/src/control/account_move.rs json_macro 3
 crates/canoa-host/src/control/account_move.rs value_sig 3
 crates/canoa-host/src/control/accounts.rs json_macro 2

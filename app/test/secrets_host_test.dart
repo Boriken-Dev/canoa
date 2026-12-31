@@ -127,7 +127,7 @@ void main() {
       expect((row.provider, row.kept, row.expiresIn), ('form', 'process', null));
       expect(secrets.shown(row), isNull);
       expect(secrets.keeps.map((keep) => keep.id), contains('close'));
-      expect(secrets.settable.map((entry) => entry.name), containsAll(['form', 'system']));
+      expect(secrets.settable.map((entry) => entry.name), containsAll(['form', 'file']));
 
       // The value is asked for when the person shows it, and only then.
       await secrets.toggle(row);

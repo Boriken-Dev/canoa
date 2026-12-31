@@ -13,7 +13,6 @@ how_many_worktrees_a_repository_may_hold_is_a_setting_and_has_no_ceiling  # over
 a_repository_on_a_share_under_a_root_passes_the_hosts_checks  # over 60 s; real git on a share
 the_built_dll_exports_the_com_entry_points_and_makes_the_add_in  # builds the Office DLL inside the test
 hooks_combine_to_the_tightest_a_deny_beats_an_ask_and_an_ask_beats_an_allow  # over 60 s
-a_file_account_read_while_it_is_written_over_is_always_there  # ran 33 minutes once on Windows
 
 # --- Timing assertions: a deadline or a fixed wait the test itself measures ---
 store::http_tests::a_document_with_no_etag_is_read_every_time_and_a_download_is_never_asked_conditionally  # store HTTP etag test; fails under load

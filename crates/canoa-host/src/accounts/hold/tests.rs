@@ -106,8 +106,10 @@ fn as_many_as_the_account_says_use_a_login_at_once() {
     accounts
         .store_login("a", &login("1"), None)
         .expect("stored");
-    let mut keeping = AccountKeeping::default();
-    keeping.uses_at_once = Some(2);
+    let keeping = AccountKeeping {
+        uses_at_once: Some(2),
+        ..AccountKeeping::default()
+    };
     let account = account(keeping);
     let first = begin(&accounts, &account, "one").expect("held");
     assert!(!first.rotates(), "its session is not the only one");
