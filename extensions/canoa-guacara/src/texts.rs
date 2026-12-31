@@ -141,6 +141,19 @@ pub const SPANISH: &[(&str, &str)] = &[
         "the vault asks for a second step to sign in, which cannot be given here: use a sign-in that needs none, such as an API key: {why}",
         "la bóveda pide un segundo paso para iniciar sesión, que aquí no se puede dar: usa un inicio de sesión que no lo necesite, como una clave de API: {why}",
     ),
+    ("the vault does not do that", "la bóveda no hace eso"),
+    (
+        "the vault does not do that: {why}",
+        "la bóveda no hace eso: {why}",
+    ),
+    (
+        "the vault does not give that value out",
+        "la bóveda no entrega ese valor",
+    ),
+    (
+        "the vault does not give that value out: {why}",
+        "la bóveda no entrega ese valor: {why}",
+    ),
     ("the vault did not do it", "la bóveda no lo hizo"),
     (
         "the vault did not do it: {why}",
@@ -199,8 +212,8 @@ pub const SPANISH: &[(&str, &str)] = &[
     ),
     ("Offer to make the file", "Ofrecer crear el archivo"),
     (
-        "Turn this on for a new vault: when the file is not there you are asked for a password and it is made.",
-        "Actívalo para una bóveda nueva: si el archivo no existe, se te pide una contraseña y se crea.",
+        "Turn this on for a new vault: when the file is not there you are asked for a password and it is made. With a key below, the first item you save makes it.",
+        "Actívalo para una bóveda nueva: si el archivo no existe, se te pide una contraseña y se crea. Con una clave abajo, lo crea el primer elemento que guardes.",
     ),
     ("Lock after", "Bloquear tras"),
     (
@@ -229,6 +242,14 @@ pub const SPANISH: &[(&str, &str)] = &[
     (
         "The name your entries are filed under in the system's own store. Leave it as it is unless you want a separate set of entries.",
         "El nombre con el que se archivan tus entradas en el almacén del sistema. Déjalo como está, salvo que quieras un grupo de entradas aparte.",
+    ),
+    (
+        "Show what other programs keep there",
+        "Mostrar lo que otros programas guardan ahí",
+    ),
+    (
+        "Also lists the entries other programs made in the system's own store. You can read and remove them here, and only change them in the program that made them. The system may ask you before it shows one.",
+        "También lista las entradas que otros programas hicieron en el almacén del sistema. Aquí puedes leerlas y quitarlas, y solo se cambian en el programa que las hizo. El sistema puede preguntarte antes de mostrar una.",
     ),
     // A Bitwarden server.
     (

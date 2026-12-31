@@ -18,8 +18,12 @@ use guatiao::{FromValue, Map, ToValue, TryAsMut, TryAsRef, Value};
 use crate::GuacaraSecrets;
 use crate::vault::Lets;
 
-/// What the id of each provider begins with in canoa.cfg, before its id in Guácara: Canoa has a `system` and a `bitwarden` of its own.
+/// What the id of each provider but those of [`PLAIN`] begins with in canoa.cfg, before its id in Guácara: Canoa has a `bitwarden` of
+/// its own.
 pub const PREFIX: &str = "guacara-";
+
+/// The providers that keep their own id in canoa.cfg: the vaults every host has.
+pub const PLAIN: [&str; 2] = ["file", "system"];
 
 /// The mark of a setting that another entry's secret may be given for.
 const FROM_SECRET: &str = "x-from-secret";
@@ -163,6 +167,9 @@ impl Offered {
     /// The id entries name it by.
     #[must_use]
     pub fn id(&self) -> String {
+        if PLAIN.contains(&self.provider.as_str()) {
+            return self.provider.clone();
+        }
         format!("{PREFIX}{}", self.provider)
     }
 

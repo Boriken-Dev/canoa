@@ -97,20 +97,20 @@ fn every_provider_of_the_kind_is_offered_with_its_own_settings() {
     let mut ids: Vec<String> = offered(&BUILT_IN).iter().map(Offered::id).collect();
     ids.sort();
     let own = [
-        "bitwarden",
         "file",
-        "guacara_secrets_memory",
-        "remote",
+        "guacara-bitwarden",
+        "guacara-guacara_secrets_memory",
+        "guacara-remote",
         "system",
     ];
-    assert_eq!(ids, own.map(|id| format!("guacara-{id}")));
+    assert_eq!(ids, own);
     for each in offered(&BUILT_IN) {
         assert_eq!(each.info().problem(), None, "{}", each.id());
         assert!(!each.info().needs_person);
         assert!(each.schema().is_some(), "{}", each.id());
     }
     assert!(!provider("guacara-bitwarden").info().can_store);
-    assert!(provider("guacara-file").info().can_store);
+    assert!(provider("file").info().can_store);
 }
 
 #[test]
@@ -138,7 +138,7 @@ fn a_secret_setting_comes_from_another_entry_and_the_identity_from_the_host() {
         }
     }
     assert!(provider("guacara-remote").reaches_out());
-    assert!(!provider("guacara-file").reaches_out());
+    assert!(!provider("file").reaches_out());
 }
 
 #[test]
@@ -286,7 +286,7 @@ fn what_is_held_back_says_which_setting_lets_it_and_the_form_has_it() {
     let far = provider("guacara-remote");
     assert!(!far.asks_for_agents(&settings(&json!({}))));
     assert!(far.asks_for_agents(&settings(&json!({"ask_for_agents": true}))));
-    let wrong = provider("guacara-file").check(&settings(&json!({"use_sessions": "yes"})));
+    let wrong = provider("file").check(&settings(&json!({"use_sessions": "yes"})));
     assert!(wrong.expect_err("not a word").contains("use_sessions"));
 }
 
@@ -320,7 +320,7 @@ impl Dir {
 
     fn vault(&self, place: &str, file: &str) -> GuacaraSecrets {
         let path = self.0.join(file).to_string_lossy().into_owned();
-        let vault = provider("guacara-file").open(
+        let vault = provider("file").open(
             place,
             None,
             &settings(&json!({"path": path, "create": true})),
@@ -429,7 +429,7 @@ fn a_machine_is_named_by_any_address_it_can_be_reached_at() {
         assert!(check(address).is_err(), "{address}");
     }
     assert_eq!(far.address_setting(), Some("address"));
-    assert_eq!(provider("guacara-file").address_setting(), None);
+    assert_eq!(provider("file").address_setting(), None);
 }
 
 /// A proxy that says what it was asked, and answers that the sign-in is refused.
@@ -627,7 +627,7 @@ fn an_entry_that_names_a_machine_says_what_this_program_is_known_as_there() {
         "a key the entry names is the one it shows"
     );
     assert!(
-        provider("guacara-file")
+        provider("file")
             .known_as(&dir.0, &settings(&json!({})))
             .is_none()
     );

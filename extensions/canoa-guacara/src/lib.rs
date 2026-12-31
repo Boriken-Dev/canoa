@@ -13,12 +13,19 @@
 extern crate alloc;
 
 mod lent;
+mod login;
 mod near;
 mod offered;
 mod texts;
 mod vault;
 
+/// The words of a hold and a watch, as Guácara names them.
+pub mod hold {
+    pub use guacara::guacara_api::Outcome;
+    pub use guacara::guacara_api::hold::*;
+}
+pub use login::{Login, Trouble};
 pub use near::{Nearby, nearby};
-pub use offered::{Offered, PREFIX, SWITCHES, Switch, built_in, offered};
+pub use offered::{Offered, PLAIN, PREFIX, SWITCHES, Switch, built_in, offered};
 pub use texts::SPANISH;
 pub use vault::{GuacaraSecrets, close};

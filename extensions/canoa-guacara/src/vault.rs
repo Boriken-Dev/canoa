@@ -32,7 +32,7 @@ const WINDOW: Duration = Duration::from_secs(120);
 /// The field a secret Canoa keeps is in.
 const VALUE: &str = "token";
 /// The kind of the items Canoa makes.
-const KIND: &str = "token";
+pub(crate) const KIND: &str = "token";
 /// What an item of this kind holds is good on the machine it was made on alone.
 const SESSION: &str = "session";
 const SESSION_HELD_BACK: &str = "that item is a session of the computer that made it, or does not say what it is, so it is not used: turn on use_sessions for this vault to use it";
@@ -44,7 +44,7 @@ const MOST_KEPT: usize = 32;
 /// The file in the host's home with the id a server knows this installation by, which is no secret.
 const INSTALLATION: &str = "guacara-installation";
 /// The name of the one instance each library has.
-const VAULT: &str = "vault";
+pub(crate) const VAULT: &str = "vault";
 /// The action a vault that is not made yet offers, by the name every provider of the kind gives it.
 const SET_UP: &str = "set_up";
 const NOT_MADE: &str = "there is no vault here yet: the password you give it makes it";
@@ -153,7 +153,7 @@ fn library(
     Ok(library)
 }
 
-fn caller(attended: bool) -> Caller {
+pub(crate) fn caller(attended: bool) -> Caller {
     let mut caller = Caller::new(PROGRAM);
     caller.attended = attended;
     caller
@@ -187,6 +187,13 @@ fn name_of(id: &str) -> Cow<'_, str> {
     }
 }
 
+/// What says of an item that Canoa made it.
+pub(crate) fn mark() -> Field {
+    let mut mark = Field::new(PROGRAM, format!("Kept by {}", canoa::brand::NAME));
+    mark.public = true;
+    mark
+}
+
 /// Whether Canoa made the item.
 fn is_own(item: &ItemInfo) -> bool {
     item.kind == KIND
@@ -197,9 +204,9 @@ fn is_own(item: &ItemInfo) -> bool {
 }
 
 /// Whether what the item holds may be used here: a session is good for what made it alone, and one that does not say what it is may be
-/// one.
+/// one. What another program keeps in a store of this computer never says, and is used.
 fn is_usable(item: &ItemInfo) -> bool {
-    !item.kind.is_empty() && item.kind != SESSION
+    item.foreign || (!item.kind.is_empty() && item.kind != SESSION)
 }
 
 /// What an entry's settings let happen that is held back otherwise.
@@ -226,7 +233,7 @@ fn password_that_makes(lock: &Standing) -> Option<String> {
 }
 
 /// How a call to the library ended when it did not do what was asked.
-enum Not {
+pub(crate) enum Not {
     Outcome(Outcome, Option<String>),
     Failed(ProviderError),
 }
@@ -248,7 +255,7 @@ impl From<ProviderError> for Not {
 }
 
 impl Not {
-    fn error(self) -> ProviderError {
+    pub(crate) fn error(self) -> ProviderError {
         let (outcome, why) = match self {
             Self::Failed(error) => return error,
             Self::Outcome(outcome, why) => (outcome, why),
@@ -270,6 +277,8 @@ impl Not {
             Outcome::Missing => bad_value(with("the vault has no such item")),
             Outcome::Ambiguous => bad_value(with("several items of the vault have that name")),
             Outcome::Conflict => changed(with("the item was changed meanwhile")),
+            Outcome::Unsupported => unsupported(with("the vault does not do that")),
+            Outcome::Sealed => bad_value(with("the vault does not give that value out")),
             _ => unavailable(with("the vault did not do it")),
         }
     }
@@ -311,7 +320,11 @@ impl GuacaraSecrets {
         self.lets.sessions || is_usable(item)
     }
 
-    fn look(&self, id: &str) -> Result<ItemInfo, Not> {
+    pub(crate) fn library(&self) -> &Guacara {
+        &self.library
+    }
+
+    pub(crate) fn look(&self, id: &str) -> Result<ItemInfo, Not> {
         let mut looking = Looking::default();
         looking.item = id.to_owned();
         looking.caller = caller(false);
@@ -387,14 +400,17 @@ impl GuacaraSecrets {
         });
         for item in items? {
             let name = name_of(&item.id);
-            if name_problem(&name).is_some() || !self.uses(&item) {
+            // The login of an account is the account's, and is not listed among the secrets.
+            if name_problem(&name).is_some() || !self.uses(&item) || crate::login::is_login(&item) {
                 continue;
             }
             if is_own(&item) {
                 own.push(name.into_owned());
                 continue;
             }
-            let title = item.title.filter(|title| *title != item.id);
+            let title = item
+                .title
+                .filter(|title| !item.id.ends_with(title.as_str()));
             let summary = [title, item.username].into_iter().flatten();
             let summary: Vec<String> = summary.map(|text| plain(&text, MAX_TEXT)).collect();
             let summary = (!summary.is_empty()).then(|| summary.join(", "));
@@ -535,9 +551,7 @@ impl SecretProvider for GuacaraSecrets {
                 writing.create_only = true;
                 writing.title = Some(item.clone());
                 writing.kind = Some(KIND.to_owned());
-                let mut mark = Field::new(PROGRAM, format!("Kept by {}", canoa::brand::NAME));
-                mark.public = true;
-                writing.fields.push(mark);
+                writing.fields.push(mark());
             }
         }
         let written = self
@@ -566,7 +580,12 @@ impl SecretProvider for GuacaraSecrets {
                 "a secret is forgotten as an item, not as one field",
             ));
         }
-        let Some(held) = self.to_change(&item)? else {
+        // An entry another program keeps in the same store is forgotten when it is asked for by its name.
+        let held = match self.look(&item) {
+            Ok(held) if held.foreign => Some(held),
+            _ => self.to_change(&item)?,
+        };
+        let Some(held) = held else {
             return Ok(());
         };
         let mut removing = Removing::default();
