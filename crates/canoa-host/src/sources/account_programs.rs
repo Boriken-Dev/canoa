@@ -90,7 +90,7 @@ pub(crate) fn address_program(signing: &Signing<'_>, method: &str) -> Option<Str
 #[cfg(test)]
 #[test]
 fn an_account_cannot_start_a_sign_in_through_a_missing_program() {
-    use crate::accounts::commands::{Cfg, add_with};
+    use crate::accounts::commands::{Cfg, add_with, login_with};
     use crate::home::Home;
     use crate::network::tests::Dir;
 
@@ -99,7 +99,11 @@ fn an_account_cannot_start_a_sign_in_through_a_missing_program() {
     let missing = dir.0.join("missing-program");
     let executable = missing.to_string_lossy().replace('\\', "/");
     let config = Config::from_str_in(
-        &format!("[host.agents.Grok]\nharness = 'grok'\nexecutable = '{executable}'\n"),
+        &format!(
+            "[host.agents.Grok]\nharness = 'grok'\nexecutable = '{executable}'\n\
+             [secrets.providers.team]\nprovider = 'file'\n\
+             [host.accounts.shared]\nkind = 'xai-api-key'\nid = 'a'\nvault = 'team'\n"
+        ),
         &dir.0,
     )
     .expect("a configuration");
@@ -120,4 +124,20 @@ fn an_account_cannot_start_a_sign_in_through_a_missing_program() {
         };
         assert_eq!(failure.why, "Grok is not installed");
     }
+    // Signing in again to an account whose login a vault keeps is refused as early: the vault is not opened.
+    let Err(failure) = login_with(
+        Cfg {
+            config_path: &dir.0.join(canoa::brand::CONFIG_FILE),
+            config: &config,
+            home: &home,
+        },
+        "shared",
+        None,
+        &serde_json::Map::new(),
+        &mut |_, _, _| Err(Failed::run("the stand-in was asked to sign in")),
+    ) else {
+        panic!("the program is missing")
+    };
+    assert_eq!(failure.why, "Grok is not installed");
+    assert!(!dir.0.join("accounts").exists());
 }
