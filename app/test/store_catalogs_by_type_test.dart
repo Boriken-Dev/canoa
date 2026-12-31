@@ -309,14 +309,14 @@ named = { source = "git+https://example.invalid/b.git!/c.toml?ref=main" }
       await tester.pumpAndSettle();
       await tester.tap(find.text('A stand-in (standin_ext)').last);
       await tester.pumpAndSettle();
-      expect(find.text('Team name'), findsOneWidget);
+      expect(find.text('Team name (required)'), findsOneWidget);
       expect(find.text('Seats'), findsOneWidget);
       expect(find.text("Which team's list"), findsOneWidget);
       expect(find.byKey(const Key('form-field-source')), findsNothing, reason: 'the read form is gone');
 
       await tester.tap(find.byKey(const Key('store-add-catalog')));
       await tester.pumpAndSettle();
-      expect(tester.widget<Text>(find.byKey(const Key('form-problem-team'))).data, 'This is needed.', reason: 'said at the member');
+      expect(find.text('This is needed.'), findsOneWidget, reason: 'said at the member');
       expect(find.byKey(const Key('store-add-problem')), findsOneWidget, reason: 'and above the form');
       expect(stored.catalogSpecs('skills').keys, ['mine']);
 
@@ -324,7 +324,7 @@ named = { source = "git+https://example.invalid/b.git!/c.toml?ref=main" }
       await tester.enterText(find.byKey(const Key('form-field-seats')), 'many');
       await tester.tap(find.byKey(const Key('store-add-catalog')));
       await tester.pumpAndSettle();
-      expect(tester.widget<Text>(find.byKey(const Key('form-problem-seats'))).data, 'A whole number, please.');
+      expect(find.text('A whole number, please.'), findsOneWidget);
 
       await tester.enterText(find.byKey(const Key('form-field-seats')), '12');
       await tester.tap(find.byKey(const Key('store-add-catalog')));
@@ -353,7 +353,7 @@ named = { source = "git+https://example.invalid/b.git!/c.toml?ref=main" }
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('form-field-recent')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Yes').last);
+      await tester.tap(find.text('On').last);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('store-add-catalog')));
       await tester.pumpAndSettle();

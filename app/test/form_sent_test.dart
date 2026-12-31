@@ -4,7 +4,7 @@
 library;
 
 import 'package:caney/appearance.dart' show AppWordsScope;
-import 'package:canoa/forms/shared_form.dart';
+import 'package:canoa/forms/draft_form.dart';
 import 'package:canoa/l10n/app_text.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -138,14 +138,14 @@ final _cases = <String, _Case>{
     }),
     const {
       'rows': [
-        {'n': 'b', 'k': 'd'},
+        {'n': 'b'},
         {'n': '', 'k': 'd'},
         {'n': 'a', 'k': 'd'},
       ],
     },
     const {
       'rows': [
-        {'n': 'b', 'k': 'd'},
+        {'n': 'b'},
         {'n': 'a', 'k': 'd'},
       ],
     },
@@ -159,9 +159,9 @@ final _cases = <String, _Case>{
 
 void main() {
   testForm('a caller that keeps all it was given reads everything, members nobody declared included', (tester) async {
-    final controller = SharedFormController();
-    await tester.pumpWidget(_page(SharedForm(
-      controller: controller,
+    final controller = FormDraft();
+    await tester.pumpWidget(_page(DraftForm(
+      draft: controller,
       schema: _object({'a': {'type': 'string'}}),
       values: const {'a': 'x', 'other': 1},
     )));
@@ -170,10 +170,10 @@ void main() {
     expect(controller.values(), {'a': 'x'});
   });
 
-  testForm('a row is sent as it was given, and one added begins with the defaults', (tester) async {
-    final controller = SharedFormController();
-    await tester.pumpWidget(_page(SharedForm(
-      controller: controller,
+  testForm('a row is sent as it was given, and one added holds only what is put in it', (tester) async {
+    final controller = FormDraft();
+    await tester.pumpWidget(_page(DraftForm(
+      draft: controller,
       schema: _object({
         'rows': {
           'type': 'array',
@@ -201,15 +201,15 @@ void main() {
     expect(controller.values(), {
       'rows': [
         {'n': 'a'},
-        {'n': 'b', 'k': 'd'},
+        {'n': 'b'},
       ],
     });
   });
 
   for (final MapEntry(:key, :value) in _cases.entries) {
     testForm('sent: $key', (tester) async {
-      final controller = SharedFormController();
-      await tester.pumpWidget(_page(SharedForm(key: const ValueKey('newer'), controller: controller, schema: value.schema, form: value.form, values: value.values)));
+      final controller = FormDraft();
+      await tester.pumpWidget(_page(DraftForm(key: const ValueKey('newer'), draft: controller, schema: value.schema, form: value.form, values: value.values)));
       await tester.pumpAndSettle();
       await value.typing?.call(tester);
       await tester.pumpAndSettle();

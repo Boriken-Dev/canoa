@@ -620,7 +620,7 @@ void main() {
       await tester.enterText(find.byKey(const Key('form-field-program')), '');
       await tester.tap(find.byKey(const Key('source-add')));
       await tester.pumpAndSettle();
-      expect(tester.widget<Text>(find.byKey(const Key('form-problem-program'))).data, 'This is needed.', reason: 'said at the member');
+      expect(find.text('This is needed.'), findsOneWidget, reason: 'said at the member');
       expect(find.text('Some settings need a look before this can be saved.'), findsOneWidget, reason: 'and above the form');
       expect(h.applied, isEmpty);
     });

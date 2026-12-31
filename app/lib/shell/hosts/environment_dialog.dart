@@ -7,7 +7,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../desktop/control_client.dart' show hostWords;
-import '../../forms/shared_form.dart';
+import '../../forms/draft_form.dart';
 import '../../l10n/app_text.dart';
 import 'environments.dart';
 
@@ -30,7 +30,7 @@ class _EnvironmentDialogState extends State<EnvironmentDialog> {
   late final TextEditingController _name = TextEditingController(text: widget.row?.name ?? '');
   late String? _kind = _initial()?.kind;
   late Map<String, Object?> _start = {...?widget.row?.settings};
-  var _form = SharedFormController();
+  var _form = FormDraft();
   int _generation = 0;
   bool _saving = false;
   String? _problem;
@@ -114,14 +114,14 @@ class _EnvironmentDialogState extends State<EnvironmentDialog> {
                       _kind = picked;
                       _start = {};
                       _form.dispose();
-                      _form = SharedFormController();
+                      _form = FormDraft();
                       _generation++;
                     }),
             ),
             if (offer != null)
-              SharedForm(
+              DraftForm(
                 key: ValueKey('environment-form-${offer.kind}-$_generation'),
-                controller: _form,
+                draft: _form,
                 schema: offer.schema,
                 form: offer.form,
                 values: _start,

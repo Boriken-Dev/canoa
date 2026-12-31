@@ -9,7 +9,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 
 import '../desktop/control_client.dart' show ControlFailed, FieldRefusal;
-import '../forms/shared_form.dart';
+import '../forms/draft_form.dart';
 import '../l10n/app_text.dart';
 import '../store/store_extensions.dart' show extensionIcons;
 import 'built_in_sections.dart';
@@ -242,7 +242,7 @@ final class HostSections extends ChangeNotifier {
   }
 }
 
-/// The form of one section, drawn by [SharedForm], with the section's help above it and Save under it.
+/// The form of one section, drawn by [DraftForm], with the section's help above it and Save under it.
 ///
 /// With [asGroup] it is a group inside another section's page: a titled block there instead of a page.
 class HostSectionForm extends StatefulWidget {
@@ -259,7 +259,7 @@ class HostSectionForm extends StatefulWidget {
 class _HostSectionFormState extends State<HostSectionForm> {
   Map<String, Object?>? _values;
   String? _secretsProblem;
-  final _form = SharedFormController();
+  final _form = FormDraft();
   String? _problem;
   bool _saving = false, _saved = false;
   int _revision = 0;
@@ -333,9 +333,9 @@ class _HostSectionFormState extends State<HostSectionForm> {
     final fields = _values == null
         ? (_problem == null ? const Padding(padding: EdgeInsets.all(12), child: LinearProgressIndicator()) : const SizedBox())
         : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            SharedForm(
+            DraftForm(
               key: ValueKey('$_id-$_revision'),
-              controller: _form,
+              draft: _form,
               schema: section.schema,
               form: section.form,
               values: _values!,

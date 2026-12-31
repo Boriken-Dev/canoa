@@ -4,7 +4,7 @@ import 'package:caney/shell.dart' show confirmRemoval;
 import 'package:material_ui/material_ui.dart';
 
 import '../desktop/control_client.dart' show ControlFailed, hostWords;
-import '../forms/shared_form.dart';
+import '../forms/draft_form.dart';
 import '../l10n/app_text.dart';
 import 'settings_row.dart';
 
@@ -254,8 +254,8 @@ class PortalSection extends StatefulWidget {
 
 class _PortalSectionState extends State<PortalSection> {
   Map<String, Object?> _portal = const {}, _instances = const {}, _settings = const {};
-  final _portalForm = SharedFormController(), _instancesForm = SharedFormController();
-  var _settingsForm = SharedFormController();
+  final _portalForm = FormDraft(), _instancesForm = FormDraft();
+  var _settingsForm = FormDraft();
   String _controller = 'system';
   int _generation = 0, _seen = -1;
   String? _note;
@@ -444,7 +444,7 @@ class _PortalSectionState extends State<PortalSection> {
                       _controller = id ?? _controller;
                       _settings = id == host.controllerId ? host.controllerSettings : const {};
                       _settingsForm.dispose();
-                      _settingsForm = SharedFormController();
+                      _settingsForm = FormDraft();
                       _generation++;
                     }),
           ),
@@ -458,9 +458,9 @@ class _PortalSectionState extends State<PortalSection> {
         if (controllerSchema.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-            child: SharedForm(
+            child: DraftForm(
               key: ValueKey('portal-controller-$_controller-$_generation'),
-              controller: _settingsForm,
+              draft: _settingsForm,
               schema: controllerSchema,
               values: _settings,
               unsetChoice: true,
@@ -496,9 +496,9 @@ class _PortalSectionState extends State<PortalSection> {
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                child: SharedForm(
+                child: DraftForm(
                   key: ValueKey('portal-instances-$_generation'),
-                  controller: _instancesForm,
+                  draft: _instancesForm,
                   schema: _withoutController(host.instancesSchema),
                   values: _instances,
                   textPrefix: 'portal.instances',
@@ -514,9 +514,9 @@ class _PortalSectionState extends State<PortalSection> {
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                child: SharedForm(
+                child: DraftForm(
                   key: ValueKey('portal-form-$_generation'),
-                  controller: _portalForm,
+                  draft: _portalForm,
                   schema: host.portalSchema,
                   values: _portal,
                   textPrefix: 'portal.form',

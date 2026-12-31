@@ -5,7 +5,7 @@ import 'package:caney/shell.dart' show confirmRemoval;
 import 'package:material_ui/material_ui.dart';
 
 import '../desktop/control_client.dart' show ControlFailed;
-import '../forms/shared_form.dart';
+import '../forms/draft_form.dart';
 import '../l10n/app_text.dart';
 import 'settings_row.dart';
 
@@ -211,7 +211,7 @@ class _TableEditorState extends State<_TableEditor> {
   String? _editing;
   bool _adding = false;
   Map<String, Object?> _start = {};
-  var _fields = SharedFormController();
+  var _fields = FormDraft();
   final _name = TextEditingController();
   String? _problem;
   int _generation = 0;
@@ -230,7 +230,7 @@ class _TableEditorState extends State<_TableEditor> {
     _adding = adding;
     _start = toForm(held, table.jsonMembers);
     _fields.dispose();
-    _fields = SharedFormController();
+    _fields = FormDraft();
     _problem = null;
     _generation++;
   });
@@ -328,9 +328,9 @@ class _TableEditorState extends State<_TableEditor> {
           padding: const EdgeInsets.only(bottom: 8),
           child: TextField(key: Key('$idPrefix-name'), controller: _name, decoration: InputDecoration(labelText: AppText.of(context)('cfg.advanced_name'))),
         ),
-      SharedForm(
+      DraftForm(
         key: ValueKey('$idPrefix-$_generation'),
-        controller: _fields,
+        draft: _fields,
         schema: table.schema,
         values: _start,
       ),

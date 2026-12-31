@@ -237,9 +237,9 @@ void main() {
     await tester.tap(find.text('Mail').last);
     await tester.pumpAndSettle();
     expect(find.textContaining('Sends each notice by mail from one of your mail accounts'), findsOneWidget);
-    expect(find.text('Mail account'), findsOneWidget);
-    expect(find.text('Send to'), findsOneWidget);
-    expect(find.text('Mail account as the schema names it'), findsNothing);
+    expect(find.text('Mail account (required)'), findsOneWidget);
+    expect(find.text('Send to (required)'), findsOneWidget);
+    expect(find.textContaining('as the schema names it'), findsNothing);
     await tester.enterText(find.byKey(const Key('notifier-name')), 'inbox');
     await tester.enterText(find.byKey(const Key('form-field-account')), 'work');
     await tester.enterText(find.byKey(const Key('form-field-to')), 'me@example.test\nphone@carrier.example');

@@ -190,7 +190,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const Key('form-field-network')));
     await tester.pump();
-    await tester.tap(find.text('No').last);
+    await tester.tap(find.text('Off').last);
     await tester.pump();
     await _save(tester);
     final made = saved.single.$2;

@@ -14,7 +14,6 @@ import 'package:canoa/forms/guatiao_library.dart';
 import 'package:canoa/main.dart' as app;
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart' show FilledButton, Offset;
-import 'package:flutter/widgets.dart' show Key, Text, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
@@ -97,9 +96,7 @@ void main() {
     await tester.enterText(find.byKey(const Key('form-field-keep_days')), '0');
     await tester.tap(find.byKey(const Key('telemetry-new-add')));
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.byKey(const Key('form-problem-keep_days')), findsOneWidget, reason: '0 days is refused at the field');
-    final refusal = tester.widget<Text>(find.byKey(const Key('form-problem-keep_days'))).data;
-    debugPrint('0 days: $refusal');
+    expect(find.text('Enter 1 or more.'), findsOneWidget, reason: '0 days is refused at the field');
     expect(file.readAsStringSync(), isNot(contains('ana-files')), reason: 'nothing was written for the refused number');
 
     await tester.tap(find.byKey(const Key('form-field-keep_days')));

@@ -120,18 +120,18 @@ void main() {
     await tester.tap(find.byKey(const Key('speech-edit-cloud')));
     await tester.pumpAndSettle();
     // The fields come from the schema and form; the key has no value shown, only that it is set.
-    expect(find.text('Address'), findsOneWidget);
+    expect(find.text('Address (required)'), findsOneWidget);
     expect(find.text('Model'), findsOneWidget);
     expect(find.text('Key'), findsOneWidget);
     expect(find.text('whisper-1'), findsOneWidget);
-    expect(find.text('Set. Type to replace'), findsOneWidget);
+    expect(find.text('Set; type to replace it'), findsOneWidget);
     expect(find.text('Longest recording'), findsNothing, reason: 'advanced settings are behind a disclosure');
-    await tester.tap(find.text('Advanced'));
+    await tester.tap(find.text('More settings'));
     await tester.pumpAndSettle();
     expect(find.text('Longest recording'), findsOneWidget);
 
     await tester.enterText(find.byKey(const Key('form-field-model')), 'whisper-2');
-    await tester.tap(find.byKey(const Key('speech-save')));
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pumpAndSettle();
     expect(link.configured, hasLength(1));

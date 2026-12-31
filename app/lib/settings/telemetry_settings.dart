@@ -4,7 +4,7 @@ import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:material_ui/material_ui.dart';
 
 import '../desktop/control_client.dart' show ControlFailed;
-import '../forms/shared_form.dart';
+import '../forms/draft_form.dart';
 import '../l10n/app_text.dart';
 import 'settings_row.dart';
 
@@ -532,7 +532,7 @@ class _AddExporterDialog extends StatefulWidget {
 class _AddExporterDialogState extends State<_AddExporterDialog> {
   final _name = TextEditingController();
   late TelemetryProvider _provider = widget.providers.first;
-  var _form = SharedFormController();
+  var _form = FormDraft();
   String? _problem;
 
   @override
@@ -577,11 +577,11 @@ class _AddExporterDialogState extends State<_AddExporterDialog> {
               onChanged: (provider) => setState(() {
                 _provider = provider ?? _provider;
                 _form.dispose();
-                _form = SharedFormController();
+                _form = FormDraft();
               }),
             ),
             const SizedBox(height: 8),
-            SharedForm(key: ValueKey(_provider.id), controller: _form, schema: _provider.schema),
+            DraftForm(key: ValueKey(_provider.id), draft: _form, schema: _provider.schema),
             if (_problem case final problem?)
               Padding(padding: const EdgeInsets.only(top: 8), child: Text(problem, key: const Key('telemetry-new-problem'), style: TextStyle(color: Theme.of(context).colorScheme.error))),
           ]),

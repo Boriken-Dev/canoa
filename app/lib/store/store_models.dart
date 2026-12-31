@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../desktop/control_client.dart';
-import '../forms/shared_settings_form.dart';
+import '../forms/draft_form.dart';
 import '../l10n/app_text.dart';
 import '../selectable.dart';
 import 'entry_details.dart';
@@ -658,13 +658,12 @@ class _ModelPageState extends State<ModelPage> {
     padding: const EdgeInsets.only(top: 8),
     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (settings.help case final help?) Padding(padding: const EdgeInsets.only(bottom: 4), child: Text(help, key: const Key('model-setting-help'))),
-      SharedSettingsForm(
+      DraftForm(
         key: ValueKey('$id $values'),
         schema: settings.schema,
         form: settings.form,
-        name: id,
+        sourceNamePrefix: id,
         values: values,
-        keyPrefix: 'model-setting',
         onSave: (given, from) => _save(id, given),
       ),
       if (_said != null) Text(_said!, key: const Key('model-setting-said')),

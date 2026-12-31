@@ -10,7 +10,6 @@ import 'package:canoa/desktop/hosting_panel.dart';
 import 'package:canoa/loadout/loadout_controller.dart' show FindProgram;
 import 'package:canoa/providers/provider_catalog.dart' show providerCatalog;
 import 'package:canoa/providers/source_settings.dart';
-import 'package:guatiao_flutter/guatiao_flutter.dart' show FormProse;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -226,7 +225,7 @@ void main() {
     expect(find.byKey(const Key('form-field-harness')), findsOneWidget, reason: 'a choice of the harnesses the host lists');
     expect(find.byType(ExpansionTile), findsWidgets, reason: 'the rarer keys are folded');
     await addIt(tester);
-    expect(tester.widget<Text>(find.byKey(const Key('form-problem-name'))).data, 'This is needed.', reason: 'said at the member');
+    expect(find.text('This is needed.'), findsOneWidget, reason: 'said at the member');
     expect(find.byKey(const Key('agent-problem')), findsOneWidget, reason: 'and above the form');
     await tester.enterText(find.byKey(const Key('form-field-name')), 'mine');
     await addIt(tester);
@@ -283,8 +282,7 @@ void main() {
     for (final member in ['isolation', 'workers']) {
       expect(find.byKey(Key('form-field-$member')), findsOneWidget, reason: member);
     }
-    expect(find.byKey(const Key('form-said-isolation')), findsNothing, reason: 'a rule that says nothing leaves the field alone');
-    expect(find.byKey(const Key('form-problem-isolation')), findsNothing);
+    expect(find.textContaining('rule source.', findRichText: true), findsNothing, reason: 'a rule that says nothing leaves the field alone');
 
     // A value a rule reports is said under its field, and the entry can still be added.
     await tester.enterText(find.byKey(const Key('form-field-workers')), '9');
@@ -292,13 +290,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(asked.last.$1, 's.dll');
     expect(asked.last.$2, {'workers': 9});
-    expect(tester.widget<FormProse>(find.byKey(const Key('form-said-workers'))).text, contains('expects at most 4'));
+    expect(find.textContaining('expects at most 4', findRichText: true), findsOneWidget);
 
     // A value a rule refuses is said, and the entry is not added with it.
     await tester.enterText(find.byKey(const Key('form-field-isolation')), 'inherit');
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('form-problem-isolation')), findsOneWidget, reason: 'a refusal is said at the field, in the colour of a problem');
+    expect(find.textContaining('policy mine refuses it', findRichText: true), findsOneWidget, reason: 'a refusal is said at the field, in the colour of a problem');
     await addIt(tester);
     expect(find.byKey(const Key('agent-problem')), findsOneWidget);
     expect(find.textContaining('policy mine refuses it'), findsWidgets);

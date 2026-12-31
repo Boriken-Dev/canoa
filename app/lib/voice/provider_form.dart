@@ -1,12 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../forms/shared_settings_form.dart';
+import '../forms/draft_form.dart';
 import '../l10n/app_text.dart';
 import 'host_speech.dart';
 import 'speech_backend.dart';
 
 /// Draws the settings of one speech provider from the document the host serves for its kind (a schema and a form, drawn by
-/// [SharedSettingsForm]). Saving writes the host's canoa.cfg through `speech/configure`.
+/// [DraftForm]). Saving writes the host's canoa.cfg through `speech/configure`.
 class ProviderSettingsForm extends StatelessWidget {
   const ProviderSettingsForm({super.key, required this.catalog, required this.kind, required this.name, this.provider, this.saveLabel, this.onSaved});
 
@@ -26,10 +26,10 @@ class ProviderSettingsForm extends StatelessWidget {
   final VoidCallback? onSaved;
 
   @override
-  Widget build(BuildContext context) => SharedSettingsForm(
+  Widget build(BuildContext context) => DraftForm(
     schema: kind.schema,
     form: kind.form,
-    name: name,
+    sourceNamePrefix: name,
     values: provider?.settings ?? const {},
     saveLabel: saveLabel ?? context.t(provider == null ? 'collection.add' : 'common.save'),
     onSave: (settings, from) async {

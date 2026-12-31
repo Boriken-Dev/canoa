@@ -317,7 +317,7 @@ void main() {
       await tester.tap(find.byKey(const Key('portal-save')));
       await tester.pumpAndSettle();
       expect(host.callsTo('portal/settings_set'), isEmpty);
-      expect(tester.widget<Text>(find.byKey(const Key('form-problem-image'))).data, 'This is needed.', reason: 'said at the setting');
+      expect(find.text('This is needed.'), findsOneWidget, reason: 'said at the setting');
       expect(find.byKey(const Key('portal-note')), findsOneWidget, reason: 'and above the save button');
     });
 

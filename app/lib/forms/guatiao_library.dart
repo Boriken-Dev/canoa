@@ -1,6 +1,6 @@
 /// Whether guatiao's functions are there for a form to call, and getting them there.
 ///
-/// A form (`shared_form.dart`) is drawn by guatiao's own widgets, which call its C functions: on a desktop they are in the host's
+/// A form (`draft_form.dart`) is drawn by guatiao's own widgets, which call its C functions: on a desktop they are in the host's
 /// library (`canoa_ffi`, which the app carries and loads at its start), on the web in one WebAssembly module the page fetches. The
 /// desktop's is opened by [startGuatiao] at the app's start; the page's is only started there, and a form waits for it ([loadGuatiao])
 /// before it is drawn, so the first frame never does.

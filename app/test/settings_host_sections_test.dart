@@ -131,7 +131,7 @@ void main() {
     await goTo(tester, 'region');
     expect(tester.widget<TextField>(find.byKey(const Key('form-field-name'))).controller?.text, 'eu-west');
     expect(find.text('s3cret'), findsNothing);
-    expect(find.text('Set. Type to replace'), findsOneWidget);
+    expect(find.text('Set; type to replace it'), findsOneWidget);
 
     // Saved again with the secret untouched, the form sends the placeholder back and the host keeps what it holds.
     await tester.tap(find.byKey(const Key('section-region-save')));
@@ -173,7 +173,7 @@ void main() {
     await openSettings(tester, hostSections: sections, section: 'region');
     await tester.tap(find.byKey(const Key('section-region-save')));
     await tester.pumpAndSettle();
-    expect(tester.widget<Text>(find.byKey(const Key('form-problem-name'))).data, 'This is needed.', reason: 'said at the member');
+    expect(find.text('This is needed.'), findsOneWidget, reason: 'said at the member');
     expect(find.byKey(const Key('section-region-problem')), findsOneWidget, reason: 'and above the form');
     expect(host.held, isEmpty);
   });

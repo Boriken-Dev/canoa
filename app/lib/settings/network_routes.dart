@@ -9,7 +9,7 @@ import 'package:caney/shell.dart' show NoticeKind, ShellNotices, confirmRemoval;
 import 'package:material_ui/material_ui.dart';
 
 import '../desktop/control_client.dart' show hostWords;
-import '../forms/shared_form.dart';
+import '../forms/draft_form.dart';
 import '../l10n/app_text.dart';
 import '../profile/report.dart' show linkMeta;
 import 'endpoints_row.dart';
@@ -573,7 +573,7 @@ class _RouteDialogState extends State<RouteDialog> {
   late final TextEditingController _name = TextEditingController(text: widget.route?.name ?? '');
   late String? _provider = _initial()?.provider;
   late Map<String, Object?> _start = {...?widget.route?.settings};
-  var _form = SharedFormController();
+  var _form = FormDraft();
   late final TextEditingController _share = TextEditingController(text: (widget.route?.shareWith ?? const <String>[]).join(', '));
   int _generation = 0;
   bool _saving = false;
@@ -660,7 +660,7 @@ class _RouteDialogState extends State<RouteDialog> {
                       _provider = picked;
                       _start = {};
                       _form.dispose();
-                      _form = SharedFormController();
+                      _form = FormDraft();
                       _generation++;
                     }),
             ),
@@ -668,9 +668,9 @@ class _RouteDialogState extends State<RouteDialog> {
             if (offer != null && offer.secrets.isNotEmpty)
               Padding(padding: const EdgeInsets.only(top: 6), child: Text(text('network.secret_note'), style: Theme.of(context).textTheme.bodySmall)),
             if (offer != null)
-              SharedForm(
+              DraftForm(
                 key: ValueKey('route-form-${offer.provider}-$_generation'),
-                controller: _form,
+                draft: _form,
                 schema: offer.schema,
                 form: offer.form,
                 values: _start,

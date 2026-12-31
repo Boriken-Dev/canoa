@@ -235,8 +235,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<TextField>(find.byKey(const Key('form-from-name-session'))).controller!.text, 'vault_session');
     await tester.enterText(find.byKey(const Key('form-from-name-session')), 'bw_session');
-    await tester.ensureVisible(find.byKey(const Key('secret-provider-save')));
-    await tester.tap(find.byKey(const Key('secret-provider-save')));
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Add'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Add'));
     await tester.pumpAndSettle();
     expect(host.configured, hasLength(1));
     final saved = host.configured.single;
@@ -288,8 +288,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<TextField>(find.byKey(const Key('form-field-address'))).controller!.text, 'tcp://192.0.2.7:7722');
     expect(host.configured, isEmpty, reason: 'nothing is set up until it is saved');
-    await tester.ensureVisible(find.byKey(const Key('secret-provider-save')));
-    await tester.tap(find.byKey(const Key('secret-provider-save')));
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Add'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Add'));
     await tester.pumpAndSettle();
     expect(host.configured.single.settings, {'address': 'tcp://192.0.2.7:7722', 'peer': 'sha256:1f2e'});
   });
@@ -333,10 +333,9 @@ void main() {
     host.configureFails = 'those settings cannot be used: nope';
     await tester.tap(find.byKey(const Key('secret-add-vault')));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const Key('secret-provider-save')));
-    await tester.tap(find.byKey(const Key('secret-provider-save')));
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Add'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Add'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('secret-provider-save-error')), findsOneWidget);
     expect(find.textContaining('nope'), findsOneWidget);
     expect(find.byKey(const Key('secret-provider-dialog')), findsOneWidget);
   });

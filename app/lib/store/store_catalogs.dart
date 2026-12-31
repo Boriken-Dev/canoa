@@ -8,7 +8,7 @@ import '../brand.dart';
 import '../l10n/app_text.dart';
 import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 
-import '../forms/shared_form.dart';
+import '../forms/draft_form.dart';
 import '../loadout/loadout_controller.dart';
 import '../settings/setting_layers.dart' show SettingNote;
 import '../settings/settings_row.dart';
@@ -243,7 +243,7 @@ class _AddCatalogFormState extends State<AddCatalogForm> {
   final held = <String, Map<String, Object?>>{};
 
   /// The controller of each source's form, by the source's id.
-  final forms = <String, SharedFormController>{};
+  final forms = <String, FormDraft>{};
   int generation = 0;
   String? chosen;
   String? problem;
@@ -272,7 +272,7 @@ class _AddCatalogFormState extends State<AddCatalogForm> {
 
   Future<void> _add() async {
     final form = this.form;
-    final controller = forms.putIfAbsent(idOf(form), SharedFormController.new);
+    final controller = forms.putIfAbsent(idOf(form), FormDraft.new);
     if (!controller.check()) {
       setState(() => problem = context.t('form.fix'));
       return;
@@ -327,15 +327,15 @@ class _AddCatalogFormState extends State<AddCatalogForm> {
           ),
       ]),
       if (form.help case final help?) Padding(padding: const EdgeInsets.only(top: 4), child: Text(help)),
-      SharedForm(
+      DraftForm(
         key: ValueKey('${idOf(form)}/$generation'),
-        controller: forms.putIfAbsent(idOf(form), SharedFormController.new),
+        draft: forms.putIfAbsent(idOf(form), FormDraft.new),
         schema: form.schema,
         form: form.form,
         values: held[idOf(form)] ?? const {},
         unsetChoice: true,
         onChanged: (values) => held[idOf(form)] = values,
-        onSubmitted: (_) => unawaited(_add()),
+        onEnter: () => unawaited(_add()),
       ),
       if (problem != null)
         Padding(

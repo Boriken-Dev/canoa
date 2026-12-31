@@ -1,8 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
-import '../forms/shared_form.dart' show SecretSource, SecretSourceChoice, SharedFormController;
-import '../forms/shared_settings_form.dart';
+import '../forms/draft_form.dart' show DraftForm, FormDraft, SecretSource, SecretSourceChoice;
 import 'nearby_vaults.dart';
 import 'secrets_controller.dart';
 import 'secrets_host.dart';
@@ -41,7 +40,7 @@ class SecretProviderSetupDialog extends StatefulWidget {
 class _SecretProviderSetupDialogState extends State<SecretProviderSetupDialog> {
   late String? _provider;
   late final TextEditingController _name;
-  final _settings = SharedFormController();
+  final _settings = FormDraft();
 
   List<SecretProviderInfo> get _offered => [for (final each in widget.controller.providers) if (each.hasSettings) each];
 
@@ -107,16 +106,15 @@ class _SecretProviderSetupDialogState extends State<SecretProviderSetupDialog> {
                       onChosen: (each) => each.settings.forEach(_settings.fill),
                     ),
                   const SizedBox(height: 8),
-                  SharedSettingsForm(
+                  DraftForm(
                     key: Key('secret-provider-form-${info.id}'),
-                    keyPrefix: 'secret-provider',
-                    controller: _settings,
+                    draft: _settings,
                     schema: info.schema,
                     form: info.form,
-                    name: name,
+                    sourceNamePrefix: name,
                     values: editing?.settings ?? const {},
                     sources: editing?.from ?? const {},
-                    choices: [
+                    sourceChoices: [
                       for (final entry in entries)
                         if (entry.name != name)
                           SecretSourceChoice(entry.name, entry.needsPerson ? '${entry.name}: you type it when asked' : '${entry.name} (${entry.title})'),

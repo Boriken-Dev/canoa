@@ -7,7 +7,7 @@ import '../acp/agent_commands.dart';
 import '../acp/share_path.dart';
 import '../brand.dart';
 import '../config/canoa_config.dart';
-import '../forms/shared_form.dart';
+import '../forms/draft_form.dart';
 import '../l10n/app_text.dart';
 import '../loadout/loadout_controller.dart' show FindProgram;
 import '../providers/provider_catalog.dart' show AgentProvider, EntryForm, providerCatalog;
@@ -669,8 +669,8 @@ class _AddAgentDialog extends StatefulWidget {
 /// nothing of the application's own; what it gives back is the keys the person set, by the names canoa.cfg gives them.
 class _AddAgentDialogState extends State<_AddAgentDialog> {
   Map<String, Object?> values = {};
-  final _entry = SharedFormController();
-  var _sourceForm = SharedFormController();
+  final _entry = FormDraft();
+  var _sourceForm = FormDraft();
   String? error;
 
   /// The settings of the source file the entry names, as the host read them from the file, what was entered for them, and why the
@@ -718,7 +718,7 @@ class _AddAgentDialogState extends State<_AddAgentDialog> {
     if (file != _readFile) {
       sourceValues = {};
       _sourceForm.dispose();
-      _sourceForm = SharedFormController();
+      _sourceForm = FormDraft();
     }
     try {
       final answer = await reader(file, read == null || file != _readFile ? const {} : _sourceForm.values());
@@ -790,8 +790,8 @@ class _AddAgentDialogState extends State<_AddAgentDialog> {
                   child: Text('This computer has not yet said what an agent takes.'),
                 )
               else
-                SharedForm(
-                  controller: _entry,
+                DraftForm(
+                  draft: _entry,
                   schema: form.schema,
                   form: form.form,
                   values: values,
@@ -816,9 +816,9 @@ class _AddAgentDialogState extends State<_AddAgentDialog> {
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                   child: Text(context.t('hosting.source_settings_title'), style: Theme.of(context).textTheme.titleSmall),
                 ),
-                SharedForm(
+                DraftForm(
                   key: ValueKey('source-settings-$_readFile'),
-                  controller: _sourceForm,
+                  draft: _sourceForm,
                   schema: read.schema,
                   values: sourceValues,
                   notes: read.notes,

@@ -6,13 +6,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../accounts/accounts_host.dart' show openSealedAsk;
 import '../acp/link_secret.dart' show LinkSecretIdentity;
-import '../forms/shared_form.dart';
+import '../forms/draft_form.dart';
 import '../l10n/app_text.dart';
 import 'programs.dart' show ProgramAsk;
 
 /// The question a job waits at, as a form. A question the host sealed (it carries the key made for it) is drawn by the card that
 /// seals what is typed to that key, so a secret goes to the host and nowhere else and [onAnswer] gets `{sealed: reply}`; a question
-/// with no key is drawn from its schema by [SharedForm] and answers `{values}`.
+/// with no key is drawn from its schema by [DraftForm] and answers `{values}`.
 class JobQuestion extends StatefulWidget {
   const JobQuestion({super.key, required this.question, required this.onAnswer, required this.secrets, required this.agent});
 
@@ -37,7 +37,7 @@ class _JobQuestionState extends State<JobQuestion> {
     for (final MapEntry(:key, :value) in widget.question.fields.entries)
       if (value['default'] != null) key: value['default'],
   };
-  final _form = SharedFormController();
+  final _form = FormDraft();
   String? _problem;
   bool _sending = false;
   SealedSignInAsk? _sealed;
@@ -125,11 +125,11 @@ class _JobQuestionState extends State<JobQuestion> {
     return Column(key: const Key('job-question'), crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
       Text(title, style: Theme.of(context).textTheme.titleSmall),
       const SizedBox(height: 8),
-      SharedForm(
-        controller: _form,
+      DraftForm(
+        draft: _form,
         schema: widget.question.schema,
         values: _start,
-        onSubmitted: (_) => _submit(),
+        onEnter: () => _submit(),
         onChanged: (_) {
           if (_problem != null) setState(() => _problem = null);
         },

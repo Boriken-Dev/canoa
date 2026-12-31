@@ -61,8 +61,8 @@ void main() {
     double top(String key) => tester.getTopLeft(find.byKey(Key('form-field-$key'))).dy;
     expect(top('email'), lessThan(top('port')), reason: 'x-order 0 before 1');
     expect(top('port'), lessThan(top('region')), reason: 'an explicit order before the rest');
-    expect(find.byKey(const Key('form-field-issuer')), findsNothing, reason: 'an advanced member is under Advanced');
-    await tester.tap(find.text('Advanced'));
+    expect(find.byKey(const Key('form-field-issuer')), findsNothing, reason: 'an advanced member is folded');
+    await tester.tap(find.text('More settings'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('form-field-issuer')), findsOneWidget);
     expect(tester.widget<TextField>(find.byKey(const Key('form-field-region'))).controller!.text, 'us');
@@ -71,7 +71,7 @@ void main() {
   testForm('a member needed and not given, and a number the schema refuses, keep it from starting and say why', (tester) async {
     final host = await _open(tester);
     expect(_start(tester).onPressed, isNull, reason: 'the email is needed');
-    expect(find.byKey(const Key('form-problem-email')), findsNothing, reason: 'nothing is said before anything is typed');
+    expect(find.text('This is needed.'), findsNothing, reason: 'nothing is said before anything is typed');
 
     await tester.tap(find.byKey(const Key('form-field-email')));
     await tester.pumpAndSettle();
@@ -81,12 +81,12 @@ void main() {
 
     await tester.enterText(find.byKey(const Key('form-field-port')), '2.5');
     await tester.pump();
-    expect(tester.widget<Text>(find.byKey(const Key('form-problem-port'))).data, 'A whole number, please.');
+    expect(find.text('A whole number, please.'), findsOneWidget);
     expect(_start(tester).onPressed, isNull);
 
     await tester.enterText(find.byKey(const Key('form-field-port')), '0');
     await tester.pump();
-    expect(tester.widget<Text>(find.byKey(const Key('form-problem-port'))).data, 'At least 1.');
+    expect(find.text('Enter 1 or more.'), findsOneWidget);
 
     await tester.enterText(find.byKey(const Key('form-field-port')), '587');
     await tester.pump();

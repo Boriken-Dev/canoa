@@ -8,7 +8,7 @@ import 'package:coqui_acp_chat_ui/accounts.dart';
 import 'package:flutter/widgets.dart';
 
 import '../forms/guatiao_library.dart';
-import '../forms/shared_form.dart';
+import '../forms/draft_form.dart';
 import '../l10n/app_text.dart';
 import '../sources/source_icons.dart';
 import 'account_models.dart';
@@ -79,7 +79,7 @@ class _MethodInputsState extends State<_MethodInputs> {
     for (final MapEntry(:key, :value) in widget.method.inputFields.entries)
       if (value['default'] != null) key: value['default'],
   };
-  final _form = SharedFormController();
+  final _form = FormDraft();
 
   @override
   void initState() {
@@ -99,8 +99,8 @@ class _MethodInputsState extends State<_MethodInputs> {
   void _report(bool sendable) => widget.onChanged(sendable ? _form.values() : null);
 
   @override
-  Widget build(BuildContext context) => SharedForm(
-    controller: _form,
+  Widget build(BuildContext context) => DraftForm(
+    draft: _form,
     schema: widget.method.inputs,
     values: _start,
     // What is wrong is said at the members once something was typed.

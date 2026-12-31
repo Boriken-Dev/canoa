@@ -445,7 +445,7 @@ void main() {
     expect(find.text('Window'), findsWidgets);
 
     await tester.enterText(find.byKey(const Key('form-field-window')), '16384');
-    await tester.tap(find.byKey(const Key('model-setting-save')));
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
     await tester.pumpAndSettle();
     expect(host.params['store/model_setting']!.single, {'type': _type, 'model': 'big:2', 'values': {'window': 16384}});
@@ -453,14 +453,14 @@ void main() {
     expect(shown.models.single.values, {'window': 16384}, reason: 'the list was read again');
 
     await tester.enterText(find.byKey(const Key('form-field-window')), '100000');
-    await tester.tap(find.byKey(const Key('model-setting-save')));
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
     await tester.pumpAndSettle();
     expect(find.textContaining('the window is 40960 tokens'), findsOneWidget, reason: 'the library lowered it and said so');
     expect(shown.models.single.values, {'window': 40960});
 
     await tester.enterText(find.byKey(const Key('form-field-window')), '');
-    await tester.tap(find.byKey(const Key('model-setting-save')));
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
     await tester.pumpAndSettle();
     expect(host.params['store/model_setting']!.last, {'type': _type, 'model': 'big:2', 'values': <String, Object?>{}});
@@ -477,7 +477,7 @@ void main() {
     await tester.runAsync(typeBare.load!);
     await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) => typeBare.items().single.details!(context, null))));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('model-setting-save')), findsNothing);
+    expect(find.widgetWithText(FilledButton, 'Save'), findsNothing);
     shownBare.dispose();
 
     final host = _host([_row('m')])..failures['store/model_setting'] = ControlFailed(-32002, 'this host was not started with a canoa.cfg a page may edit');
@@ -487,7 +487,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) => type.items().single.details!(context, null))));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('form-field-window')), '4096');
-    await tester.tap(find.byKey(const Key('model-setting-save')));
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
     await tester.pumpAndSettle();
     expect(find.text('this host was not started with a canoa.cfg a page may edit'), findsOneWidget);
@@ -720,7 +720,7 @@ void main() {
     expect(shown.models.single.builds.map((each) => each.installed), [false, false]);
 
     await tester.enterText(find.byKey(const Key('form-field-window')), '2048');
-    await tester.tap(find.byKey(const Key('model-setting-save')));
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
     await tester.pumpAndSettle();
     expect(host.params['store/model_setting']!.single, {'type': _type, 'model': 'alias-gpu:1', 'values': {'window': 2048}}, reason: 'the window is kept under the build');

@@ -4,7 +4,7 @@ import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:material_ui/material_ui.dart';
 
 import '../desktop/control_client.dart' show ControlFailed;
-import '../forms/shared_form.dart';
+import '../forms/draft_form.dart';
 import '../l10n/app_text.dart';
 import 'settings_row.dart';
 
@@ -663,7 +663,7 @@ class _ChangePlaceDialogState extends State<_ChangePlaceDialog> {
     (each) => each.id == widget.settings.primary?.provider,
     orElse: () => widget.settings.choosable.first,
   );
-  var _form = SharedFormController();
+  var _form = FormDraft();
   bool _move = true, _testing = false;
   String? _problem;
   HistoryTest? _tested;
@@ -721,13 +721,13 @@ class _ChangePlaceDialogState extends State<_ChangePlaceDialog> {
               onChanged: (provider) => setState(() {
                 _provider = provider ?? _provider;
                 _form.dispose();
-                _form = SharedFormController();
+                _form = FormDraft();
                 _tested = null;
               }),
             ),
             Padding(padding: const EdgeInsets.only(top: 8), child: Text(_provider.location, key: const Key('history-new-location'))),
             const SizedBox(height: 8),
-            SharedForm(key: ValueKey(_provider.id), controller: _form, schema: _provider.schema, form: _provider.form),
+            DraftForm(key: ValueKey(_provider.id), draft: _form, schema: _provider.schema, form: _provider.form),
             CheckboxListTile(
               key: const Key('history-new-move'),
               contentPadding: EdgeInsets.zero,

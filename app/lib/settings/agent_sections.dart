@@ -10,7 +10,7 @@ import '../acp/agent_commands.dart';
 import '../brand.dart';
 import '../config/canoa_config.dart';
 import '../chat/modes.dart';
-import '../forms/shared_form.dart';
+import '../forms/draft_form.dart';
 import '../l10n/app_text.dart';
 import '../permissions/permission_rules.dart';
 import 'package:canoa_client/permissions/protected_paths.dart';
@@ -50,7 +50,7 @@ class SourcesSection extends StatefulWidget {
 
 class _SourcesSectionState extends State<SourcesSection> {
   /// What the add form holds, and which generation of its fields is shown: a new one clears them.
-  var _form = SharedFormController();
+  var _form = FormDraft();
   int _generation = 0;
   String? _problem;
   final Map<AgentSource, Future<SourceCheck>> _checks = {};
@@ -97,7 +97,7 @@ class _SourcesSectionState extends State<SourcesSection> {
     if (problem != null) return;
     setState(() {
       _form.dispose();
-      _form = SharedFormController();
+      _form = FormDraft();
       _generation++;
     });
     unawaited(widget.controller.change((c) => c.copyWith(agents: [
@@ -278,12 +278,12 @@ class _SourcesSectionState extends State<SourcesSection> {
         ]),
         SettingsGroup(title: 'Add a source', children: [
           if (providerCatalog.localAgent case final form?) ...[
-            SharedForm(
+            DraftForm(
               key: ValueKey('source-form-$_generation'),
-              controller: _form,
+              draft: _form,
               schema: form.schema,
               form: form.form,
-              onSubmitted: (_) => _add(),
+              onEnter: () => _add(),
             ),
             if (_problem != null)
               Padding(

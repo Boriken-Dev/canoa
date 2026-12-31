@@ -8,7 +8,7 @@ import '../attention/notifications_host.dart';
 import '../brand.dart';
 import '../desktop/control_client.dart' show ControlFailed, hostWords;
 import '../forms/form_dialog.dart';
-import '../forms/shared_form.dart';
+import '../forms/draft_form.dart';
 import '../l10n/app_text.dart';
 import 'settings_row.dart';
 
@@ -296,7 +296,7 @@ class _AddNotifierDialogState extends State<AddNotifierDialog> {
   final _values = <String, Map<String, Object?>>{};
 
   /// The controller of each provider's form, by the provider's id.
-  final _forms = <String, SharedFormController>{};
+  final _forms = <String, FormDraft>{};
   String? _providerId;
   int _generation = 0;
   String? _problem;
@@ -357,7 +357,7 @@ class _AddNotifierDialogState extends State<AddNotifierDialog> {
     if (provider == null) return setState(() => _problem = context.t('notifications.no_kind'));
     final schema = provider.schema ?? const <String, Object?>{};
     final typed = _values[provider.id] ?? const <String, Object?>{};
-    final controller = _forms.putIfAbsent(provider.id, SharedFormController.new);
+    final controller = _forms.putIfAbsent(provider.id, FormDraft.new);
     if (schema.isNotEmpty && !controller.check()) return setState(() => _problem = context.t('form.fix'));
     final all = schema.isEmpty ? typed : controller.values();
     final secrets = _secretKeys(schema);
@@ -433,9 +433,9 @@ class _AddNotifierDialogState extends State<AddNotifierDialog> {
               Padding(padding: const EdgeInsets.only(top: 6), child: Text(help, style: Theme.of(context).textTheme.bodySmall)),
             if (provider != null && schema.isNotEmpty) ...[
               const SizedBox(height: 8),
-              SharedForm(
+              DraftForm(
                 key: ValueKey('notifier-${provider.id}-$_generation'),
-                controller: _forms.putIfAbsent(provider.id, SharedFormController.new),
+                draft: _forms.putIfAbsent(provider.id, FormDraft.new),
                 schema: schema,
                 form: form,
                 values: _values[provider.id] ?? const {},
@@ -445,7 +445,7 @@ class _AddNotifierDialogState extends State<AddNotifierDialog> {
                   _values[provider.id] = values;
                   _touched = true;
                 },
-                onSubmitted: (_) => unawaited(_submit()),
+                onEnter: () => unawaited(_submit()),
               ),
             ],
             if (_problem != null) ...[

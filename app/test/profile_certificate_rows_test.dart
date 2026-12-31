@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:caney/appearance.dart' show AppWordsScope;
 import 'package:canoa/config/canoa_config.dart';
-import 'package:canoa/forms/shared_form.dart';
+import 'package:canoa/forms/draft_form.dart';
 import 'package:canoa/l10n/app_text.dart';
 import 'package:canoa/profile/profile_editor.dart';
 import 'package:canoa/profile/profile_items.dart';
@@ -146,7 +146,7 @@ void main() {
         ),
       ),
     );
-    await tester.pump();
+    await tester.pumpAndSettle();
     await _choose(tester, 'form-field-routes[0].route', 'system');
     await _save(tester);
     expect(saved.single.$2.items['network']!['routes'], [
@@ -183,15 +183,15 @@ void main() {
 
   testForm('rows are kept in their order, a row nobody filled is dropped and a row without its required member is a problem', (tester) async {
     final proxy = (ProfileItemCatalog()..adopt(_networkAnswer())).byId('network')!;
-    Future<SharedFormController> draw(List<Object?> rows) async {
-      final controller = SharedFormController();
+    Future<FormDraft> draw(List<Object?> rows) async {
+      final controller = FormDraft();
       await tester.pumpWidget(
         MaterialApp(
           home: AppWordsScope(
             words: AppText(language: 'en'),
             child: Scaffold(
               body: SingleChildScrollView(
-                child: SharedForm(key: UniqueKey(), controller: controller, schema: proxy.schema, form: proxy.form, values: {'client_certificate_hosts': rows}),
+                child: DraftForm(key: UniqueKey(), draft: controller, schema: proxy.schema, form: proxy.form, values: {'client_certificate_hosts': rows}),
               ),
             ),
           ),
@@ -245,7 +245,7 @@ void main() {
     expect(_hosts(read), _hosts(saved.single.$2), reason: 'the rows round-trip through canoa.cfg');
   });
 
-  testForm('a row is added with the keystores\' own choice, moved, and removed, and the order is the one saved', (tester) async {
+  testForm('a row is added, moved, and removed, and the order is the one saved', (tester) async {
     final saved = await _pump(tester, _held([
       {'pattern': 'first', 'identity': 'system'},
       {'pattern': 'second', 'identity': _good},
@@ -266,7 +266,7 @@ void main() {
     expect(_hosts(saved.single.$2), [
       {'pattern': 'second', 'identity': _good},
       {'pattern': 'first', 'identity': 'system'},
-      {'pattern': 'third', 'identity': 'system'},
+      {'pattern': 'third'},
     ]);
 
     await tester.ensureVisible(_removeButton);
@@ -276,7 +276,7 @@ void main() {
     await _save(tester);
     expect(_hosts(saved.last.$2), [
       {'pattern': 'first', 'identity': 'system'},
-      {'pattern': 'third', 'identity': 'system'},
+      {'pattern': 'third'},
     ]);
     await tester.tap(_removeButton);
     await tester.tap(_removeButton);
@@ -290,7 +290,7 @@ void main() {
     final saved = await _pump(tester, _held([
       {'pattern': 'corp', 'identity': gone},
     ]));
-    expect(find.text('$gone (not available)'), findsOneWidget);
+    expect(find.text('$gone (not offered now)'), findsOneWidget);
     await _save(tester);
     expect(_hosts(saved.single.$2), [
       {'pattern': 'corp', 'identity': gone},

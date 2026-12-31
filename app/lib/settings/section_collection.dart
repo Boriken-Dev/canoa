@@ -4,7 +4,7 @@ import 'package:caney/shell.dart' show NoticeKind, ShellNotices, confirmRemoval;
 import 'package:material_ui/material_ui.dart';
 
 import '../desktop/control_client.dart' show ControlFailed;
-import '../forms/shared_form.dart';
+import '../forms/draft_form.dart';
 import '../l10n/app_text.dart';
 import 'host_sections.dart';
 import 'local_file.dart';
@@ -436,7 +436,7 @@ class _AddCollectionRowDialogState extends State<AddCollectionRowDialog> {
   final _values = <String, Map<String, Object?>>{};
 
   /// The controller of each kind's form, by the kind's id, so that going back to a kind finds what was typed in it.
-  final _forms = <String, SharedFormController>{};
+  final _forms = <String, FormDraft>{};
   String? _kindId;
   int _generation = 0;
   String? _problem;
@@ -507,7 +507,7 @@ class _AddCollectionRowDialogState extends State<AddCollectionRowDialog> {
 
     final schema = kind.schema ?? const {};
     final typed = _values[kind.id] ?? const {};
-    final controller = _forms.putIfAbsent(kind.id, SharedFormController.new);
+    final controller = _forms.putIfAbsent(kind.id, FormDraft.new);
     if (schema.isNotEmpty && !controller.check()) return setState(() => _problem = t('form.fix'));
 
     final values = schema.isEmpty ? typed : controller.values();
@@ -635,15 +635,15 @@ class _AddCollectionRowDialogState extends State<AddCollectionRowDialog> {
               Padding(padding: const EdgeInsets.only(top: 12), child: Text(t('collection.no_kinds'))),
             if (kind != null && schema.isNotEmpty) ...[
               const SizedBox(height: 8),
-              SharedForm(
+              DraftForm(
                 key: ValueKey('$_id-${kind.id}-$_generation'),
-                controller: _forms.putIfAbsent(kind.id, SharedFormController.new),
+                draft: _forms.putIfAbsent(kind.id, FormDraft.new),
                 schema: schema,
                 form: form,
                 values: _values[kind.id] ?? const {},
                 unsetChoice: true,
                 onChanged: (values) => _values[kind.id] = values,
-                onSubmitted: (_) => unawaited(_submit()),
+                onEnter: () => unawaited(_submit()),
               ),
               if (widget.editing != null)
                 Padding(padding: const EdgeInsets.only(top: 6), child: Text(t('collection.edit_hint'), style: Theme.of(context).textTheme.bodySmall)),

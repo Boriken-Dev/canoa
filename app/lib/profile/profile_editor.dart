@@ -9,7 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../brand.dart';
 import '../chat/cache_lifetime.dart';
 import '../config/canoa_config.dart';
-import '../forms/shared_form.dart';
+import '../forms/draft_form.dart';
 import '../l10n/app_text.dart';
 import '../sources/source_choices.dart' show ModelChoice, ModelsFor, modelsFor;
 import 'profile.dart' show ProfileAccess;
@@ -428,7 +428,7 @@ class _ItemSection extends StatefulWidget {
 }
 
 class _ItemSectionState extends State<_ItemSection> {
-  final _form = SharedFormController();
+  final _form = FormDraft();
 
   @override
   void dispose() {
@@ -448,8 +448,8 @@ class _ItemSectionState extends State<_ItemSection> {
           Text(item.title, style: Theme.of(context).textTheme.titleSmall),
           if (item.help != null) Text(item.help!, style: Theme.of(context).textTheme.bodySmall),
           if (item.harnesses.isNotEmpty) Text('For ${item.harnesses.join(', ')} only', style: Theme.of(context).textTheme.bodySmall),
-          SharedForm(
-            controller: _form,
+          DraftForm(
+            draft: _form,
             schema: item.schema,
             form: item.form,
             values: widget.values,
