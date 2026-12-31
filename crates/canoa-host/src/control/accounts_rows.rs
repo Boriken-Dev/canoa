@@ -189,39 +189,6 @@ pub(super) struct Offered<'a> {
     pub restart: bool,
 }
 
-/// What `accounts/add` and `accounts/login` answer.
-#[derive(Serialize)]
-pub(super) struct Signed<'a> {
-    pub account: &'a crate::accounts::commands::Added,
-}
-
-/// The page a sign-in asks the person to open.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub(super) struct OpenPage {
-    pub url: String,
-    pub user_code: Option<String>,
-    pub expires_ms: Option<u64>,
-}
-
-/// What `accounts/progress` carries: a line the sign-in says, or the page it asks the person to open.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub(super) struct Progress<'a> {
-    /// The request the progress belongs to, as the application sent it.
-    pub id: &'a serde_json::Value,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub say: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub open_url: Option<OpenPage>,
-}
-
-/// A notification of the control channel.
-#[derive(Serialize)]
-pub(super) struct Notice<'a, P> {
-    pub jsonrpc: &'static str,
-    pub method: &'a str,
-    pub params: P,
-}
-
 /// Who an account is, when its agent's own reader says.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct Details {

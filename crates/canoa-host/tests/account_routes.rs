@@ -104,26 +104,15 @@ fn under_work(text: &str, lines: &str) -> String {
 /// Makes the account `work` from a key typed sealed, read from `origin`, and offers it to the entry `Claude`.
 fn add_work(host: &Hosted, link: &Link, origin: SocketAddr) {
     let secret = host.local.link_secret().expect("the host minted a secret");
-    let app = App::new(&secret[..]);
-    send(
+    let mut app = App::new(&secret[..]);
+    let (_, added) = app.play(
         link,
-        &json!({"jsonrpc": "2.0", "id": 1, "method": "accounts/add",
-            "params": {"name": "work", "provider": "anthropic_accounts", "method": "api-key"}}),
+        1,
+        "accounts/add",
+        &json!({"name": "work", "provider": "anthropic_accounts", "method": "api-key"}),
+        &Typed::Fills(&[("api_key", "sk-ant-test-0123456789")]),
     );
-    let typed = Typed::Fills(&[("api_key", "sk-ant-test-0123456789")]);
-    loop {
-        let message = next(link).expect("progress");
-        if message["method"] == "_coqui_acp/secret_request" {
-            let result = app.answer(&message["params"], &typed).expect("typed");
-            send(
-                link,
-                &json!({"jsonrpc": "2.0", "id": message["id"], "result": result}),
-            );
-        } else if message["id"] == 1 && message.get("method").is_none() {
-            assert!(message.get("error").is_none(), "{message}");
-            break;
-        }
-    }
+    assert!(added.is_ok(), "{added:?}");
     // Named before anything reads the account, so no test asks the vendor.
     let file = host.scratch.0.join("canoa.cfg");
     let text = std::fs::read_to_string(&file).expect("canoa.cfg");

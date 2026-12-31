@@ -1,6 +1,6 @@
 //! Accounts on the control channel, the owner's alone: `accounts/providers`, `accounts/catalog`, `accounts/list`, `accounts/remove`, and the two
-//! sign-ins, `accounts/add` and `accounts/login`, which carry their progress and put the form a sign-in asks (a key, a pasted
-//! code) to the application sealed, as an agent's `secret_request` is, so no typed value crosses the link in the clear.
+//! sign-ins, `accounts/add` and `accounts/login`, which start a run the host keeps. The form a sign-in asks (a key, a pasted
+//! code) is sealed to its owner, as an agent's `secret_request` is, so no typed value crosses a link in the clear.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
@@ -10,30 +10,23 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use coqui_acp_api::guatiao::schema::inline_refs;
-use coqui_acp_api::{Credentials, LoginAnswer, LoginForm};
-use coqui_transport::{Channel, Failure};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use super::accounts_rows::{
     AddParams, Catalog, CatalogLogin, CatalogParams, EntryPoolRow, EntryRow, KindRow, LoginParams,
-    LoginRow, Notice, OfferParams, Offered, OpenPage, PoolAccount, Progress, ProviderRow,
-    Providers, RemoveParams, Removed, Signed,
+    LoginRow, OfferParams, Offered, PoolAccount, ProviderRow, Providers, RemoveParams, Removed,
 };
 use super::params::{Refusal, read, refusal, reply};
 use super::typed_wire::{Settings as Given, Typed};
-use super::{BAD_PARAMS, NOT_FOUND, POLL, REFUSED, error_line};
-use crate::accounts::commands::{self, Cfg, Event, Relay};
+use super::{BAD_PARAMS, NOT_FOUND, REFUSED};
+use crate::accounts::commands::{self, Cfg};
 use crate::accounts::matching::{self, Catalogs};
-use crate::config::{Config, EntryKind, Layers, Settings};
+use crate::config::{Config, EntryKind, Layers};
 use crate::home::Home;
 use crate::secrets::Hub;
-use crate::secrets::ask::{Asked, Asker, METHOD};
+use crate::secrets::ask::Asker;
 use crate::sources::account_programs;
 
 /// The accounts the host's own configuration names, and what asks the person for a typed value.
@@ -240,23 +233,6 @@ fn offer(
         accounts: &names,
         restart: !served.contains(entry),
     }))
-}
-
-/// Which sign-in a long request asks for.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Long {
-    Add,
-    Login,
-}
-
-impl Long {
-    pub(crate) fn of(method: &str) -> Option<Self> {
-        match method {
-            "accounts/add" => Some(Self::Add),
-            "accounts/login" => Some(Self::Login),
-            _ => None,
-        }
-    }
 }
 
 /// What a sign-in's form was given, as the settings the provider reads.
@@ -466,294 +442,123 @@ impl Accounts {
         }
     }
 
-    /// `accounts/add` or `accounts/login` on `channel`, which carries `accounts/progress` and the form's request until the
-    /// answer. The link closing, or the ask wait (four minutes) with no answer to a question, cancels the sign-in. Other requests on the link
-    /// are answered as they come by `others`.
-    pub(crate) fn sign_in<C: Channel>(
+    /// How long a question put to the person waits for its answer.
+    pub(crate) fn ask_wait(&self) -> Duration {
+        self.ask_wait
+    }
+
+    /// The asker that seals a typed answer to `peer`, or to this process when `peer` is none.
+    pub(crate) fn asker_for(&self, peer: Option<&str>) -> Option<Asker> {
+        self.hub.asker_of(peer)
+    }
+
+    /// `accounts/add` or `accounts/login`: starts a sign-in the host keeps, and answers with its row at once.
+    /// A bad request is refused before a run starts. A provider that cannot sign in fails the run, whose row says why.
+    pub(crate) fn begin(
         &self,
-        long: Long,
-        request: &Value,
-        (channel, peer): (&C, Option<&str>),
-        others: &dyn Fn(&[u8]) -> Option<Vec<u8>>,
-    ) -> Vec<u8> {
-        let id = request.get("id").cloned().unwrap_or(Value::Null);
-        let params = request.get("params").cloned().unwrap_or(Value::Null);
-        let started = (|| {
-            let asker = self.hub.asker_of(peer).ok_or((
-                REFUSED,
-                "this host has no secret to seal a typed answer with, so it cannot sign in"
-                    .to_owned(),
-            ))?;
-            let (name, provider, method, given) = match long {
-                Long::Add => {
-                    let AddParams {
-                        name,
-                        provider,
-                        method,
-                        inputs,
-                    } = read("accounts/add", &params)?;
-                    (name, Some(provider), Some(method), inputs)
-                }
-                Long::Login => {
-                    let LoginParams {
-                        name,
-                        method,
-                        inputs,
-                    } = read("accounts/login", &params)?;
-                    (name, None, method, inputs)
-                }
-            };
-            Ok::<_, Refusal>((
-                asker,
-                name,
-                provider,
-                method,
-                inputs_of(given.as_ref())?,
-                self.config()?,
-            ))
-        })();
-        let (asker, name, provider, method, inputs, config) = match started {
-            Ok(started) => started,
-            Err((code, message)) => return error_line(&id, code, &message),
+        sign_ins: &super::sign_ins::SignIns,
+        caller: &super::Caller,
+        method: &str,
+        params: &Value,
+    ) -> Result<Value, Refusal> {
+        let config = self.config()?;
+        let (name, provider, method_id, inputs, again) = match method {
+            "accounts/add" => {
+                let AddParams {
+                    name,
+                    provider,
+                    method,
+                    inputs,
+                } = read(method, params)?;
+                (
+                    name,
+                    provider,
+                    Some(method),
+                    inputs_of(inputs.as_ref())?,
+                    false,
+                )
+            }
+            "accounts/login" => {
+                let LoginParams {
+                    name,
+                    method,
+                    inputs,
+                } = read(method, params)?;
+                let provider = config
+                    .accounts
+                    .get(&name)
+                    .and_then(|account| {
+                        Catalogs::new(&config)
+                            .made(&account.kind)
+                            .map(|(made, _)| made.provider)
+                    })
+                    .unwrap_or_default();
+                (name, provider, method, inputs_of(inputs.as_ref())?, true)
+            }
+            _ => {
+                return Err((super::NO_METHOD, "this host has no such method".to_owned()));
+            }
         };
-        let home = Home::at(self.home.clone());
-        let cancel = Arc::new(AtomicBool::new(false));
-        let (events, incoming) = mpsc::channel();
-        let relay = Arc::new(Relay::new(events, Arc::clone(&cancel)));
-        let mut asking: Option<Pending> = None;
-        thread::scope(|scope| {
-            let worker = scope.spawn(|| {
+        let peer = match caller {
+            super::Caller::Owner => None,
+            super::Caller::Peer { id, .. } => Some(id.as_str()),
+        };
+        let asker = self.asker_for(peer).ok_or((
+            REFUSED,
+            "this host has no secret to seal a typed answer with, so it cannot sign in".to_owned(),
+        ))?;
+        let provider_name = provider.clone();
+        let config_path = self.layers.own.clone();
+        let home_path = self.home.clone();
+        let row = sign_ins.start(
+            caller,
+            super::sign_ins::New {
+                provider,
+                name: name.clone(),
+                method: method_id.clone(),
+                again,
+            },
+            Some(asker),
+            move |front| {
+                let home = Home::at(home_path);
                 let cfg = Cfg {
-                    config_path: &self.layers.own,
+                    config_path: &config_path,
                     config: &config,
                     home: &home,
                 };
                 let mut sign = |accounts: &crate::accounts::Accounts,
-                                provider: &commands::Signing<'_>,
+                                signing: &commands::Signing<'_>,
                                 method: &str| {
                     commands::sign_in_relayed(
                         accounts,
-                        provider,
+                        signing,
                         method,
                         &inputs,
-                        Arc::clone(&relay),
+                        Arc::clone(&front),
                     )
                 };
-                match (long, provider.as_deref()) {
-                    (Long::Add, Some(provider)) => commands::add_with(
+                if again {
+                    commands::login_with(cfg, &name, method_id.as_deref(), &inputs, &mut sign)
+                } else {
+                    commands::add_with(
                         cfg,
                         &name,
-                        provider,
-                        method.as_deref(),
+                        &provider_name,
+                        method_id.as_deref(),
                         &inputs,
                         &mut sign,
-                    ),
-                    _ => commands::login_with(cfg, &name, method.as_deref(), &inputs, &mut sign),
+                    )
                 }
-            });
-            loop {
-                let finished = worker.is_finished();
-                while let Ok(event) = incoming.try_recv() {
-                    self.event(event, &id, channel, &asker, &mut asking, &cancel);
-                }
-                if finished {
-                    break;
-                }
-                if let Ok(event) = incoming.recv_timeout(POLL) {
-                    self.event(event, &id, channel, &asker, &mut asking, &cancel);
-                }
-                if asking
-                    .as_ref()
-                    .is_some_and(|pending| pending.since.elapsed() > self.ask_wait)
-                {
-                    cancel.store(true, Ordering::SeqCst);
-                    if let Some(pending) = asking.take() {
-                        let _ = pending
-                            .reply
-                            .send(Err("the person gave no answer".to_owned()));
-                    }
-                }
-                match channel.receive(Some(Duration::from_millis(1))) {
-                    Ok(Some(line)) => {
-                        self.heard(&line, &asker, &mut asking, others, channel, &cancel)
-                    }
-                    Err(Failure::Timeout) => {}
-                    Ok(None) | Err(_) => {
-                        cancel.store(true, Ordering::SeqCst);
-                        if let Some(pending) = asking.take() {
-                            let _ = pending.reply.send(Err("the link ended".to_owned()));
-                        }
-                    }
-                }
-            }
-            match worker.join() {
-                Ok(Ok(added)) => serde_json::to_vec(
-                    &json!({"jsonrpc": "2.0", "id": id, "result": reply(&Signed { account: &added })}),
-                )
-                .unwrap_or_default(),
-                Ok(Err(failed)) => {
-                    let (code, message) = refusal(&failed);
-                    error_line(&id, code, &message)
-                }
-                Err(_) => error_line(&id, REFUSED, "the sign-in stopped without an answer"),
-            }
-        })
+            },
+        );
+        Ok(reply(&row))
     }
-
-    /// What the sign-in says or asks, put on the link.
-    fn event<C: Channel>(
-        &self,
-        event: Event,
-        id: &Value,
-        channel: &C,
-        asker: &Asker,
-        asking: &mut Option<Pending>,
-        cancel: &AtomicBool,
-    ) {
-        let progress = |say: Option<&str>, open_url: Option<OpenPage>| {
-            serde_json::to_vec(&Notice {
-                jsonrpc: "2.0",
-                method: "accounts/progress",
-                params: Progress { id, say, open_url },
-            })
-            .unwrap_or_default()
-        };
-        let sent = match event {
-            Event::Say(line) => channel.send(&progress(Some(&line), None)).is_ok(),
-            Event::Open(open) => channel
-                .send(&progress(
-                    None,
-                    Some(OpenPage {
-                        url: open.url,
-                        user_code: open.user_code,
-                        expires_ms: open.expires_ms,
-                    }),
-                ))
-                .is_ok(),
-            Event::Ask(form, reply) => {
-                if asking.is_some() {
-                    let _ = reply.send(Err("a question is already open".to_owned()));
-                    return;
-                }
-                match put_form(asker, &form, "accounts", self.ask_wait) {
-                    Ok((line, asked)) => {
-                        if channel.send(&line).is_ok() {
-                            *asking = Some(Pending {
-                                asked,
-                                reply,
-                                since: Instant::now(),
-                            });
-                            true
-                        } else {
-                            let _ = reply.send(Err("the link ended".to_owned()));
-                            false
-                        }
-                    }
-                    Err(why) => {
-                        let _ = reply.send(Err(why));
-                        true
-                    }
-                }
-            }
-        };
-        if !sent {
-            cancel.store(true, Ordering::SeqCst);
-        }
-    }
-
-    /// A line from the application: the answer to the question put to it, or another request of its own.
-    fn heard<C: Channel>(
-        &self,
-        line: &[u8],
-        asker: &Asker,
-        asking: &mut Option<Pending>,
-        others: &dyn Fn(&[u8]) -> Option<Vec<u8>>,
-        channel: &C,
-        cancel: &AtomicBool,
-    ) {
-        let message: Value = serde_json::from_slice(line).unwrap_or(Value::Null);
-        if message.get("method").is_some() {
-            if let Some(reply) = others(line)
-                && channel.send(&reply).is_err()
-            {
-                cancel.store(true, Ordering::SeqCst);
-            }
-            return;
-        }
-        let waiting = asking.take_if(|pending| {
-            message.get("id").and_then(Value::as_str) == Some(pending.asked.request_id())
-        });
-        let Some(Pending { asked, reply, .. }) = waiting else {
-            return;
-        };
-        let answer = match message.get("result") {
-            Some(result) => open_answer(asker, asked, result),
-            None => Err("the person gave no answer".to_owned()),
-        };
-        let _ = reply.send(answer);
-    }
-}
-
-/// The params of the request that puts `form` to the person, sealed to the key `asker` asks, and what opens the answer.
-pub(super) fn form_params(
-    asker: &Asker,
-    form: &LoginForm,
-    session: &str,
-    wait: Duration,
-) -> Result<(Value, Asked), String> {
-    let schema = inline_refs(&form.schema)
-        .ok()
-        .and_then(|schema| serde_json::to_string(&guatiao_serde::Serializable::from(&schema)).ok())
-        .unwrap_or_default();
-    asker.ask(session, &form.title, &schema, wait)
-}
-
-/// The request that puts `form` to the person, sealed to the key `asker` asks, as a line for the link, and what opens the answer.
-/// A control request that carries a typed value uses this and no other way to ask for it.
-pub(super) fn put_form(
-    asker: &Asker,
-    form: &LoginForm,
-    session: &str,
-    wait: Duration,
-) -> Result<(Vec<u8>, Asked), String> {
-    let (params, asked) = form_params(asker, form, session, wait)?;
-    let line = serde_json::to_vec(&json!({
-        "jsonrpc": "2.0", "id": asked.request_id(), "method": METHOD, "params": params,
-    }))
-    .map_err(|_| "the form cannot be put to the person".to_owned())?;
-    Ok((line, asked))
-}
-
-/// What the person typed, from the application's `result` to the request `asked`: opened, and checked to be bound to it.
-pub(super) fn open_answer(
-    asker: &Asker,
-    asked: Asked,
-    result: &Value,
-) -> Result<LoginAnswer, String> {
-    let opened = asker
-        .open(asked, result)?
-        .ok_or_else(|| "the person gave no answer".to_owned())?;
-    let values = Settings::from_json(&opened.plain)?.into_map();
-    let mut secrets = Credentials::new();
-    for (key, value) in &opened.secrets {
-        secrets.insert(key.clone(), value.to_string());
-    }
-    Ok(LoginAnswer::new(
-        coqui_acp_api::guatiao::Value::from(values),
-        secrets,
-    ))
-}
-
-/// The form put to the person, waiting for what it answers.
-struct Pending {
-    asked: Asked,
-    reply: mpsc::Sender<Result<LoginAnswer, String>>,
-    since: Instant,
 }
 
 #[cfg(test)]
 mod offer_tests {
     use super::*;
+    use serde_json::json;
 
     const ACCOUNTS: &str = "[host.accounts.c]\nkind = \"openai-api-key\"\nid = \"id-c\"\n\n[host.accounts.w]\nkind = \"anthropic-api-key\"\nid = \"id-w\"\n";
 

@@ -778,6 +778,12 @@ fn a_key_manages_accounts_only_with_the_accounts_grant() {
         ("accounts/catalog", json!({"provider": "claude_accounts"})),
         ("accounts/list", json!({})),
         ("accounts/remove", json!({"name": "work"})),
+        ("accounts/sign_ins", json!({})),
+        (
+            "accounts/sign_in_answer",
+            json!({"id": "sign-in-1", "answer": {}}),
+        ),
+        ("accounts/sign_in_cancel", json!({"id": "sign-in-1"})),
         ("accounts/free", json!({"account": "work", "holder": "x"})),
         ("accounts/entries", json!({})),
         (
@@ -986,13 +992,7 @@ fn conditional_and_link_only_routes_check_their_grants() {
     }
 
     // Link-only methods enforce their grant before telling the caller a link is needed.
-    for method in [
-        "store/apply",
-        "accounts/add",
-        "accounts/login",
-        "host/pair",
-        "terminal/open",
-    ] {
+    for method in ["store/apply", "host/pair", "terminal/open"] {
         assert_eq!(
             ask(&control, &none, method, json!({}))["error"]["code"],
             DENIED
@@ -1000,6 +1000,26 @@ fn conditional_and_link_only_routes_check_their_grants() {
         assert_eq!(
             ask(&control, &Caller::Owner, method, json!({}))["error"]["code"],
             REFUSED
+        );
+    }
+
+    // A sign-in is a short request. With no accounts configured it is refused; without the grant it is denied.
+    for method in [
+        "accounts/add",
+        "accounts/login",
+        "accounts/sign_ins",
+        "accounts/sign_in_answer",
+        "accounts/sign_in_cancel",
+    ] {
+        assert_eq!(
+            ask(&control, &none, method, json!({}))["error"]["code"],
+            DENIED,
+            "{method}"
+        );
+        assert_eq!(
+            ask(&control, &Caller::Owner, method, json!({}))["error"]["code"],
+            REFUSED,
+            "{method}"
         );
     }
 

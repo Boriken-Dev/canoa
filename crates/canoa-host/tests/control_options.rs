@@ -130,24 +130,15 @@ fn an_entry_is_asked_as_an_account_it_offers_and_not_as_one_it_does_not_have() {
     let host = host();
     let link = host.local.open("@control").expect("a link");
     let secret = host.local.link_secret().expect("the host minted a secret");
-    let app = App::new(&secret[..]);
-    let params = json!({"name": "work", "provider": "anthropic_accounts", "method": "api-key"});
-    let line = json!({"jsonrpc": "2.0", "id": 1, "method": "accounts/add", "params": params});
-    send(&link, &line);
-    let typed = Typed::Fills(&[("api_key", "sk-ant-test-0123456789")]);
-    loop {
-        let message = next(&link).expect("progress");
-        if message["method"] == "_coqui_acp/secret_request" {
-            let result = app.answer(&message["params"], &typed).expect("typed");
-            send(
-                &link,
-                &json!({"jsonrpc": "2.0", "id": message["id"], "result": result}),
-            );
-        } else if message["id"] == 1 && message.get("method").is_none() {
-            assert!(message.get("error").is_none(), "{message}");
-            break;
-        }
-    }
+    let mut app = App::new(&secret[..]);
+    let (_, added) = app.play(
+        &link,
+        1,
+        "accounts/add",
+        &json!({"name": "work", "provider": "anthropic_accounts", "method": "api-key"}),
+        &Typed::Fills(&[("api_key", "sk-ant-test-0123456789")]),
+    );
+    assert!(added.is_ok(), "{added:?}");
     point_work_at(
         &host,
         answering(r#"{"data":[{"id":"standin-small","display_name":"Small"}]}"#),
@@ -186,25 +177,15 @@ fn an_account_with_no_session_is_read_on_demand_and_a_name_the_host_lacks_is_ref
     let host = host();
     let link = host.local.open("@control").expect("a link");
     let secret = host.local.link_secret().expect("the host minted a secret");
-    let app = App::new(&secret[..]);
-    send(
+    let mut app = App::new(&secret[..]);
+    let (_, added) = app.play(
         &link,
-        &json!({"jsonrpc": "2.0", "id": 1, "method": "accounts/add",
-            "params": {"name": "work", "provider": "anthropic_accounts", "method": "api-key"}}),
+        1,
+        "accounts/add",
+        &json!({"name": "work", "provider": "anthropic_accounts", "method": "api-key"}),
+        &Typed::Fills(&[("api_key", "sk-ant-test-0123456789")]),
     );
-    let typed = Typed::Fills(&[("api_key", "sk-ant-test-0123456789")]);
-    loop {
-        let message = next(&link).expect("progress");
-        if message["method"] == "_coqui_acp/secret_request" {
-            let result = app.answer(&message["params"], &typed).expect("typed");
-            send(
-                &link,
-                &json!({"jsonrpc": "2.0", "id": message["id"], "result": result}),
-            );
-        } else if message["id"] == 1 && message.get("method").is_none() {
-            break;
-        }
-    }
+    assert!(added.is_ok(), "{added:?}");
     let listed = call(&link, 2, "accounts/list", &json!({})).expect("listed");
     let id = listed["accounts"][0]["id"].clone();
     // The key is read from the address its account names, so a loopback stand-in answers in place of the provider.
@@ -253,25 +234,15 @@ fn what_the_apps_own_listing_of_an_account_read_is_kept_for_the_session_that_fol
     let host = host();
     let link = host.local.open("@control").expect("a link");
     let secret = host.local.link_secret().expect("the host minted a secret");
-    let app = App::new(&secret[..]);
-    send(
+    let mut app = App::new(&secret[..]);
+    let (_, added) = app.play(
         &link,
-        &json!({"jsonrpc": "2.0", "id": 1, "method": "accounts/add",
-            "params": {"name": "work", "provider": "anthropic_accounts", "method": "api-key"}}),
+        1,
+        "accounts/add",
+        &json!({"name": "work", "provider": "anthropic_accounts", "method": "api-key"}),
+        &Typed::Fills(&[("api_key", "sk-ant-test-0123456789")]),
     );
-    let typed = Typed::Fills(&[("api_key", "sk-ant-test-0123456789")]);
-    loop {
-        let message = next(&link).expect("progress");
-        if message["method"] == "_coqui_acp/secret_request" {
-            let result = app.answer(&message["params"], &typed).expect("typed");
-            send(
-                &link,
-                &json!({"jsonrpc": "2.0", "id": message["id"], "result": result}),
-            );
-        } else if message["id"] == 1 && message.get("method").is_none() {
-            break;
-        }
-    }
+    assert!(added.is_ok(), "{added:?}");
     let (address, asked) = counting(r#"{"data":[{"id":"standin-small","display_name":"Small"}]}"#);
     point_work_at(&host, address);
     call(

@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex, Once};
 use std::thread::JoinHandle;
 
 use canoa_host::Link;
-use linked::{Hosted, next, send};
+use linked::Hosted;
 use sealed::{App, Typed};
 use serde_json::{Value, json};
 use support::{example, quoted};
@@ -54,7 +54,7 @@ fn isolate() {
 }
 
 impl App {
-    /// Sends `method` and plays the person until its answer: the progress seen, and the answer or the error.
+    /// Sends `method` and plays the person until the sign-in ends: the page seen, and the account or the error.
     fn drive(
         &mut self,
         link: &Link,
@@ -63,32 +63,7 @@ impl App {
         params: &Value,
         typed: &Typed,
     ) -> (Vec<Value>, Result<Value, Value>) {
-        let line = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
-        self.traffic.push(line.to_string());
-        send(link, &line);
-        let mut progress = Vec::new();
-        loop {
-            let message = match next(link) {
-                Ok(message) => message,
-                Err(why) => return (progress, Err(json!(why))),
-            };
-            self.traffic.push(message.to_string());
-            if message["method"] == "_coqui_acp/secret_request" {
-                let Some(result) = self.answer(&message["params"], typed) else {
-                    return (progress, Err(json!("the person left")));
-                };
-                let reply = json!({"jsonrpc": "2.0", "id": message["id"], "result": result});
-                self.traffic.push(reply.to_string());
-                send(link, &reply);
-            } else if message["method"] == "accounts/progress" {
-                progress.push(message["params"].clone());
-            } else if message["id"] == id && message.get("method").is_none() {
-                return match message.get("error") {
-                    Some(error) => (progress, Err(error.clone())),
-                    None => (progress, Ok(message["result"].clone())),
-                };
-            }
-        }
+        self.play(link, id, method, params, typed)
     }
 }
 

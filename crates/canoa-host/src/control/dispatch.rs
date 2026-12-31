@@ -1252,12 +1252,27 @@ pub(super) static ROUTES: &[Route] = &[
     rpc(
         "accounts/add",
         Access::Require(Grant::Accounts),
-        Control::r_needs_progress_link,
+        Control::r_accounts,
     ),
     rpc(
         "accounts/login",
         Access::Require(Grant::Accounts),
-        Control::r_needs_progress_link,
+        Control::r_accounts,
+    ),
+    rpc(
+        "accounts/sign_ins",
+        Access::Require(Grant::Accounts),
+        Control::r_accounts,
+    ),
+    rpc(
+        "accounts/sign_in_answer",
+        Access::Require(Grant::Accounts),
+        Control::r_accounts,
+    ),
+    rpc(
+        "accounts/sign_in_cancel",
+        Access::Require(Grant::Accounts),
+        Control::r_accounts,
     ),
     rpc(
         "host/pair",

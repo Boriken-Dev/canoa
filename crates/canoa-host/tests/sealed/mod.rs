@@ -141,6 +141,162 @@ impl App {
             .to_value(),
         )
     }
+
+    /// Sends `accounts/add` or `accounts/login` and plays the person until the sign-in ends.
+    /// The host answers with the row at once; this follows it on the link, answers one question, and returns
+    /// the account or the error in the shape the request used to finish with.
+    pub fn play(
+        &mut self,
+        link: &canoa_host::Link,
+        id: u64,
+        method: &str,
+        params: &Value,
+        typed: &Typed,
+    ) -> (Vec<Value>, Result<Value, Value>) {
+        let line = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        self.traffic.push(line.to_string());
+        super::linked::send(link, &line);
+        let mut follow = Follow::new(id);
+        let mut watching = false;
+        loop {
+            let message = match super::linked::next(link) {
+                Ok(message) => message,
+                Err(why) => return (follow.progress, Err(json!(why))),
+            };
+            self.traffic.push(message.to_string());
+            if message.get("method").is_none() && message["id"] == id {
+                match message.get("error") {
+                    Some(error) => return (follow.progress, Err(error.clone())),
+                    None => {
+                        let row = message["result"].clone();
+                        if let Some(found) = row.get("id").and_then(Value::as_str) {
+                            follow.sign_in = found.to_owned();
+                        }
+                        if !watching {
+                            let watch = json!({"jsonrpc": "2.0", "id": follow.watch_id, "method": "accounts/sign_ins", "params": {"watch": true}});
+                            self.traffic.push(watch.to_string());
+                            super::linked::send(link, &watch);
+                            watching = true;
+                        }
+                        if let Some(done) = settle(self, link, &row, typed, &mut follow) {
+                            return (follow.progress, done);
+                        }
+                    }
+                }
+                continue;
+            }
+            if message["method"] == "accounts/sign_in" {
+                let row = message["params"]["sign_in"].clone();
+                if let Some(done) = settle(self, link, &row, typed, &mut follow) {
+                    return (follow.progress, done);
+                }
+                continue;
+            }
+            if message.get("method").is_none() && message["id"] == follow.watch_id {
+                if let Some(error) = message.get("error") {
+                    return (follow.progress, Err(error.clone()));
+                }
+                let Some(rows) = message["result"]["sign_ins"].as_array() else {
+                    continue;
+                };
+                for row in rows {
+                    if !follow.sign_in.is_empty()
+                        && row["id"].as_str() != Some(follow.sign_in.as_str())
+                    {
+                        continue;
+                    }
+                    if let Some(done) = settle(self, link, row, typed, &mut follow) {
+                        return (follow.progress, done);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// What one played sign-in has shown and answered, kept together so the step that reads a row stays small.
+struct Follow {
+    progress: Vec<Value>,
+    seen_page: String,
+    answered: bool,
+    cancelled: bool,
+    sign_in: String,
+    watch_id: u64,
+    answer_id: u64,
+    cancel_id: u64,
+}
+
+impl Follow {
+    fn new(id: u64) -> Self {
+        Self {
+            progress: Vec::new(),
+            seen_page: String::new(),
+            answered: false,
+            cancelled: false,
+            sign_in: String::new(),
+            watch_id: id.saturating_add(1_000_000),
+            answer_id: id.saturating_add(2_000_000),
+            cancel_id: id.saturating_add(3_000_000),
+        }
+    }
+}
+
+/// Notes a page, answers or cancels once, and returns when the sign-in has ended.
+fn settle(
+    app: &mut App,
+    link: &canoa_host::Link,
+    row: &Value,
+    typed: &Typed,
+    follow: &mut Follow,
+) -> Option<Result<Value, Value>> {
+    if let Some(url) = row["page"]["url"].as_str()
+        && url != follow.seen_page
+    {
+        follow.seen_page = url.to_owned();
+        follow.progress.push(json!({"open_url": {"url": url}}));
+    }
+    match row["state"].as_str() {
+        Some("done") => {
+            return Some(Ok(json!({"account": row["outcome"]["account"]})));
+        }
+        Some("failed") | Some("cancelled") => {
+            let error = &row["outcome"]["error"];
+            return Some(Err(
+                json!({"code": error["code"], "message": error["message"]}),
+            ));
+        }
+        _ => {}
+    }
+    let id = row["id"]
+        .as_str()
+        .unwrap_or(follow.sign_in.as_str())
+        .to_owned();
+    if id.is_empty() {
+        return None;
+    }
+    let asking = row.get("question").is_some() || !follow.seen_page.is_empty();
+    if !asking || follow.answered || follow.cancelled {
+        return None;
+    }
+    if matches!(typed, Typed::Leaves) {
+        if follow.seen_page.is_empty() && row.get("question").is_none() {
+            return None;
+        }
+        let cancel = json!({"jsonrpc": "2.0", "id": follow.cancel_id, "method": "accounts/sign_in_cancel", "params": {"id": id}});
+        app.traffic.push(cancel.to_string());
+        super::linked::send(link, &cancel);
+        follow.cancelled = true;
+        return None;
+    }
+    let sealing = row["question"]["sealing"].as_object()?;
+    let Some(result) = app.answer(&Value::Object(sealing.clone()), typed) else {
+        return Some(Err(json!("the person left")));
+    };
+    let reply = json!({"jsonrpc": "2.0", "id": follow.answer_id, "method": "accounts/sign_in_answer", "params": {"id": id, "answer": {"sealed": result}}});
+    app.traffic.push(reply.to_string());
+    super::linked::send(link, &reply);
+    follow.answered = true;
+    None
 }
 
 pub fn unix_now() -> u64 {

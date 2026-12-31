@@ -119,26 +119,15 @@ fn call(link: &Link, id: u64, method: &str, params: &Value) -> Result<Value, Val
 /// Makes the account `work` from a key typed sealed.
 fn add_work(host: &Hosted, link: &Link) {
     let secret = host.local.link_secret().expect("the host minted a secret");
-    let app = App::new(&secret[..]);
-    send(
+    let mut app = App::new(&secret[..]);
+    let (_, added) = app.play(
         link,
-        &json!({"jsonrpc": "2.0", "id": 1, "method": "accounts/add",
-            "params": {"name": "work", "provider": "openai_accounts", "method": "api-key"}}),
+        1,
+        "accounts/add",
+        &json!({"name": "work", "provider": "openai_accounts", "method": "api-key"}),
+        &Typed::Fills(&[("api_key", "sk-test-0123456789")]),
     );
-    let typed = Typed::Fills(&[("api_key", "sk-test-0123456789")]);
-    loop {
-        let message = next(link).expect("progress");
-        if message["method"] == "_coqui_acp/secret_request" {
-            let result = app.answer(&message["params"], &typed).expect("typed");
-            send(
-                link,
-                &json!({"jsonrpc": "2.0", "id": message["id"], "result": result}),
-            );
-        } else if message["id"] == 1 && message.get("method").is_none() {
-            assert!(message.get("error").is_none(), "{message}");
-            break;
-        }
-    }
+    assert!(added.is_ok(), "{added:?}");
 }
 
 /// A route that is a proxy at `proxy`, which loopback goes through too.

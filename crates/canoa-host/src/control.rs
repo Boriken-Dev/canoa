@@ -149,6 +149,8 @@ pub(crate) struct Control {
     history: Option<Moves>,
     /// The owner's accounts, once the host knows where canoa.cfg is.
     accounts: Option<accounts::Accounts>,
+    /// The sign-ins the host keeps for as long as it runs, beside the Store's jobs and not in that queue.
+    sign_ins: sign_ins::SignIns,
     /// The prompts the host runs on a schedule, once it knows where canoa.cfg is.
     schedules: Option<Arc<crate::schedules::Schedules>>,
     /// The assistant's session (`[host.assistant]`), which `assistant/*` answers.
@@ -270,6 +272,7 @@ impl Control {
             stores_at: Mutex::new(None),
             history: None,
             accounts: None,
+            sign_ins: sign_ins::SignIns::new(),
             schedules: None,
             assistant: None,
             assist: None,
@@ -480,6 +483,7 @@ impl Control {
     /// Lets `host/restart` end the host by raising `stop`; [`Control::restart_flag`] then says it was asked.
     #[must_use]
     pub(crate) fn with_stop(mut self, stop: Arc<AtomicBool>) -> Self {
+        self.sign_ins.follow_stop(Arc::clone(&stop));
         self.stop = Some(stop);
         self
     }
@@ -564,6 +568,7 @@ impl Control {
     /// Answers `accounts/*` for the owner.
     #[must_use]
     pub(crate) fn with_accounts(mut self, accounts: accounts::Accounts) -> Self {
+        self.sign_ins.set_ask(accounts.ask_wait());
         self.accounts = Some(accounts);
         self
     }
@@ -1026,6 +1031,20 @@ fn is_asks_watch(line: &[u8]) -> bool {
             .is_ok_and(|request| notify::is_asks_watch(&request.method))
 }
 
+/// Whether `line` is `accounts/sign_ins` asking to hear of every change on its link.
+fn is_sign_ins_watch(line: &[u8]) -> bool {
+    line.windows(b"accounts/sign_ins".len())
+        .any(|window| window == b"accounts/sign_ins")
+        && serde_json::from_slice::<Value>(line).is_ok_and(|request| {
+            request.get("id").is_some()
+                && request.get("method").and_then(Value::as_str) == Some("accounts/sign_ins")
+                && request
+                    .get("params")
+                    .and_then(|params| params.get("watch"))
+                    .is_some_and(|watch| watch.as_bool() == Some(true))
+        })
+}
+
 /// Whether `line` is `store/jobs` asking to hear of every change on its link.
 fn is_jobs_watch(line: &[u8]) -> bool {
     line.windows(b"store/jobs".len())
@@ -1055,7 +1074,6 @@ impl Control {
                                 .layers
                                 .as_ref()
                                 .is_some_and(|layers| layers.is_asking(method))
-                            || accounts::Long::of(method).is_some()
                     })
         })
     }
@@ -1136,6 +1154,31 @@ impl Control {
         }
     }
 
+    /// `accounts/sign_ins` with `watch`: the list now, and from then on `accounts/sign_in` notifications on this link.
+    fn sign_ins_watch(&self, caller: &Caller, watch: &sign_ins::Watch, line: &[u8]) -> Vec<u8> {
+        use coqui_acp_api::jsonrpc::{Carried, Request, Response, RpcError};
+        let Ok(request) = serde_json::from_slice::<Request>(line) else {
+            return Vec::new();
+        };
+        let response =
+            match allow(caller, Grant::Accounts).and_then(|()| self.accounts().map(|_| ())) {
+                Ok(()) => {
+                    // Started before the list is read, so a change between the two is heard of twice and never missed.
+                    watch.start(&self.sign_ins, caller);
+                    let listed = sign_ins::Listed {
+                        sign_ins: self.sign_ins.list(caller, true),
+                        watching: true,
+                    };
+                    Response::<sign_ins::Listed, Carried>::ok(request.id, listed)
+                }
+                Err((code, message)) => Response::<sign_ins::Listed, Carried>::failed(
+                    request.id,
+                    RpcError::new(i64::from(code), message),
+                ),
+            };
+        serde_json::to_vec(&response).unwrap_or_default()
+    }
+
     /// A `terminal/*` request, for the terminals of the link it came on.
     fn terminal<C: Channel>(
         &self,
@@ -1205,25 +1248,6 @@ impl Control {
                 channel,
                 &|other| self.handle(caller, other),
             );
-        }
-        if let Some(long) = request
-            .get("method")
-            .and_then(Value::as_str)
-            .and_then(accounts::Long::of)
-        {
-            if let Err((code, message)) = allow(caller, Grant::Accounts) {
-                return error_line(&id, code, &message);
-            }
-            let peer = match caller {
-                Caller::Owner => None,
-                Caller::Peer { id, .. } => Some(id.as_str()),
-            };
-            return match self.accounts() {
-                Ok(accounts) => accounts.sign_in(long, &request, (channel, peer), &|other| {
-                    self.handle(caller, other)
-                }),
-                Err((code, message)) => error_line(&id, code, &message),
-            };
         }
         if let Err((code, message)) = allow(caller, Grant::StorePrograms) {
             return error_line(&id, code, &message);
@@ -1342,12 +1366,13 @@ pub(crate) fn serve<C: Channel>(control: &Control, caller: &Caller, channel: &C)
         let terminals = terminal::Link::new(scope, channel, &control.terminals);
         let notices = notify::Link::new(control.notices.clone());
         let jobs = store_jobs::Watch::default();
+        let sign_ins = sign_ins::Watch::default();
         serve_requests(
             scope,
             control,
             caller,
             channel,
-            (&terminals, &notices, roles.as_ref(), &jobs),
+            (&terminals, &notices, roles.as_ref(), &jobs, &sign_ins),
             link.id(),
         );
         // A reader waiting to hand output to a link that nobody reads is let go by closing it.
@@ -1365,11 +1390,12 @@ fn serve_requests<'scope, 'env, C: Channel>(
     control: &'env Control,
     caller: &'env Caller,
     channel: &'env C,
-    (terminals, notices, roles, jobs): (
+    (terminals, notices, roles, jobs, sign_ins): (
         &terminal::Link<'_, '_, C>,
         &notify::Link,
         Option<&std::sync::mpsc::Receiver<Value>>,
         &store_jobs::Watch,
+        &sign_ins::Watch,
     ),
     link: u64,
 ) {
@@ -1383,7 +1409,12 @@ fn serve_requests<'scope, 'env, C: Channel>(
             }
         }
         // What the notifications of this link have to say goes out whether or not the person is asking anything.
-        for notice in notices.pending().into_iter().chain(jobs.pending()) {
+        for notice in notices
+            .pending()
+            .into_iter()
+            .chain(jobs.pending())
+            .chain(sign_ins.pending())
+        {
             if channel.send(&notice).is_err() {
                 return;
             }
@@ -1404,6 +1435,8 @@ fn serve_requests<'scope, 'env, C: Channel>(
                     Some(control.asks_watch(caller, notices, &line))
                 } else if is_jobs_watch(&line) {
                     Some(control.jobs_watch(caller, jobs, &line))
+                } else if is_sign_ins_watch(&line) {
+                    Some(control.sign_ins_watch(caller, sign_ins, &line))
                 } else if running.load(Ordering::SeqCst) < IN_FLIGHT {
                     running.fetch_add(1, Ordering::SeqCst);
                     let running = Arc::clone(&running);
@@ -1628,6 +1661,8 @@ mod overlays_updates_tests;
 #[cfg(test)]
 mod profiles_tests;
 pub(crate) mod registry;
+pub(crate) mod sealed;
+pub(crate) mod sign_ins;
 #[cfg(test)]
 mod skill_scan_tests;
 mod skill_search;

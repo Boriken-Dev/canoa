@@ -18,7 +18,7 @@ use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use canoa_host::Link;
-use linked::{Hosted, next, send};
+use linked::Hosted;
 use sealed::{App, Typed, forms, found_in};
 use serde_json::{Value, json};
 use support::{WAIT, antigravity_entry, example, host_command, quoted};
@@ -64,7 +64,7 @@ fn host() -> Hosted {
 }
 
 impl App {
-    /// Sends `method` and plays the person until its answer: the progress seen, and the answer or the error.
+    /// Sends `method` and plays the person until the sign-in ends: the page seen, and the account or the error.
     fn drive(
         &mut self,
         link: &Link,
@@ -73,33 +73,7 @@ impl App {
         params: &Value,
         typed: &Typed,
     ) -> (Vec<Value>, Result<Value, Value>) {
-        let line = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
-        self.traffic.push(line.to_string());
-        send(link, &line);
-        let mut progress = Vec::new();
-        loop {
-            let message = match next(link) {
-                Ok(message) => message,
-                Err(why) => return (progress, Err(json!(why))),
-            };
-            self.traffic.push(message.to_string());
-            if message["method"] == "_coqui_acp/secret_request" {
-                let Some(result) = self.answer(&message["params"], typed) else {
-                    return (progress, Err(json!("the person left")));
-                };
-                let reply = json!({"jsonrpc": "2.0", "id": message["id"], "result": result});
-                self.traffic.push(reply.to_string());
-                send(link, &reply);
-            } else if message["method"] == "accounts/progress" {
-                assert_eq!(message["params"]["id"], id);
-                progress.push(message["params"].clone());
-            } else if message["id"] == id && message.get("method").is_none() {
-                return match message.get("error") {
-                    Some(error) => (progress, Err(error.clone())),
-                    None => (progress, Ok(message["result"].clone())),
-                };
-            }
-        }
+        self.play(link, id, method, params, typed)
     }
 }
 
@@ -357,7 +331,7 @@ fn an_account_is_added_by_a_key_asked_sealed_and_the_key_is_kept_nowhere_in_the_
     assert!(
         app.traffic
             .iter()
-            .any(|line| line.contains("_coqui_acp/secret_request")),
+            .any(|line| line.contains("canoa-secret-") && line.contains("sealing")),
         "the form was put to the app"
     );
     let hits = found_in(KEY, &written(&host, &app));

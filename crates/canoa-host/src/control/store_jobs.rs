@@ -19,7 +19,7 @@ use coqui_acp_api::jsonrpc::Notification;
 use coqui_acp_api::{LoginAnswer, LoginForm};
 use serde_json::Value;
 
-use super::accounts::{form_params, open_answer};
+use super::sealed::{self, Fanout, Inbox};
 use super::store_rows::{Applied, JobError, JobProgress, JobQuestion, JobRow, JobState, JobView};
 use super::{BAD_PARAMS, NOT_FOUND, REFUSED};
 use crate::secrets::ask::{ASK_WAIT, Asked, Asker};
@@ -208,7 +208,7 @@ impl List {
 #[derive(Default)]
 pub(crate) struct Jobs {
     list: Mutex<List>,
-    watchers: Mutex<Vec<mpsc::Sender<JobView>>>,
+    watchers: Fanout<JobView>,
     failed: OnceLock<Arc<dyn Fn() + Send + Sync>>,
     /// What seals a question to the key of the person it is for, by the job's owner; none where the host has no secret to bind with.
     sealer: OnceLock<SealerFn>,
@@ -230,7 +230,7 @@ fn seal(job: &mut Job, asker: Asker) -> Result<(), String> {
         .clone()
         .ok_or_else(|| "the job asks nothing".to_owned())?;
     let session = format!("store:{}", job.spec.provider);
-    let renewed = form_params(&asker, &form, &session, ASK_WAIT);
+    let renewed = sealed::form_params(&asker, &form, &session, ASK_WAIT);
     // The key goes whether or not a new one is made.
     job.sealing = None;
     let (params, asked) = renewed?;
@@ -318,13 +318,6 @@ impl Jobs {
         locked(&self.list).jobs.iter().map(Job::row).collect()
     }
 
-    /// A channel that gets the row of each job whenever it changes.
-    pub(crate) fn watch(&self) -> mpsc::Receiver<JobView> {
-        let (sender, receiver) = mpsc::channel();
-        locked(&self.watchers).push(sender);
-        receiver
-    }
-
     /// Stops the job `id`: a queued one is dropped, a running one is asked to stop and ends as soon as its install does.
     pub(crate) fn cancel(&self, id: &str) -> Result<JobView, Failed> {
         let (row, next) = {
@@ -406,7 +399,7 @@ impl Jobs {
                     .sealing
                     .take()
                     .ok_or((REFUSED, "the question has no key".to_owned()))?;
-                match open_answer(&asker, asked, sealed) {
+                match sealed::open_answer(&asker, asked, sealed) {
                     Ok(answer) => answer,
                     Err(why) => {
                         // The key was used up by the try: the question is asked again under a new one.
@@ -459,7 +452,7 @@ impl Jobs {
     }
 
     fn broadcast(&self, row: &JobView) {
-        locked(&self.watchers).retain(|watcher| watcher.send(row.clone()).is_ok());
+        self.watchers.send(row);
     }
 
     fn work(self: Arc<Self>) {
@@ -721,32 +714,19 @@ impl Sink for JobSink {
 /// What a link that watches the jobs has been sent and not yet written.
 #[derive(Default)]
 pub(crate) struct Watch {
-    changes: Mutex<Option<mpsc::Receiver<JobView>>>,
+    inbox: Inbox<JobView>,
 }
 
 impl Watch {
     /// Begins to hear of every change.
     pub(crate) fn start(&self, jobs: &Jobs) {
-        let mut changes = locked(&self.changes);
-        if changes.is_none() {
-            *changes = Some(jobs.watch());
-        }
+        self.inbox.follow(&jobs.watchers);
     }
 
     /// The `store/job` notifications waiting to be written, the latest row of each job once.
     pub(crate) fn pending(&self) -> Vec<Vec<u8>> {
-        let changes = locked(&self.changes);
-        let Some(changes) = changes.as_ref() else {
-            return Vec::new();
-        };
-        let mut latest: Vec<JobView> = Vec::new();
-        while let Ok(row) = changes.try_recv() {
-            match latest.iter().position(|seen| seen.id == row.id) {
-                Some(at) => latest[at] = row,
-                None => latest.push(row),
-            }
-        }
-        latest
+        self.inbox
+            .drain(|row| row.id.clone())
             .into_iter()
             .filter_map(|job| {
                 serde_json::to_vec(&Notification::new("store/job", JobRow { job })).ok()

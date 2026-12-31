@@ -910,10 +910,46 @@ impl Control {
         if caller.keep_rule() == canoa::destination::Keep::Settings {
             accounts.check_named(method, params)?;
         }
-        if method == "pools/turn" {
-            crate::run::readings::through_any(self.seats.as_ref(), || accounts.call(method, params))
-        } else {
-            accounts.call(method, params)
+        match method {
+            "accounts/add" | "accounts/login" => {
+                accounts.begin(&self.sign_ins, caller, method, params)
+            }
+            "accounts/sign_ins" => {
+                let super::sign_ins::ListParams { watch } = read(method, params)?;
+                if watch == Some(true) {
+                    return Err((
+                        REFUSED,
+                        "watching the sign-ins needs a link that can carry what they say"
+                            .to_owned(),
+                    ));
+                }
+                Ok(reply(&super::sign_ins::Listed {
+                    sign_ins: self.sign_ins.list(caller, false),
+                    watching: false,
+                }))
+            }
+            "accounts/sign_in_answer" => {
+                let super::sign_ins::AnswerParams { id, answer } = read(method, params)?;
+                let answer = Value::Object(
+                    super::typed_wire::Settings::given(Some(&answer))
+                        .map_err(|_| (BAD_PARAMS, "the answer cannot be read".to_owned()))?
+                        .0,
+                );
+                Ok(reply(&self.sign_ins.answer(caller, &id, &answer)?))
+            }
+            "accounts/sign_in_cancel" => {
+                let super::sign_ins::CancelParams { id } = read(method, params)?;
+                Ok(reply(&self.sign_ins.cancel(caller, &id)?))
+            }
+            _ => {
+                if method == "pools/turn" {
+                    crate::run::readings::through_any(self.seats.as_ref(), || {
+                        accounts.call(method, params)
+                    })
+                } else {
+                    accounts.call(method, params)
+                }
+            }
         }
     }
 

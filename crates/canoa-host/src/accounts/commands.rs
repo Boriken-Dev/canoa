@@ -54,7 +54,6 @@ pub(crate) use cfg::{
 use cfg::{append_account, append_login_dir, remove_account};
 #[cfg(test)]
 pub(crate) use cfg::{remove_entry, write_cfg};
-pub(crate) use interact::{Event, Relay};
 use interact::{cancel_on_input_closing, sign_in};
 
 /// What a command works on.
@@ -777,7 +776,7 @@ fn settings_of(outcome: &coqui_acp_api::LoginOutcome) -> Result<Map, Failed> {
 }
 
 /// What a sign-in made or renewed, for the line that tells it.
-#[derive(serde::Serialize)]
+#[derive(Clone, serde::Serialize)]
 pub(crate) struct Added {
     pub(crate) name: String,
     pub(crate) provider: String,
@@ -1198,7 +1197,7 @@ pub(crate) fn sign_in_relayed(
     provider: &Signing<'_>,
     method: &str,
     inputs: &serde_json::Map<String, serde_json::Value>,
-    relay: Arc<Relay>,
+    relay: Arc<dyn login::Interaction>,
 ) -> Result<coqui_acp_api::LoginOutcome, Failed> {
     login::sign_in(accounts, provider, method, inputs, relay, None)
         .map_err(|error| Failed::run(error.to_string()))
