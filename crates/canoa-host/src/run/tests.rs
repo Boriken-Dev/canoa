@@ -157,8 +157,9 @@ fn a_runner_opens_one_task_in_process_and_writes_nothing_of_the_home_but_runs() 
     for dir in [&home, &cfg, &folder] {
         std::fs::create_dir_all(dir).expect("made");
     }
-    // The home's key is the one thing a run makes outside `runs/` when the home has none yet, as `canoa id` would.
+    // The home's key and the empty folder of its accounts are what a run makes outside `runs/` when the home has none yet.
     Home::at(&home).identity(None).expect("the home's key");
+    crate::accounts::Accounts::open(&Config::default(), &home).expect("the accounts' folder");
     let before = files(&home);
     let ended = run_once(&home, &cfg, &folder);
     assert_eq!(ended.state, state::COMPLETED, "{ended:?}");
