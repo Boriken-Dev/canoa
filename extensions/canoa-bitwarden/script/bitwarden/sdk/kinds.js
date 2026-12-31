@@ -7,7 +7,7 @@ const described = kindsOf({
   "kinds": [
     {
       "name": "account_provider",
-      "floor_hash": 2677651813,
+      "floor_hash": 1302121229,
       "object": false,
       "slots": [
         {
@@ -85,6 +85,21 @@ const described = kindsOf({
               "type": "object",
               "kind": "process_spawner",
               "pass": "taken"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "session_copy",
+          "required": false,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
             }
           ],
           "answer": {
@@ -562,7 +577,7 @@ const described = kindsOf({
     },
     {
       "name": "canoa_account_provider",
-      "floor_hash": 959909289,
+      "floor_hash": 3454078977,
       "object": false,
       "slots": [
         {
@@ -625,6 +640,21 @@ const described = kindsOf({
               "type": "object",
               "kind": "host_reach",
               "pass": "lent"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          }
+        },
+        {
+          "name": "session_copy",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
             }
           ],
           "answer": {

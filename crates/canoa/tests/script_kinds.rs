@@ -121,8 +121,8 @@ use coqui_acp_api::{
     AccountProviderInfo, AccountProviderVtable, AccountRenewal, AccountUsage, AccountUsageQuery,
     AccountWatchVtable, Bucket, EndpointSlot, LoginAnswer, LoginForm, LoginMethodInfo,
     LoginOutcome, LoginPrompterVtable, LoginRequest, ModelInfo, ModelListing, OpenUrl,
-    ProcessSpawnerVtable, RenewReport, RenewRequest, SignedInCheck, SignedInQuery, SignedInState,
-    SpawnedProcessVtable, UnknownKind, WatchRequest,
+    ProcessSpawnerVtable, RenewReport, RenewRequest, SessionCopy, SessionCopyRequest,
+    SignedInCheck, SignedInQuery, SignedInState, SpawnedProcessVtable, UnknownKind, WatchRequest,
 };
 use guatiao_serde::Serializable;
 use serde_json::Value as Json;
@@ -633,6 +633,8 @@ fn account_schemas() -> Json {
         ("OpenUrl", schema_of::<OpenUrl>()),
         ("RenewRequest", schema_of::<RenewRequest>()),
         ("RenewReport", schema_of::<RenewReport>()),
+        ("SessionCopyRequest", schema_of::<SessionCopyRequest>()),
+        ("SessionCopy", schema_of::<SessionCopy>()),
         ("WatchRequest", schema_of::<WatchRequest>()),
         ("AccountRenewal", schema_of::<AccountRenewal>()),
         ("AccountLoss", schema_of::<AccountLoss>()),

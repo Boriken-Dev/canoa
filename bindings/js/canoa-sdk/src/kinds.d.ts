@@ -83,6 +83,22 @@ export interface AccountProvider {
    */
   renew(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>): unknown;
   /**
+   * A session's copy of the login `request.account` keeps: credentials that work until the login's access token
+   * ends and cannot renew it, so that sessions run on copies while only the holder of the kept login renews it. A
+   * renewal token works once: two programs renewing one login lose it.
+   *
+   * A host starts the harness on the kept grant with the copy in the place of its credentials and a `state_dir` of
+   * the session's own (never the kept login's, whose files a harness would use as they are). After a renewal it
+   * makes a new copy, and gets it to a running session as the kind's
+   * [`takes_renewed`](AccountKindInfo::takes_renewed) says. A copy is never renewed or watched. It takes no
+   * spawner: it reads `request.account` and starts nothing.
+   *
+   * `GUATIAO_ERR_UNSUPPORTED`, with the reason, for a kind with no such copy, which is the default;
+   * `GUATIAO_ERR_BAD_VALUE` for a kind it does not list, an id that is not 1 to 128 bytes without a control
+   * character, or a credential that is missing; `GUATIAO_ERR_GONE` for a login that holds no access token.
+   */
+  sessionCopy?(request: g.Ref): unknown;
+  /**
    * Starts watching the account `request.account` names for a credential its program renewed or
    * lost behind the host's back: the files in its `state_dir`, read through `spawner`. The
    * watch tells `keeper` of each change, from threads of its own, and ends when the returned
@@ -225,6 +241,24 @@ export interface AccountProviderRemote extends k.RemoteBase<typeof AccountProvid
    * `GUATIAO_ERR_GONE` with the reason, and the blank copy is never answered.
    */
   renew(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>): g.Value;
+  /**
+   * A session's copy of the login `request.account` keeps: credentials that work until the login's access token
+   * ends and cannot renew it, so that sessions run on copies while only the holder of the kept login renews it. A
+   * renewal token works once: two programs renewing one login lose it.
+   *
+   * A host starts the harness on the kept grant with the copy in the place of its credentials and a `state_dir` of
+   * the session's own (never the kept login's, whose files a harness would use as they are). After a renewal it
+   * makes a new copy, and gets it to a running session as the kind's
+   * [`takes_renewed`](AccountKindInfo::takes_renewed) says. A copy is never renewed or watched. It takes no
+   * spawner: it reads `request.account` and starts nothing.
+   *
+   * `GUATIAO_ERR_UNSUPPORTED`, with the reason, for a kind with no such copy, which is the default;
+   * `GUATIAO_ERR_BAD_VALUE` for a kind it does not list, an id that is not 1 to 128 bytes without a control
+   * character, or a credential that is missing; `GUATIAO_ERR_GONE` for a login that holds no access token.
+   *
+   * Throws `Unsupported` when the table lacks it: `has()` asks first.
+   */
+  sessionCopy(request: unknown): g.Value;
   /**
    * Starts watching the account `request.account` names for a credential its program renewed or
    * lost behind the host's back: the files in its `state_dir`, read through `spawner`. The
@@ -750,6 +784,11 @@ export interface CanoaAccountProvider {
   provides(account: g.Ref): unknown;
   /** Signs in as [`AccountProvider::login`]. A repeat sign-in uses the stored account's reach, a first sign-in uses the host's. */
   login(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>, prompter: k.ObjectHandle<typeof LoginPrompter>, reach: HostReachRemote): unknown;
+  /**
+   * A session's copy of the login `request.account` holds, as [`AccountProvider::session_copy`]. It reads what it is given and
+   * reaches nothing. `GUATIAO_ERR_UNSUPPORTED` for a kind that has no such copy.
+   */
+  sessionCopy(request: g.Ref): unknown;
   /** Renews the credentials of `request.account`, as [`AccountProvider::renew`]. `reach` leaves by the account's route. */
   renew(request: g.Ref, spawner: k.ObjectHandle<typeof ProcessSpawner>, reach: HostReachRemote): unknown;
   /** Starts watching an account, as [`AccountProvider::watch`]. `reach` ends when this returns, not when the watch does. */
@@ -778,6 +817,11 @@ export interface CanoaAccountProviderRemote extends k.RemoteBase<typeof CanoaAcc
   provides(account: unknown): g.Value;
   /** Signs in as [`AccountProvider::login`]. A repeat sign-in uses the stored account's reach, a first sign-in uses the host's. */
   login(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, prompter: LoginPrompter | k.ObjectHandle<typeof LoginPrompter>, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
+  /**
+   * A session's copy of the login `request.account` holds, as [`AccountProvider::session_copy`]. It reads what it is given and
+   * reaches nothing. `GUATIAO_ERR_UNSUPPORTED` for a kind that has no such copy.
+   */
+  sessionCopy(request: unknown): g.Value;
   /** Renews the credentials of `request.account`, as [`AccountProvider::renew`]. `reach` leaves by the account's route. */
   renew(request: unknown, spawner: ProcessSpawner | k.ObjectHandle<typeof ProcessSpawner>, reach: HostReach | k.ObjectHandle<typeof HostReach>): g.Value;
   /** Starts watching an account, as [`AccountProvider::watch`]. `reach` ends when this returns, not when the watch does. */
@@ -1377,8 +1421,6 @@ export interface HostTerminalSession {
    * # Errors
    *
    * Never, by default.
-   *
-   * @since 1
    */
   notices?(): unknown;
   /**
@@ -1387,8 +1429,6 @@ export interface HostTerminalSession {
    * # Errors
    *
    * `UNSUPPORTED` when it has none (the source does not offer `break`), `GONE` when the device went away.
-   *
-   * @since 2
    */
   sendBreak?(millis: bigint): void;
   /**
@@ -1397,8 +1437,6 @@ export interface HostTerminalSession {
    * # Errors
    *
    * `UNSUPPORTED` when it is no line (the source does not offer `line`), `GONE` when the device went away.
-   *
-   * @since 2
    */
   line?(): unknown;
   /**
@@ -1408,8 +1446,6 @@ export interface HostTerminalSession {
    * # Errors
    *
    * As `line`, and `BAD_VALUE` for a setting no line has. The line is then as it was.
-   *
-   * @since 2
    */
   setLine?(line: g.Ref): unknown;
   /**
@@ -1421,8 +1457,6 @@ export interface HostTerminalSession {
    * # Errors
    *
    * Never, by default.
-   *
-   * @since 2
    */
   ending?(): unknown;
 }

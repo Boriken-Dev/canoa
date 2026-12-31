@@ -159,7 +159,8 @@ class EndpointSlot(Model):
 
 @dataclass
 class AccountKindInfo(Model):
-    """One kind of account a provider makes and keeps."""
+    """One kind of account a provider makes and keeps. `takes_renewed` says how a running harness takes a renewed login
+    (`reads_file`, `request` or `next_start`), `None` when nobody measured it."""
 
     id: str
     title: str
@@ -172,6 +173,7 @@ class AccountKindInfo(Model):
     renews: bool = False
     notices: List[str] = field(default_factory=list)
     provides: List[str] = field(default_factory=list)
+    takes_renewed: Optional[str] = None
 
 
 @dataclass
@@ -327,6 +329,11 @@ class AccountProvider(WithForm, provide.Provider, kinds.CanoaAccountProvider, ab
         """Renews an account's credentials; default refuses as unsupported and destroys `spawner`."""
         release(spawner)
         raise Unsupported("this account kind cannot be renewed")
+
+    def session_copy(self, request: Ref) -> ValueAnswer:
+        """The login a session is started on in place of the kept one: `renewed(...)` with credentials that work until their end and
+        cannot renew the login, so several sessions share it. Default refuses as unsupported: the session gets the login itself."""
+        raise Unsupported("this account kind has no copy for a session")
 
     def watch(
         self,

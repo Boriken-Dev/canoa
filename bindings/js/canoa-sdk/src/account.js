@@ -38,7 +38,7 @@ export function credentialSchema(title, description) {
 
 /**
  * One kind of account a provider makes and keeps.
- * @param {{id: string, title: string, description?: string, settings?: object, endpoints?: {purpose: string, key?: string, default?: string}[], rotates?: boolean, history_portable?: boolean, state_dir?: boolean, renews?: boolean, notices?: string[], provides?: string[]}} fields
+ * @param {{id: string, title: string, description?: string, settings?: object, endpoints?: {purpose: string, key?: string, default?: string}[], rotates?: boolean, history_portable?: boolean, state_dir?: boolean, renews?: boolean, notices?: string[], provides?: string[], takes_renewed?: 'reads_file' | 'request' | 'next_start'}} fields `takes_renewed` says how a running harness takes a renewed login
  */
 export function accountKind(fields) {
   return {
@@ -239,6 +239,16 @@ export class AccountProvider extends Provider {
   renew(_request, spawner) {
     release(spawner);
     throw new Unsupported('this account kind cannot be renewed');
+  }
+
+  /**
+   * The login a session is started on in place of the kept one: `renewed(...)` with credentials that work until their end and cannot
+   * renew the login, so several sessions share it. Default throws `Unsupported`: the session gets the login itself.
+   * @param {unknown} _request
+   * @returns {object}
+   */
+  sessionCopy(_request) {
+    throw new Unsupported('this account kind has no copy for a session');
   }
 
   /**

@@ -12,7 +12,7 @@
 //!
 //! | Slot | Reach | Scope the host lends |
 //! | --- | --- | --- |
-//! | `describe`, `offers`, `provides` | none: cheap, the same on every call, and they start nothing | |
+//! | `describe`, `offers`, `provides`, `session_copy` | none: cheap, the same on every call, and they start nothing | |
 //! | `login` | yes | `account:ID` for a repeat sign-in, `host` for a new account |
 //! | `renew`, `usage`, `models` | yes | `account:ID`: the route the account names, else the host's |
 //! | `watch` | yes, for the call that starts the watch | `account:ID`; what it handed out ends when `watch` returns |
@@ -29,8 +29,8 @@ use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::{
     AccountKeeper, AccountModelsQuery, AccountOffer, AccountProvider, AccountProviderInfo,
     AccountRef, AccountUsage, AccountUsageQuery, AccountWatch, LoginOutcome, LoginPrompter,
-    LoginRequest, ModelListing, ProcessSpawner, RenewReport, RenewRequest, SignedInCheck,
-    SignedInQuery, WatchRequest,
+    LoginRequest, ModelListing, ProcessSpawner, RenewReport, RenewRequest, SessionCopy,
+    SessionCopyRequest, SignedInCheck, SignedInQuery, WatchRequest,
 };
 
 use crate::reach::HostReach;
@@ -67,6 +67,10 @@ pub trait CanoaAccountProvider: Send + Sync {
         prompter: Object<dyn LoginPrompter>,
         reach: &dyn HostReach,
     ) -> Result<LoginOutcome, ProviderError>;
+
+    /// A session's copy of the login `request.account` holds, as [`AccountProvider::session_copy`]. It reads what it is given and
+    /// reaches nothing. `GUATIAO_ERR_UNSUPPORTED` for a kind that has no such copy.
+    fn session_copy(&self, request: SessionCopyRequest) -> Result<SessionCopy, ProviderError>;
 
     /// Renews the credentials of `request.account`, as [`AccountProvider::renew`]. `reach` leaves by the account's route.
     fn renew(
@@ -161,6 +165,10 @@ impl CanoaAccountProvider for Adapted {
         _reach: &dyn HostReach,
     ) -> Result<LoginOutcome, ProviderError> {
         self.inner.login(request, spawner, prompter)
+    }
+
+    fn session_copy(&self, request: SessionCopyRequest) -> Result<SessionCopy, ProviderError> {
+        self.inner.session_copy(request)
     }
 
     fn renew(

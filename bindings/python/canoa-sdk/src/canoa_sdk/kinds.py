@@ -236,7 +236,7 @@ class AccountWatch(KindProtocol, Protocol, kind="account_watch", floor_hash=5891
         ...
 
 
-class AccountProvider(KindProtocol, Protocol, kind="account_provider", floor_hash=2677651813):
+class AccountProvider(KindProtocol, Protocol, kind="account_provider", floor_hash=1302121229):
     """Owns accounts: the kinds it makes, the sign-in that makes one, the renewal and watching of its
     credentials, the usage of its plan and the models it may use.
 
@@ -325,6 +325,24 @@ class AccountProvider(KindProtocol, Protocol, kind="account_provider", floor_has
         an id that is not 1 to 128 bytes without a control character, or a credential that is
         missing. `spawner` is handed over as `login`'s is. A refused renewal that lost the login is
         `GUATIAO_ERR_GONE` with the reason, and the blank copy is never answered.
+        """
+        ...
+
+    @fallible
+    def session_copy(self, request: Ref) -> ValueAnswer:
+        """A session's copy of the login `request.account` keeps: credentials that work until the login's access token
+        ends and cannot renew it, so that sessions run on copies while only the holder of the kept login renews it. A
+        renewal token works once: two programs renewing one login lose it.
+
+        A host starts the harness on the kept grant with the copy in the place of its credentials and a `state_dir` of
+        the session's own (never the kept login's, whose files a harness would use as they are). After a renewal it
+        makes a new copy, and gets it to a running session as the kind's
+        [`takes_renewed`](AccountKindInfo::takes_renewed) says. A copy is never renewed or watched. It takes no
+        spawner: it reads `request.account` and starts nothing.
+
+        `GUATIAO_ERR_UNSUPPORTED`, with the reason, for a kind with no such copy, which is the default;
+        `GUATIAO_ERR_BAD_VALUE` for a kind it does not list, an id that is not 1 to 128 bytes without a control
+        character, or a credential that is missing; `GUATIAO_ERR_GONE` for a login that holds no access token.
         """
         ...
 
@@ -1036,7 +1054,7 @@ class AccountSpeechOutput(KindProtocol, Protocol, kind="account_speech_output", 
         ...
 
 
-class CanoaAccountProvider(KindProtocol, Protocol, kind="canoa_account_provider", floor_hash=959909289):
+class CanoaAccountProvider(KindProtocol, Protocol, kind="canoa_account_provider", floor_hash=3454078977):
     """Owns accounts as [`AccountProvider`] does, and is lent what the host lets the call reach.
 
     Every method means what it means there; the slots that work take the call's reach last (see the module). A slot that fails before
@@ -1069,6 +1087,14 @@ class CanoaAccountProvider(KindProtocol, Protocol, kind="canoa_account_provider"
     @fallible
     def login(self, request: Ref, spawner: Taken[ProcessSpawner], prompter: Taken[LoginPrompter], reach: Lent[HostReach]) -> ValueAnswer:
         """Signs in as [`AccountProvider::login`]. A repeat sign-in uses the stored account's reach, a first sign-in uses the host's."""
+        ...
+
+    @required
+    @fallible
+    def session_copy(self, request: Ref) -> ValueAnswer:
+        """A session's copy of the login `request.account` holds, as [`AccountProvider::session_copy`]. It reads what it is given and
+        reaches nothing. `GUATIAO_ERR_UNSUPPORTED` for a kind that has no such copy.
+        """
         ...
 
     @required

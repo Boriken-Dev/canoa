@@ -2,7 +2,7 @@
   "kinds": [
     {
       "name": "canoa_account_provider",
-      "floor_hash": 959909289,
+      "floor_hash": 3454078977,
       "object": false,
       "doc": "Owns accounts as [`AccountProvider`] does, and is lent what the host lets the call reach.\n\nEvery method means what it means there; the slots that work take the call's reach last (see the module). A slot that fails before\nit uses an object it was handed still destroys the object, as the kind it extends says.\nCheck `reach.scope().account_http_version` for the versioned HTTP capability. Version 1 applies the selected route and trust,\nand checks the origin of each request against the account's declared endpoints.",
       "slots": [
@@ -75,6 +75,22 @@
             "type": "value"
           },
           "doc": "Signs in as [`AccountProvider::login`]. A repeat sign-in uses the stored account's reach, a first sign-in uses the host's."
+        },
+        {
+          "name": "session_copy",
+          "required": true,
+          "fallible": true,
+          "args": [
+            {
+              "name": "request",
+              "type": "value",
+              "pass": "borrowed"
+            }
+          ],
+          "answer": {
+            "type": "value"
+          },
+          "doc": "A session's copy of the login `request.account` holds, as [`AccountProvider::session_copy`]. It reads what it is given and\nreaches nothing. `GUATIAO_ERR_UNSUPPORTED` for a kind that has no such copy."
         },
         {
           "name": "renew",
