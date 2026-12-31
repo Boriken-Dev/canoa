@@ -1373,7 +1373,6 @@ fn run(job: Job) {
             );
         }
     } else if let Outcome::Limited { hit, .. } = &outcome
-        && let Some(until) = crate::usage_splice::lapses_at(hit)
         && let Some(host) = engine.host()
         && !elsewhere
     {
@@ -1382,7 +1381,7 @@ fn run(job: Job) {
             &child.source(),
             account.as_deref().or(choice.account.as_deref()),
             choice.model.as_deref(),
-            until,
+            crate::usage_splice::lapses_at(hit),
         );
     }
     // Nothing more is taken for the agent, however its work ended.
@@ -1449,6 +1448,9 @@ pub(crate) struct RanOut {
     /// Why no other member of the role could go on with it.
     #[serde(rename = "noOther", skip_serializing_if = "Option::is_none")]
     pub(crate) no_other: Option<String>,
+    /// The service's own words, for the person: they go into no prompt and no reply an agent reads.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) said: Option<String>,
     /// The limit as the agent reported it, without its words.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) report: Option<Box<LimitHit>>,
@@ -1468,6 +1470,9 @@ impl RanOut {
         format!("{}; {refills}{no_other}", self.what)
     }
 }
+
+/// The most a run that ran out keeps of the service's own words, in characters.
+const SAID: usize = 240;
 
 /// The longest part of an agent's last words a task that starts again is told, in characters.
 const LAST_WORDS: usize = 1500;
@@ -1547,6 +1552,13 @@ fn without_limit_lines(text: &str, own: Option<&[String]>) -> String {
         .filter(|line| named_limit(line, own).is_none())
         .collect();
     kept.join("\n")
+}
+
+/// The first line of the words the limit was said in, cut to what a line of a terminal or two holds.
+fn said_of(hit: &LimitHit) -> Option<String> {
+    let line = crate::run::readings::without_queries(hit.text.as_deref()?);
+    let line: String = line.chars().take(SAID).collect();
+    (!line.is_empty()).then_some(line)
 }
 
 /// `hit` without the words the limit was said in.
@@ -2030,6 +2042,7 @@ fn settle(
                 what: what_ran_out(&hit),
                 refills_at: crate::usage_splice::lapses_at(&hit),
                 no_other,
+                said: said_of(&hit),
                 report: Some(Box::new(wordless(&hit))),
             };
             let why = format!("{} ran out of usage: {}", child.source(), ran_out.words());

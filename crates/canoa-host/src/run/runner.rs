@@ -534,13 +534,17 @@ fn ran_out(task: &Task) -> Option<RanOut> {
     serde_json::from_value::<RanOut>(kept.clone()).ok()
 }
 
-/// The line that says a run ran out of usage: the login, what ran out, when it refills.
+/// The line that says a run ran out of usage: the login, what ran out, when it refills, and what the service said.
 fn used_up_line(login: Option<&str>, ran_out: &RanOut) -> String {
     let login = login.map_or_else(
         || "the run's login".to_owned(),
         |login| format!("login {}", super::seats::shown_login(login)),
     );
-    format!("{login} ran out of usage: {}", ran_out.words())
+    let said = ran_out
+        .said
+        .as_deref()
+        .map_or_else(String::new, |said| format!(" (it said: {said})"));
+    format!("{login} ran out of usage: {}{said}", ran_out.words())
 }
 
 /// Who a role task was given to, from the task's `served` metadata.

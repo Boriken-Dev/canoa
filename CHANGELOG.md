@@ -791,6 +791,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- **An account refused for a limit that names no end is tried again less and less often.** It was offered as serving again after a quarter of an hour, each time. It now waits twice as long after each refusal, up to four hours, until a reading or a turn shows room. `canoa roles` says when it was refused, and `canoa task` shows what the service said.
 - **Code, diffs and commands are in letters of one width in the browser.** A page has no fixed-width font of its own, so the web app now gives it the one the app carries.
 - **What a Grok chat spent is counted.** Its turns state their tokens and cost, which Usage and `canoa accounts list` add up as they do for other agents.
 - An account's renewed login is kept when the program states more in it than before, where it was taken for another account's.

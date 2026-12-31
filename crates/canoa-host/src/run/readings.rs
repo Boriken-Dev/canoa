@@ -36,7 +36,7 @@ const RETRY_SECONDS: i64 = 30;
 const LOCK_WAIT: Duration = Duration::from_secs(30);
 
 /// The first line of `said`, each address in it without its query, where a credential can be.
-fn without_queries(said: &str) -> String {
+pub(crate) fn without_queries(said: &str) -> String {
     let line = said.trim().lines().next().unwrap_or_default();
     line.split(' ')
         .map(|word| match word.split_once('?') {
@@ -147,8 +147,12 @@ impl Limit {
     /// Whether it holds a turn on `model` at `now`, given the login's last reading. A limit whose turn named no model may be any
     /// model's, so it holds each until a reading shows room for that one.
     pub(crate) fn holds(&self, model: Option<&str>, last: Option<&Last>, now: i64) -> bool {
-        self.until > now
-            && (self.model.is_empty() || model == Some(self.model.as_str()))
+        self.until > now && self.unanswered(model, last, now)
+    }
+
+    /// Whether it is about `model` and no reading made since shows room for that model, lapsed or not.
+    pub(crate) fn unanswered(&self, model: Option<&str>, last: Option<&Last>, now: i64) -> bool {
+        (self.model.is_empty() || model == Some(self.model.as_str()))
             && !last.is_some_and(|last| {
                 last.read_at > self.noted_at
                     && last
@@ -157,6 +161,25 @@ impl Limit {
                         .is_some_and(|report| shows_room(report, model, now))
             })
     }
+}
+
+/// How long a limit that said no time holds at first, in seconds.
+pub(crate) const UNTIMED_HIT: i64 = 15 * 60;
+/// The longest such a limit holds before the login is tried again.
+const UNTIMED_LONGEST: i64 = 4 * 60 * 60;
+
+/// Until when a limit that said no time holds from `now`: twice as long as the one before it (`had`, when it was noted and its
+/// end), so a login nothing says has room again is tried ever less often. `None` when the one before still holds and stays.
+pub(crate) fn untimed_until(had: Option<(i64, i64)>, now: i64) -> Option<i64> {
+    let held = match had {
+        Some((noted, until)) if until > now && until - noted >= UNTIMED_HIT => return None,
+        // A longer one named its own end, which says nothing of how long this one lasts.
+        Some((noted, until)) if until - noted <= UNTIMED_LONGEST => (until - noted)
+            .saturating_mul(2)
+            .clamp(UNTIMED_HIT, UNTIMED_LONGEST),
+        _ => UNTIMED_HIT,
+    };
+    Some(now.saturating_add(held))
 }
 
 /// The tables and their schemas.
@@ -334,7 +357,8 @@ impl Readings {
     }
 
     /// Keeps that a turn of `login` on `model` ran into a limit that lapses at `until`. Of two that are in force, the later
-    /// `until` stands, since both hold; one that lapsed, or that a reading lifted since, is replaced.
+    /// `until` stands, since both hold; one that lapsed, or that a reading lifted since, is replaced. A limit that said no
+    /// time (`None`) holds as [`untimed_until`] says.
     ///
     /// # Errors
     ///
@@ -343,17 +367,29 @@ impl Readings {
         &self,
         runs: &Runs,
         (login, model): (&str, Option<&str>),
-        until: i64,
+        until: Option<i64>,
     ) -> Result<(), Error> {
         let model = model.unwrap_or_default();
         Ok(runs.store().write(|tx| -> Result<(), coqui_db::Error> {
             let noted_at = tx.now()?;
             let last = self.last_in(tx, login)?;
-            let until = tx
+            let now = noted_at.seconds();
+            let had = tx
                 .get(&self.limits, &[Value::from(login), Value::from(model)])?
                 .map(|had| had.row)
-                .filter(|had| had.holds(had.named(), last.as_ref(), noted_at.seconds()))
-                .map_or(until, |had| until.max(had.until));
+                .filter(|had| had.unanswered(had.named(), last.as_ref(), now));
+            let until = match until {
+                Some(until) => had
+                    .filter(|had| had.until > now)
+                    .map_or(until, |had| until.max(had.until)),
+                None => {
+                    let had = had.map(|had| (had.noted_at.seconds(), had.until));
+                    let Some(until) = untimed_until(had, now) else {
+                        return Ok(());
+                    };
+                    until
+                }
+            };
             tx.put(
                 &self.limits,
                 &Limit {

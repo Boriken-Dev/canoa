@@ -42,14 +42,13 @@ impl Control {
     /// it; else this process remembers it.
     pub(crate) fn note_role_limit(&self, member: &str, account: Option<&str>, until: Option<i64>) {
         let now = crate::usage_splice::unix_now();
-        let lapses = until.unwrap_or_else(|| now.saturating_add(crate::roles::hub::UNTIMED_HIT));
         if let Some(book) = &self.seats
             && let Some(config) = self
                 .accounts()
                 .ok()
                 .and_then(|accounts| accounts.config().ok())
             && let Some((login, model)) = roles::login_of_member(&config, member, account)
-            && book.note_limit(&login, model.as_deref(), lapses)
+            && book.note_limit(&login, model.as_deref(), until)
         {
             return;
         }
@@ -58,13 +57,13 @@ impl Control {
         }
     }
 
-    /// A task given to `source` by its name ran out on `model` until `until`, on `account` when it named one: kept with the home's seats for
+    /// A task given to `source` by its name ran out on `model`, until `until` when the limit said when, on `account` when it named one: kept with the home's seats for
     /// that login, so no role is given it meanwhile. Without them nothing is kept: no member's id names such a task.
     pub(crate) fn note_source_limit(
         &self,
         (source, account): (&str, Option<&str>),
         model: Option<&str>,
-        until: i64,
+        until: Option<i64>,
     ) {
         let Some(book) = &self.seats else { return };
         let Some(config) = self

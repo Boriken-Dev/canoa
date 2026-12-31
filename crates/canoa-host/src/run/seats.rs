@@ -333,8 +333,8 @@ impl SeatBook {
     }
 
     /// Keeps that a turn of `login` on `model` ran into a limit that lapses at `until`, for every process of the home; `false`,
-    /// logged, when the database refused.
-    pub(crate) fn note_limit(&self, login: &str, model: Option<&str>, until: i64) -> bool {
+    /// logged, when the database refused. One that said no time holds longer each time it comes back.
+    pub(crate) fn note_limit(&self, login: &str, model: Option<&str>, until: Option<i64>) -> bool {
         self.readings
             .note_limit(&self.runs, (login, model), until)
             .inspect_err(|error| tracing::warn!("a login's limit was not kept: {error}"))
@@ -387,6 +387,18 @@ impl SeatBook {
             .iter()
             .filter(|limit| limit.holds(asked(limit).as_deref(), last.as_ref(), now))
             .map(|limit| limit.until)
+            .max()
+    }
+
+    /// When `login` was last refused a turn on `model`, while nothing since says that it has room: no reading, and no turn
+    /// that ended well.
+    pub(crate) fn refused_at(&self, login: &str, model: Option<&str>, now: i64) -> Option<i64> {
+        let limits = self.readings.limits(&self.runs, login).unwrap_or_default();
+        let last = self.reading(login);
+        limits
+            .iter()
+            .filter(|limit| limit.unanswered(model, last.as_ref(), now))
+            .map(|limit| limit.noted_at.seconds())
             .max()
     }
 

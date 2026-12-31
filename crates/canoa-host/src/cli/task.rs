@@ -1855,6 +1855,10 @@ fn login_used_up(
     if let Some(from_row) = row_refill {
         return Some(from_row);
     }
+    // Nobody said when it refills, so the time kept for the roles is a guess and the person's own message is tried.
+    if row_ran_out.is_some_and(|out| out.refills_at.is_none()) {
+        return None;
+    }
     limits
         .iter()
         .filter(|limit| limit.holds(model, last, now_secs) && limit.until != i64::MAX)
@@ -2674,6 +2678,7 @@ mod tests {
             what: "its five_hour allowance".to_owned(),
             refills_at,
             no_other: None,
+            said: None,
             report: None,
         };
         let at = |seconds| Timestamp::from_unix(seconds, 0).expect("a time");
@@ -2714,6 +2719,21 @@ mod tests {
         assert_eq!(
             login_used_up(Some(&ran_out(None)), ended_ms, None, &[], None, now),
             None
+        );
+        // A limit that said no time is kept for the roles, and holds no message to the task that ran into it.
+        let guessed = [crate::run::readings::Limit {
+            login: "login".to_owned(),
+            model: String::new(),
+            until: now + 900,
+            noted_at: at(now - 10),
+        }];
+        assert_eq!(
+            login_used_up(Some(&ran_out(None)), ended_ms, None, &guessed, None, now),
+            None
+        );
+        assert_eq!(
+            login_used_up(None, ended_ms, None, &guessed, None, now).map(|blocked| blocked.until),
+            Some(now + 900)
         );
         // Reading older than when the run ended does not override the row's refill.
         let older_room = reading(now - 60, 20, Some(now + 1800));

@@ -73,6 +73,9 @@ pub(crate) struct MemberRow {
     pub(crate) serving: bool,
     /// Why it would not: the kind (`Unavailable`, `AtCapacity`, `Refused`, `UsedUp`, `Held`) and the words.
     pub(crate) why_not: Option<WhyNot>,
+    /// When its login was last refused a turn, in Unix seconds, while nothing since says that it has room.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) refused_at: Option<i64>,
     pub(crate) usage: Reading,
     /// The model families the member's account offers, when its usage was read.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -446,6 +449,13 @@ fn role_row(
                     .and_then(|room| room.accounts.get(at))
                     .map(|each| each.active),
                 why_not,
+                refused_at: book.and_then(|book| {
+                    book.refused_at(
+                        login,
+                        member.model.as_deref(),
+                        crate::usage_splice::unix_now(),
+                    )
+                }),
                 usage: reading_of(book.and_then(|book| book.reading(login))),
                 models: None,
             }
@@ -635,10 +645,16 @@ pub(crate) fn roles_text(rows: &[RoleRow]) -> Vec<String> {
             role.name, role.strategy
         )));
         for member in &role.members {
-            let state = match (&member.why_not, member.serving) {
-                (_, true) => "serving".to_owned(),
-                (Some(why), _) => why.text.clone(),
-                (None, false) => "has room".to_owned(),
+            let state = match (&member.why_not, member.serving, member.refused_at) {
+                (_, true, Some(at)) => {
+                    format!("serving; refused {}, no word of room since", when(at))
+                }
+                (_, true, None) => "serving".to_owned(),
+                (Some(why), ..) => why.text.clone(),
+                (None, false, Some(at)) => {
+                    format!("to be tried; refused {}, no word of room since", when(at))
+                }
+                (None, false, None) => "has room".to_owned(),
             };
             let named = format!(
                 "  {}  {}  {}",

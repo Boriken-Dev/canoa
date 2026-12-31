@@ -592,7 +592,7 @@ impl delegate::Host for DelegationHost {
         source: &str,
         account: Option<&str>,
         model: Option<&str>,
-        until: i64,
+        until: Option<i64>,
     ) {
         if let Some(shared) = self.shared.upgrade() {
             shared

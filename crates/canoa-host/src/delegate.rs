@@ -232,14 +232,13 @@ pub(crate) trait Host: Send + Sync {
     /// named none), until `until` when the limit said when: no task or session of a role is given it meanwhile.
     fn note_limit(&self, _member: &str, _account: Option<&str>, _until: Option<i64>) {}
 
-    /// As [`Self::note_limit`], for a task given to `source` by its name, on `model` when it asked for one, whose limit said when
-    /// it lapses: one that did not say holds nobody, since a message to that task may be tried at once.
+    /// As [`Self::note_limit`], for a task given to `source` by its name, on `model` when it asked for one.
     fn note_source_limit(
         &self,
         _source: &str,
         _account: Option<&str>,
         _model: Option<&str>,
-        _until: i64,
+        _until: Option<i64>,
     ) {
     }
 

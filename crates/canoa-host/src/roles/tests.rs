@@ -862,8 +862,8 @@ mod hub {
             .expect("the runs' database opens");
         hub.keeps(Arc::clone(&book));
         let now = crate::usage_splice::unix_now();
-        assert!(book.note_limit("one", None, now + 600));
-        assert!(book.note_limit("two", None, now + 600));
+        assert!(book.note_limit("one", None, Some(now + 600)));
+        assert!(book.note_limit("two", None, Some(now + 600)));
         hub.run("Claude", &ended(false, "all done"));
         assert_eq!(book.limited_until("one", None, now), None);
         assert_eq!(book.limited_until("two", None, now), Some(now + 600));

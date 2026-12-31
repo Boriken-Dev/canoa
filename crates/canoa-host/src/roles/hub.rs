@@ -29,9 +29,6 @@ use crate::usage_splice::{Ends, TurnEnded};
 /// How long a move to another harness waits for the person's yes before the host stops waiting.
 const ASK_FOR: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// How long a member that ran out stays out when the limit said no time, in seconds.
-pub(crate) const UNTIMED_HIT: i64 = 15 * 60;
-
 /// How often a move that waits looks at whether the session is still the role's.
 const LOOK: Duration = Duration::from_secs(1);
 
@@ -157,16 +154,21 @@ impl Hub {
         self.book.get().map(Arc::clone)
     }
 
-    /// Remembers that `member` ran out, until `until` when the limit said when (else for a quarter of an hour), so the next session or
+    /// Remembers that `member` ran out, until `until` when the limit said when (else for a quarter of an hour, twice as long
+    /// each time it runs out again), so the next session or
     /// task of a role does not start on it. A member's id names its agent, account, model, effort and profile, so it holds wherever a
     /// role lists it. The member's own usage report takes over once it shows the allowance used up.
     pub(crate) fn note_limit(&self, member: &str, until: Option<i64>, now: i64) {
-        let until = until.unwrap_or_else(|| now.saturating_add(UNTIMED_HIT));
+        let mut hits = lock(&self.hits);
+        let had = hits.get(member).map(|hit| (hit.noted_at, hit.until));
+        let Some(until) = until.or_else(|| crate::run::readings::untimed_until(had, now)) else {
+            return;
+        };
         let hit = Hit {
             until,
             noted_at: now,
         };
-        lock(&self.hits).insert(member.to_owned(), hit);
+        hits.insert(member.to_owned(), hit);
     }
 
     /// A session's turn on `member`, on the account whose usage is recorded under `account`, ran into a limit until `until`: kept with
@@ -179,11 +181,10 @@ impl Hub {
         until: Option<i64>,
         now: i64,
     ) {
-        let lapses = until.unwrap_or_else(|| now.saturating_add(UNTIMED_HIT));
         let account = account.and_then(|id| super::account_recorded_as(config, id));
         if let Some(book) = self.book.get()
             && let Some((login, model)) = super::login_of_member(config, member, account)
-            && book.note_limit(&login, model.as_deref(), lapses)
+            && book.note_limit(&login, model.as_deref(), until)
         {
             return;
         }
@@ -204,9 +205,10 @@ impl Hub {
 
     /// The limit this process alone remembers of `member`, while its time has not passed at `now`.
     pub(crate) fn hit(&self, member: &str, now: i64) -> Option<Hit> {
-        let mut hits = lock(&self.hits);
-        hits.retain(|_, hit| hit.until > now);
-        hits.get(member).copied()
+        lock(&self.hits)
+            .get(member)
+            .copied()
+            .filter(|hit| hit.until > now)
     }
 
     /// What a control link is told as roles move sessions: JSON-RPC notifications (`roles/ask`, `roles/withdrawn`,

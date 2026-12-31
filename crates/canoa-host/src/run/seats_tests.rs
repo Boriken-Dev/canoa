@@ -68,9 +68,9 @@ fn a_login_s_limit_holds_for_every_holder_until_its_time_or_a_later_reading_with
     let host = book(&dir, "host");
     let runner = book(&dir, "runner");
     let now = crate::usage_splice::unix_now();
-    assert!(host.note_limit(LOGIN, None, now + 600));
+    assert!(host.note_limit(LOGIN, None, Some(now + 600)));
     // An earlier end does not shorten a limit in force.
-    assert!(host.note_limit(LOGIN, None, now + 60));
+    assert!(host.note_limit(LOGIN, None, Some(now + 60)));
     assert_eq!(runner.limited_until(LOGIN, None, now), Some(now + 600));
     assert_eq!(runner.limited_until(LOGIN, None, now + 600), None, "lapsed");
 
@@ -117,20 +117,20 @@ fn a_limit_on_one_model_leaves_the_login_s_other_models_usable() {
     let dir = super::super::tests::scratch("seats-limit-model");
     let host = book(&dir, "host");
     let now = crate::usage_splice::unix_now();
-    assert!(host.note_limit(LOGIN, Some("opus"), now + 600));
+    assert!(host.note_limit(LOGIN, Some("opus"), Some(now + 600)));
     assert_eq!(
         host.limited_until(LOGIN, Some("opus"), now),
         Some(now + 600)
     );
     assert_eq!(host.limited_until(LOGIN, Some("sonnet"), now), None);
     // Each model's limit is its own.
-    assert!(host.note_limit(LOGIN, Some("sonnet"), now + 60));
+    assert!(host.note_limit(LOGIN, Some("sonnet"), Some(now + 60)));
     assert_eq!(
         host.limited_until(LOGIN, Some("sonnet"), now),
         Some(now + 60)
     );
     // A turn that named no model may have run out of any: it holds each until a reading shows that one has room.
-    assert!(host.note_limit("bo", None, now + 600));
+    assert!(host.note_limit("bo", None, Some(now + 600)));
     assert_eq!(host.limited_until("bo", Some("opus"), now), Some(now + 600));
     std::thread::sleep(Duration::from_millis(20));
     host.record_reading(
@@ -155,17 +155,17 @@ fn a_new_limit_replaces_one_a_reading_lifted_or_that_lapsed() {
         host.record_reading(LOGIN, Ok(&report(vec![window("week", &[], used)])));
         std::thread::sleep(Duration::from_millis(20));
     };
-    assert!(host.note_limit(LOGIN, opus, now + 86_400));
+    assert!(host.note_limit(LOGIN, opus, Some(now + 86_400)));
     read(40);
-    assert!(host.note_limit(LOGIN, opus, now + 600));
+    assert!(host.note_limit(LOGIN, opus, Some(now + 600)));
     assert_eq!(host.limited_until(LOGIN, opus, now), Some(now + 600));
     // Room ends a limit for good: a window used up later says itself until when.
     read(40);
     read(100);
     assert_eq!(host.limited_until(LOGIN, opus, now), None);
     // So does one that lapsed, whose end the new one's is not compared with.
-    assert!(host.note_limit("bo", opus, now - 60));
-    assert!(host.note_limit("bo", opus, now + 60));
+    assert!(host.note_limit("bo", opus, Some(now - 60)));
+    assert!(host.note_limit("bo", opus, Some(now + 60)));
     assert_eq!(host.limited_until("bo", opus, now), Some(now + 60));
 }
 
@@ -196,7 +196,7 @@ fn a_reading_older_than_a_limit_is_made_again() {
     host.record_reading(LOGIN, Ok(&report(vec![window("week", &[], 40)])));
     assert!(fresh());
     std::thread::sleep(Duration::from_millis(20));
-    assert!(host.note_limit(LOGIN, Some("opus"), 4_000_000_000));
+    assert!(host.note_limit(LOGIN, Some("opus"), Some(4_000_000_000)));
     assert!(!fresh(), "it says nothing of the limit noted since");
     std::thread::sleep(Duration::from_millis(20));
     host.record_reading(LOGIN, Ok(&report(vec![window("week", &[], 100)])));
@@ -462,4 +462,44 @@ fn a_reading_one_process_kept_warns_once_per_login_and_reason_with_safe_text() {
     assert_eq!(log.matches("status 502").count(), 1, "{log}");
     assert!(!log.contains("sample-secret"), "{log}");
     assert!(log.contains("https://example.invalid/"), "{log}");
+}
+
+#[test]
+fn a_limit_that_said_no_time_holds_twice_as_long_each_time_it_comes_back() {
+    use super::super::readings::untimed_until;
+    let hour = 60 * 60;
+    let mut had = None;
+    let mut now = 1_000_000;
+    for held in [hour / 4, hour / 2, hour, 2 * hour, 4 * hour, 4 * hour] {
+        let until = untimed_until(had, now).expect("the one before lapsed");
+        assert_eq!(until - now, held);
+        assert_eq!(untimed_until(Some((now, until)), now + 1), None, "it holds");
+        had = Some((now, until));
+        now = until + 60;
+    }
+    // One that named its own end, days away, says nothing of this one.
+    assert_eq!(
+        untimed_until(Some((now - 90 * hour, now - 1)), now),
+        Some(now + hour / 4)
+    );
+}
+
+#[test]
+fn a_login_refused_with_no_word_since_says_when_until_a_turn_on_it_ends_well() {
+    let dir = super::super::tests::scratch("seats-untimed");
+    let host = book(&dir, "host");
+    let runner = book(&dir, "runner");
+    let now = crate::usage_splice::unix_now();
+    assert_eq!(runner.refused_at(LOGIN, None, now), None);
+    assert!(host.note_limit(LOGIN, None, None));
+    let held = runner.limited_until(LOGIN, None, now).expect("it holds");
+    assert!((now + 899..=now + 905).contains(&held), "{held} from {now}");
+    // A second refusal while it holds, as of two runs at once, is the same one.
+    assert!(runner.note_limit(LOGIN, None, None));
+    assert_eq!(host.limited_until(LOGIN, None, now), Some(held));
+
+    assert_eq!(runner.limited_until(LOGIN, None, held), None, "lapsed");
+    assert!(runner.refused_at(LOGIN, None, held).is_some());
+    host.lift_limit(LOGIN, None);
+    assert_eq!(runner.refused_at(LOGIN, None, held), None);
 }
