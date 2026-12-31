@@ -802,21 +802,35 @@ class SessionStore extends ChangeNotifier implements AgentSecrets {
       session.source == null ? session.agent : sourceKey(session.source!);
 
 
-  /// Whether [request]'s tool call id has the shape the host gives a task's: the task's id and a colon before the call's own.
+  /// Whether [request] names a task: `_meta` carries its id, or the host put that id and a colon before the call's own.
   static bool _namesTask(AcpPermissionRequest request) =>
-      request.toolCallId.indexOf(':') > 0;
+      _taskIdOf(request) != null;
 
 
-  /// The task of [session] that [request] comes from, while it runs: the host puts the task's id and a colon before the tool call
-  /// id of a task's request. Null for the conversation's own agent's.
+  /// The id of the task [request] comes from. The host names it in `_meta`, and also before the call's own id, so a task's
+  /// call stays apart from the conversation's. The mark wins; the prefix remains for a request that carries no mark.
+  static String? _taskIdOf(AcpPermissionRequest request) {
+    final named = request.meta?[delegateMeta];
+    if (named is Map) {
+      final id = named['taskId'];
+      if (id is String && id.isNotEmpty) return id;
+    }
+    final id = request.toolCallId;
+    final colon = id.indexOf(':');
+    if (colon <= 0) return null;
+    return id.substring(0, colon);
+  }
+
+
+  /// The task of [session] that [request] comes from, while it runs. Null for the conversation's own agent's, and for a task
+  /// that has ended.
   static DelegateTask? _taskOf(
     ChatSession session,
     AcpPermissionRequest request,
   ) {
-    final id = request.toolCallId;
-    final colon = id.indexOf(':');
-    if (colon <= 0) return null;
-    final task = session.tasks[id.substring(0, colon)];
+    final id = _taskIdOf(request);
+    if (id == null) return null;
+    final task = session.tasks[id];
     return task == null || task.phase.ended ? null : task;
   }
 

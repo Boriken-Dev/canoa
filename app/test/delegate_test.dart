@@ -284,6 +284,65 @@ void main() {
       expect(find.textContaining('Asked by a subagent: Fix the tests (codex)'), findsOneWidget);
     });
 
+    test('a question named only in _meta is the task\'s, and the answer reaches that request', () async {
+      final (host, session, store) = await start();
+      host.ask(10, 'Edit a.txt', task: 't1', prefixed: false);
+      await _settle();
+      final question = session.pendingPermissions.single;
+      expect(question.task!.id, 't1');
+      store.choosePermission(session, question.options.firstWhere((option) => option.kind == 'allow_once'));
+      await _settle();
+      expect(host.answerTo(10)?['result'], {'outcome': {'outcome': 'selected', 'optionId': 'allow-once'}});
+    });
+
+    testWidgets('a question named only in _meta shows on the task\'s card', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1100, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final store = SessionStore();
+      final host = DelegateHost();
+      await tester.runAsync(() => host.start(store));
+      await tester.pumpWidget(CanoaApp(store: store, config: const CanoaConfig()));
+      host.say(taskNotice('t1', taskEvent('t1', 'WORKING')));
+      host.ask(10, 'Edit a.txt', task: 't1', prefixed: false);
+      await tester.runAsync(_settle);
+      await tester.pump();
+      expect(find.byKey(const Key('task-asks')), findsOneWidget);
+      expect(find.textContaining('Asked by a subagent: Fix the tests (codex)'), findsOneWidget);
+    });
+
+    testWidgets('a question a known subagent asks names it, and the answer reaches that request', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1100, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final store = SessionStore();
+      final host = DelegateHost();
+      final session = await tester.runAsync(() => host.start(store));
+      await tester.pumpWidget(CanoaApp(store: store, config: const CanoaConfig()));
+      host.nameChild('reader', title: 'Reader');
+      await tester.runAsync(_settle);
+      host.ask(10, 'Edit a.txt', child: 'reader');
+      await tester.runAsync(_settle);
+      await tester.pump();
+      expect(session!.pendingPermissions.single.child?.title, 'Reader');
+      expect(find.byKey(const Key('child-asks')), findsOneWidget);
+      expect(find.textContaining('Asked by a subagent: Reader.'), findsOneWidget);
+      expect(find.textContaining('Allow for the session covers this subagent only'), findsNothing);
+      store.choosePermission(session, session.pendingPermissions.single.options.firstWhere((option) => option.kind == 'allow_once'));
+      await tester.runAsync(_settle);
+      expect(host.answerTo(10)?['result'], {'outcome': {'outcome': 'selected', 'optionId': 'allow-once'}});
+    });
+
+    test('a question that names a subagent nobody reported stays the conversation\'s own and is not dropped', () async {
+      final (host, session, store) = await start();
+      host.ask(10, 'Edit a.txt', child: 'missing');
+      await _settle();
+      final question = session.pendingPermissions.single;
+      expect(question.child, isNull);
+      expect(question.task, isNull);
+      store.choosePermission(session, question.options.firstWhere((option) => option.kind == 'allow_once'));
+      await _settle();
+      expect(host.answerTo(10)?['result'], {'outcome': {'outcome': 'selected', 'optionId': 'allow-once'}});
+    });
+
     test('allow for the session covers that task\'s next request of the kind and nobody else\'s', () async {
       final (host, session, store) = await start();
       host.ask(10, 'Edit a.txt', task: 't1');

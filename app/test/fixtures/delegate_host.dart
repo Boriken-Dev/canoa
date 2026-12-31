@@ -135,6 +135,29 @@ final class DelegateHost {
 
   void say(Map<String, Object?> message) => incoming.add(jsonEncode(message));
 
+  /// A report of a built-in subagent, so a later question that names [id] is that child's.
+  void nameChild(String id, {String? title}) {
+    say({
+      'jsonrpc': '2.0',
+      'method': 'session/update',
+      'params': {
+        'sessionId': 's1',
+        'update': {
+          'sessionUpdate': 'tool_call_update',
+          'toolCallId': id,
+          '_meta': {
+            'dev.boriken.coqui.acp/child': {
+              'id': id,
+              'parentToolCallId': id,
+              if (title != null) 'title': title,
+              'state': 'working',
+            },
+          },
+        },
+      },
+    });
+  }
+
   /// A permission request of the conversation's own agent (`parent`), or of the task [task] (the host's `TASK:CALL`).
   /// [version] 2 puts the call under `subject`, as that version of the protocol does. [prefixed] false leaves the call id
   /// without the task's id, so the task is found only from `_meta`. [child] names a built-in subagent as the one that asks.

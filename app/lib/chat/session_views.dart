@@ -262,10 +262,11 @@ class _SessionPermissionCardState extends State<SessionPermissionCard> {
         notes: [
           if (task != null)
             Text(
-              'Asked by a subagent: ${task.title} (${task.source}).',
+              t('permission.asked_by_task', {'title': task.title, 'source': task.source}),
               key: const Key('task-asks'),
               style: small,
             ),
+          if (task == null) ..._childAsks(t, question, small),
         ],
       );
       return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -305,6 +306,21 @@ class _SessionPermissionCardState extends State<SessionPermissionCard> {
         },
       ),
     );
+  }
+
+  /// The line that names a built-in subagent, when the conversation has heard of it and the question is not a task's.
+  static List<Widget> _childAsks(AppText t, PermissionQuestion question, TextStyle? small) {
+    final child = question.child;
+    if (child == null) return const [];
+    final title = child.title?.trim();
+    final name = title == null || title.isEmpty ? child.id : title;
+    return [
+      Text(
+        t('permission.asked_by_child', {'name': name}),
+        key: const Key('child-asks'),
+        style: small,
+      ),
+    ];
   }
 
   /// The card keeps room for its answers in two rows, one above the other; where it is wide enough they stand in one, and the other row's
@@ -378,10 +394,11 @@ class _SessionPermissionCardState extends State<SessionPermissionCard> {
       notes: [
         if (task != null)
           Text(
-            'Asked by a subagent: ${task.title} (${task.source}). Allow for the session covers this subagent only.',
+            t('permission.asked_by_task_only', {'title': task.title, 'source': task.source}),
             key: const Key('task-asks'),
             style: small,
           ),
+        if (task == null) ..._childAsks(t, question, small),
       ],
       lasting: [
         if (subject != null && folder.isNotEmpty)

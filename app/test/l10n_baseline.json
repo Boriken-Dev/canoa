@@ -25,7 +25,7 @@
   "lib/chat/remember_dialog.dart": 12,
   "lib/chat/run_in_terminal.dart": 1,
   "lib/chat/session_picker.dart": 16,
-  "lib/chat/session_views.dart": 12,
+  "lib/chat/session_views.dart": 10,
   "lib/chat/source_trouble.dart": 1,
   "lib/client/pane_pairing.dart": 5,
   "lib/client/related_rail.dart": 3,
