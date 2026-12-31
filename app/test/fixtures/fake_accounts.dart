@@ -372,7 +372,7 @@ final class FakeAccountsHost implements AccountsHost {
   Future<List<AccountEntry>> entries() async => List.of(hostEntries);
 
   @override
-  Future<void> offer(String entry, List<String> accounts, {String? harness}) async {
+  Future<bool> offer(String entry, List<String> accounts, {String? harness}) async {
     offers.add((entry, List.of(accounts)));
     offerHarness[entry] = harness;
     final at = hostEntries.indexWhere((each) => each.name == entry);
@@ -380,7 +380,11 @@ final class FakeAccountsHost implements AccountsHost {
       final one = hostEntries[at];
       hostEntries[at] = AccountEntry(name: one.name, harness: one.harness, accounts: List.of(accounts), open: one.open, accepts: one.accepts, usable: one.usable, pools: one.pools);
     }
+    return unserved;
   }
+
+  /// Whether the host answers an offer with an entry it does not serve before it starts again.
+  bool unserved = false;
 
   /// The moves the app asked for, and what the host answers: nothing moved (accounts that share a folder), a new id for the
   /// conversation, or a refusal.

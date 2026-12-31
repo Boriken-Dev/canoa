@@ -97,7 +97,7 @@ pub(super) fn set(
             accounts: pool.accounts.clone(),
             strategy: pool.strategies.to_string(),
         },
-        restart: true,
+        restart: false,
     }))
 }
 
@@ -136,7 +136,7 @@ pub(super) fn remove(
         .map_err(|failed| refusal(&failed))?;
     Ok(reply(&Removed {
         removed: true,
-        restart: true,
+        restart: false,
     }))
 }
 

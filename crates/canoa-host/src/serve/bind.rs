@@ -17,21 +17,18 @@ use coqui_acp_api::guatiao::{List, Map, TryAsMut, TryAsRef, Value};
 use coqui_peer_webcrypto::TrustStore;
 use indexmap::IndexMap;
 
-use super::accounts::{
-    entry_accounts, harness_settings, keeps_key_in_environment, other_accounts, unfit_accounts,
-    with_warm,
-};
+use super::accounts::{harness_settings, with_warm};
 use super::admission::{DelegationHost, page_grants, read_admitted};
 use super::connection::unproven_limits;
 use super::door::Door;
 use super::kept;
 use super::linked::LinkDoor;
+use super::live_harness::{LiveHarness, Strict};
 use super::{
     ACP_CAPABILITY, Agent, Agents, Bound, Gate, Listening, Run, ServeError, ServeOptions, Served,
     Serving, Shared, entry_profiles, home_from_environment, private_starter, refresh_of,
 };
 use crate::accounts::Accounts;
-use crate::accounts::matching::Catalogs;
 use crate::client_tools;
 use crate::config::{
     Config, ControlConfig, Entry, EntryKind, ImportSearch, Listen, Origin, Settings,
@@ -372,7 +369,7 @@ struct BindState<'a> {
     listeners: Vec<(Arc<Served>, Bound)>,
     local_only: Vec<Arc<Served>>,
     listening: Vec<Listening>,
-    movers: BTreeMap<String, Arc<kind::Harness>>,
+    movers: BTreeMap<String, Arc<LiveHarness>>,
     missing_of: BTreeMap<&'a str, &'a Vec<String>>,
     /// The sessions roles serve, which each entry's connections tell when a turn ends.
     roles: Arc<crate::roles::Hub>,
@@ -507,23 +504,28 @@ fn bind_accounts_and_boxes(
     config: &Config,
     options: &ServeOptions,
 ) -> Result<Option<Arc<Accounts>>, ServeError> {
-    let accounts = if config.accounts.is_empty() {
-        None
-    } else {
-        let Some(home) = options
-            .state_dir
-            .as_ref()
-            .or(options.accounts_home.as_ref())
-        else {
+    let home = options
+        .state_dir
+        .as_ref()
+        .or(options.accounts_home.as_ref());
+    // With no account yet they are opened all the same: one offered while the host serves is there for the next session.
+    let accounts = match home.map(|home| Accounts::open(config, home)) {
+        Some(Ok(accounts)) => Some(accounts),
+        Some(Err(error)) if config.accounts.is_empty() => {
+            tracing::warn!("no account can be offered until the host starts again: {error}");
+            None
+        }
+        Some(Err(error)) => {
+            return Err(ServeError::Accounts {
+                what: error.to_string(),
+            });
+        }
+        None if config.accounts.is_empty() => None,
+        None => {
             return Err(ServeError::Accounts {
                 what: "accounts need the host's directory to keep their state in".to_owned(),
             });
-        };
-        Some(
-            Accounts::open(config, home).map_err(|error| ServeError::Accounts {
-                what: error.to_string(),
-            })?,
-        )
+        }
     };
     if let (Some(accounts), Some(file)) = (&accounts, &options.config_file) {
         accounts.config_from(alloc::sync::Arc::new(crate::config_store::FileStore::at(
@@ -550,7 +552,6 @@ fn bind_harness_entry(
     settings: Option<&Settings>,
     account_settings: Option<&Settings>,
     profiles: &[String],
-    offered: &[String],
     local_profile: Option<&crate::config::HostProfile>,
 ) -> Result<(&'static str, Run), ServeError> {
     if let Some(origin) = origin {
@@ -598,33 +599,55 @@ fn bind_harness_entry(
         })
         .map_err(|error| refused(error.to_string()))
     };
-    let mut provider = build(&configured)?;
-    let listed = match state.accounts {
-        Some(_) => entry_accounts(state.config, harness, offered, &provider).map_err(refused)?,
-        None => None,
-    };
-    if let Some(listed) = &listed
-        && kind::declares_setting(&registry, harness, "setting_sources")
-        && keeps_key_in_environment(
-            &crate::makers::Makers::of(state.config),
-            listed,
-            (harness, provider.catalog()),
-        )
-    {
-        let named = asks.setting_sources.is_some()
-            || settings.is_some_and(|own| own.as_map().contains_key("setting_sources"));
-        if named {
-            tracing::warn!(
-                "host.agents.{}.setting_sources is set and the entry offers an account whose key is in the environment: a repository's settings can change the address the key is sent to",
-                entry.name
-            );
-        } else {
-            let mut map = configured.as_map().clone();
-            map.set("setting_sources", List::new());
-            provider = build(&Settings::new(map))?;
+    let mut shell_env = None;
+    if let Some(setting) = entry.shell.as_deref().or(state.config.shell.as_deref()) {
+        match crate::shells::agent_applied(setting, harness, &crate::shells::Lookup::here()) {
+            Ok((shell, applied)) => {
+                if let Some(words) = &applied.notice {
+                    tracing::info!(
+                        "host.agents.{}: shell {} is not passed: {words}",
+                        entry.name,
+                        shell.id
+                    );
+                }
+                shell_env = Some(applied.env);
+            }
+            Err(why) if entry.shell.is_some() => return Err(refused(why)),
+            Err(why) => {
+                tracing::warn!("host.agents.{}: [host] shell: {why}", entry.name)
+            }
         }
     }
-    for (setting, value, default) in provider.non_defaults() {
+    let ready = |settings: &Settings| {
+        let built = build(settings)?
+            .in_login_dir(&registry, (asks.login_dir.as_deref(), asks.usual_login))
+            .map_err(&refused)?;
+        Ok(match &shell_env {
+            Some(env) => built.with_shell_env(env.clone()),
+            None => built,
+        })
+    };
+    let strict = if !kind::declares_setting(&registry, harness, "setting_sources") {
+        Strict::Unneeded
+    } else if asks.setting_sources.is_some()
+        || settings.is_some_and(|own| own.as_map().contains_key("setting_sources"))
+    {
+        Strict::Named
+    } else {
+        let mut map = configured.as_map().clone();
+        map.set("setting_sources", List::new());
+        Strict::Instead(Box::new(ready(&Settings::new(map))?))
+    };
+    let provider = LiveHarness::new(
+        state.config,
+        entry.clone(),
+        ready(&configured)?,
+        strict,
+        state.options.account_layers.clone(),
+        state.accounts.cloned(),
+    )
+    .map_err(refused)?;
+    for (setting, value, default) in provider.current().non_defaults() {
         if matches!(
             setting.as_str(),
             "allow_bypass" | "allow_client_access" | "modes" | "access"
@@ -636,53 +659,6 @@ fn bind_harness_entry(
             "non-default: host.agents.{}: {setting} is {value}, default {default}",
             entry.name
         );
-    }
-    provider = provider
-        .in_login_dir(&registry, (asks.login_dir.as_deref(), asks.usual_login))
-        .map_err(&refused)?;
-    if let Some(host) = state.accounts {
-        let listed = listed.unwrap_or_default();
-        let others = other_accounts(state.config, harness, &listed, &provider);
-        if !listed.is_empty() || !others.is_empty() {
-            let unfit = unfit_accounts(state.config, harness, &provider);
-            let pools = match provider.catalog() {
-                Some(_) => crate::pools::for_entry(
-                    state.config,
-                    &Catalogs::with(state.config, harness, &provider),
-                    harness,
-                    offered,
-                )
-                .map_err(refused)?,
-                None => Vec::new(),
-            };
-            let default_pool = offered
-                .first()
-                .filter(|first| crate::pools::is_pool(state.config, first))
-                .cloned();
-            provider = provider
-                .offering(host, listed, others)
-                .with_unfit(unfit)
-                .with_pools(pools, default_pool)
-                .with_config(Arc::new(state.config.clone()));
-        }
-    }
-    if let Some(setting) = entry.shell.as_deref().or(state.config.shell.as_deref()) {
-        match crate::shells::agent_applied(setting, harness, &crate::shells::Lookup::here()) {
-            Ok((shell, applied)) => {
-                if let Some(words) = &applied.notice {
-                    tracing::info!(
-                        "host.agents.{}: shell {} is not passed: {words}",
-                        entry.name,
-                        shell.id
-                    );
-                }
-                provider = provider.with_shell_env(applied.env);
-            }
-            Err(why) if entry.shell.is_some() => return Err(refused(why)),
-            Err(why) => {
-                tracing::warn!("host.agents.{}: [host] shell: {why}", entry.name)
-            }
-        }
     }
     let provider = Arc::new(provider);
     state
@@ -861,7 +837,7 @@ fn bind_entry(state: &mut BindState<'_>, entry: &Entry) -> Result<(), ServeError
             settings,
             account_settings,
             profiles,
-            accounts: offered,
+            accounts: _,
         } => bind_harness_entry(
             state,
             entry,
@@ -872,7 +848,6 @@ fn bind_entry(state: &mut BindState<'_>, entry: &Entry) -> Result<(), ServeError
             settings.as_ref(),
             account_settings.as_ref(),
             profiles,
-            offered,
             local_profile.as_ref(),
         )?,
         EntryKind::Tool { spec } => (
@@ -916,7 +891,7 @@ fn bind_entry(state: &mut BindState<'_>, entry: &Entry) -> Result<(), ServeError
                     agent: Agent::Harness(provider),
                     ..
                 },
-            ) if provider.program_missing() => {
+            ) if provider.current().program_missing() => {
                 let name = sources::preset_of_harness(harness)
                     .map_or(harness.as_str(), |preset| preset.program);
                 vec![name.to_owned()]
@@ -1180,7 +1155,7 @@ fn build_control_hub(
     (files, layers): (&Arc<control::Files>, &Arc<crate::layers::Layers>),
     generations: &Arc<crate::generation::Generations>,
     recorded: Arc<history::Store>,
-    movers: BTreeMap<String, Arc<kind::Harness>>,
+    movers: BTreeMap<String, Arc<LiveHarness>>,
     services: Arc<crate::services::Services>,
     environments: &Arc<crate::environments::Environments>,
     (assist, roles): (Arc<crate::assist::Assist>, &Arc<crate::roles::Hub>),
@@ -1325,6 +1300,7 @@ fn build_control_hub(
             targets: movers.clone(),
             homes: control::Homes::of_this_computer(),
         });
+    let served: Vec<String> = movers.keys().cloned().collect();
     if let (Some(layers), Some(home)) = (&options.account_layers, &options.state_dir) {
         roles.attach(Arc::new(crate::roles::hub::HostBacking {
             moves: Arc::new(control::Moves {
@@ -1338,13 +1314,16 @@ fn build_control_hub(
         }));
     }
     let kept = match (&options.account_layers, &options.state_dir) {
-        (Some(layers), Some(home)) => kept.with_accounts(control::accounts::Accounts::new(
-            layers.clone(),
-            home.clone(),
-            secrets,
-            options.ask_wait,
-            portal_of(options).is_some(),
-        )),
+        (Some(layers), Some(home)) => kept.with_accounts(
+            control::accounts::Accounts::new(
+                layers.clone(),
+                home.clone(),
+                secrets,
+                options.ask_wait,
+                portal_of(options).is_some(),
+            )
+            .serving(served),
+        ),
         // A run's serving keeps no state of its own: its accounts are the home's, and its accounts and roles the configuration it
         // serves, which it never writes, so it is given no file.
         (_, None) => match &options.accounts_home {

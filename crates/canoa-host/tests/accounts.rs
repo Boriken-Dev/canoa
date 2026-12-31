@@ -1669,6 +1669,50 @@ accounts = \"file\"
 }
 
 #[test]
+fn an_account_offered_while_the_host_serves_is_there_for_the_next_connection() {
+    let (host, log, _record, cfg) = Fixture::unlisted().serve();
+    let client = support::key();
+    host.pair(&client);
+    let start = || {
+        with_link(host.url("Claude"), &client, host.peer, |rpc| {
+            initialize_as_work(rpc)
+        })
+        .expect("served")
+    };
+    let not_offered = |answer: Result<Value, Value>| {
+        let refused = answer.expect_err("not offered");
+        assert!(
+            refused["message"]
+                .as_str()
+                .is_some_and(|why| why.contains("does not offer")),
+            "{refused}"
+        );
+    };
+    not_offered(start());
+    let before = std::fs::read_to_string(&cfg).expect("canoa.cfg");
+    let offering = before.replace(SETTINGS, &format!("accounts = [\"work\"]\n{SETTINGS}"));
+    assert_ne!(offering, before);
+    std::fs::write(&cfg, &offering).expect("offered");
+    let taken = start().expect("a start on the account offered meanwhile");
+    assert_eq!(
+        taken["_meta"][ACCOUNT_META],
+        json!({"name": "work", "kind": "claude-login"}),
+        "{taken}"
+    );
+    // Nothing starts while canoa.cfg cannot be read; the log says the offer stays.
+    std::fs::write(&cfg, "[host.agents.Claude\n").expect("half written");
+    start().expect_err("no route is known");
+    let said = std::fs::read_to_string(&log).expect("the log");
+    assert!(
+        said.contains("the accounts offered stay as they were"),
+        "{said}"
+    );
+    // Taken off, it is offered no more.
+    std::fs::write(&cfg, &before).expect("taken off");
+    not_offered(start());
+}
+
+#[test]
 fn a_key_trusted_with_accounts_runs_a_session_on_an_account_the_entry_does_not_list() {
     let (trusted, other) = (support::key(), support::key());
     let fixture = Fixture::unlisted();

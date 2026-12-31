@@ -72,6 +72,14 @@ fn answering(body: &'static str) -> std::net::SocketAddr {
     address
 }
 
+/// Held for a whole test: a host that writes its settings has every host of the process read the listings again, which would show
+/// in the requests another test counts.
+fn turn() -> std::sync::MutexGuard<'static, ()> {
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    TURN.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Gives the account `work` of the host's canoa.cfg the address `address` as its `base_url`.
 fn point_work_at(host: &Hosted, address: std::net::SocketAddr) {
     let file = host.scratch.0.join("canoa.cfg");
@@ -96,6 +104,7 @@ fn model_ids(answer: &Value) -> Vec<&str> {
 
 #[test]
 fn a_harness_entry_and_a_probed_program_list_their_models_over_the_link() {
+    let _turn = turn();
     let host = host();
     let link = host.local.open("@control").expect("a link");
     let claude = call(&link, 1, "options/choices", &json!({"entry": "Claude"})).expect("asked");
@@ -117,6 +126,7 @@ fn a_harness_entry_and_a_probed_program_list_their_models_over_the_link() {
 
 #[test]
 fn an_entry_is_asked_as_an_account_it_offers_and_not_as_one_it_does_not_have() {
+    let _turn = turn();
     let host = host();
     let link = host.local.open("@control").expect("a link");
     let secret = host.local.link_secret().expect("the host minted a secret");
@@ -172,6 +182,7 @@ fn an_entry_is_asked_as_an_account_it_offers_and_not_as_one_it_does_not_have() {
 
 #[test]
 fn an_account_with_no_session_is_read_on_demand_and_a_name_the_host_lacks_is_refused() {
+    let _turn = turn();
     let host = host();
     let link = host.local.open("@control").expect("a link");
     let secret = host.local.link_secret().expect("the host minted a secret");
@@ -238,6 +249,7 @@ fn counting(
 
 #[test]
 fn what_the_apps_own_listing_of_an_account_read_is_kept_for_the_session_that_follows() {
+    let _turn = turn();
     let host = host();
     let link = host.local.open("@control").expect("a link");
     let secret = host.local.link_secret().expect("the host minted a secret");

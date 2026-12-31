@@ -626,7 +626,7 @@ impl Served {
             Run::Agent {
                 agent: Agent::Harness(harness),
                 ..
-            } => harness.refusal_of(requirements),
+            } => harness.current().refusal_of(requirements),
             _ => Some(format!(
                 "{} runs a program of its own, which the host cannot hold to {}",
                 self.name,

@@ -789,6 +789,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- **An account you offer from a source, or a pool you change, is there for the next session without the host starting again.** Sessions already open go on with the accounts they began with. Only a source the host does not serve yet still asks for a restart.
 - **Signing in to Grok shows its page again.** Adding a Grok account waited with nothing to open until it timed out, with a code or with a browser. It shows the page now, and the code where there is one.
 - Add account explains when a sign-in method needs an uninstalled program. Open **More** to install it from the Store and return to the account provider. Sign-in says when it is still waiting for a response and names the program if it times out before showing its page. The host logs whether a page was shown.
 - Queued Store installs name the job ahead of them. The host logs the action, program, version, outcome and reason when Store jobs end.

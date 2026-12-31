@@ -14,7 +14,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
 use std::path::Path;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use coqui_acp_api::guatiao::library::Object;
 use coqui_acp_api::guatiao::library::Registry;
@@ -230,7 +230,9 @@ pub(crate) fn with_login<T>(login: Login, f: impl FnOnce() -> T) -> T {
     out
 }
 
-/// One entry's provider, configured: what each of its connections starts from.
+/// One entry's provider, configured: what each of its connections starts from. A clone shares the instances, what they keep
+/// ready and what the last connection asked, so the accounts offered can change with nothing started again.
+#[derive(Clone)]
 pub(crate) struct Harness {
     /// The provider id the entry names, as a history's origin says it.
     id: String,
@@ -268,12 +270,14 @@ pub(crate) struct Harness {
     settings: Settings,
     /// The instances that keep a warm process apart from another environment's, one for each environment a connection ran in,
     /// and whether it is the profiled one.
-    placed: Mutex<BTreeMap<PlacedKey, Arc<dyn AcpHarness>>>,
+    placed: Arc<Mutex<BTreeMap<PlacedKey, Arc<dyn AcpHarness>>>>,
     /// Whether the entry (or its settings) names the program's file itself, which then runs as written wherever the entry runs.
     pinned: bool,
     /// The cache lifetime the last connection of the entry asked, which the process kept ahead is started for; `None` before
     /// any connection asked (kept in memory, so a restart of the host forgets it).
-    asked: Mutex<Option<CacheLifetime>>,
+    asked: Arc<Mutex<Option<CacheLifetime>>>,
+    /// The numbers of the plain and the profiled instance's sequences, the same each time the offer is made again.
+    sources: Arc<OnceLock<(u64, u64)>>,
     /// Dropped after the instances, which point into what it loaded.
     _registry: Arc<Registry>,
 }
@@ -307,6 +311,7 @@ impl<'a> Placed<'a> {
 pub(crate) type Offered = (String, AccountConfig, AccountKindInfo);
 
 /// The accounts an entry offers, in its order.
+#[derive(Clone)]
 struct Offer {
     host: Arc<Accounts>,
     offered: Vec<Offered>,
@@ -316,7 +321,7 @@ struct Offer {
     unfit: Vec<(String, String)>,
     /// Number the plain and the profiled instance's sequences, so one's are not taken for the other's.
     sources: (u64, u64),
-    /// canoa.cfg as the host read it when it started: what lists the models of an account another provider made.
+    /// canoa.cfg as the host last read it: what lists the models of an account another provider made.
     config: Option<Arc<Config>>,
     /// The pools the entry offers, which a connection may name where it names an account.
     pools: Vec<EntryPool>,
@@ -401,9 +406,10 @@ impl Harness {
             shell_env: Vec::new(),
             login_dir: None,
             settings: settings.clone(),
-            placed: Mutex::new(BTreeMap::new()),
+            placed: Arc::new(Mutex::new(BTreeMap::new())),
             pinned: false,
-            asked: Mutex::new(None),
+            asked: Arc::new(Mutex::new(None)),
+            sources: Arc::new(OnceLock::new()),
             _registry: Arc::clone(registry),
         })
     }
@@ -725,7 +731,7 @@ impl Harness {
             offered,
             others,
             unfit: Vec::new(),
-            sources: (host.source(), host.source()),
+            sources: *self.sources.get_or_init(|| (host.source(), host.source())),
             config: None,
             pools: Vec::new(),
             default_pool: None,

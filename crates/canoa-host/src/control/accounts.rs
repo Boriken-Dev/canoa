@@ -7,6 +7,7 @@
     reason = "threads, channels and the clock are std's"
 )]
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -46,6 +47,8 @@ pub(crate) struct Accounts {
     portal: bool,
     /// canoa.cfg as a run's serving holds it, read in place of the files: the roles it adds are in no file.
     fixed: Option<Config>,
+    /// The entries the host serves, which follow what canoa.cfg has them offer.
+    served: BTreeSet<String>,
 }
 
 impl core::fmt::Debug for Accounts {
@@ -166,7 +169,7 @@ fn made_keys(entry: &str, built_in: bool, portal: bool) -> Vec<(&'static str, gu
 fn offer(
     own: &dyn canoa::config_store::ConfigStore,
     config: &Config,
-    portal: bool,
+    (portal, served): (bool, &BTreeSet<String>),
     params: &Value,
 ) -> Result<Value, Refusal> {
     let OfferParams {
@@ -235,7 +238,7 @@ fn offer(
     Ok(reply(&Offered {
         entry,
         accounts: &names,
-        restart: true,
+        restart: !served.contains(entry),
     }))
 }
 
@@ -278,7 +281,14 @@ impl Accounts {
             ask_wait,
             portal,
             fixed: None,
+            served: BTreeSet::new(),
         }
+    }
+
+    /// These accounts of a host that serves `entries`.
+    pub(crate) fn serving(mut self, entries: impl IntoIterator<Item = String>) -> Self {
+        self.served = entries.into_iter().collect();
+        self
     }
 
     /// These accounts reading `config` and never the files: a run's, whose canoa.cfg is the one it read when it began.
@@ -408,7 +418,7 @@ impl Accounts {
             "accounts/offer" => offer(
                 &crate::config_store::LayeredStore::of(&self.layers),
                 &config,
-                self.portal,
+                (self.portal, &self.served),
                 params,
             ),
             "pools/list" => Ok(super::pools::list(&config)),
@@ -772,7 +782,7 @@ mod offer_tests {
         let answer = offer(
             &crate::config_store::FileStore::at(&path),
             &config,
-            portal,
+            (portal, &BTreeSet::new()),
             params,
         );
         let written = std::fs::read_to_string(&path).expect("read");

@@ -19,6 +19,7 @@ use super::account_move::export_from;
 use super::{BAD_PARAMS, Control, NOT_FOUND, REFUSED, bad, text_param};
 use crate::history::{self, Store, StoreError};
 use crate::kind;
+use crate::serve::LiveHarness;
 
 /// The most a page of an export holds, in bytes of history text.
 pub(crate) const MAX_PAGE_BYTES: u64 = 4 * 1024 * 1024;
@@ -27,7 +28,7 @@ const DEFAULT_PAGE_BYTES: u64 = 1024 * 1024;
 /// The recorded histories and the sources a session can move to.
 pub(crate) struct Moves {
     pub(crate) store: Arc<Store>,
-    pub(crate) targets: BTreeMap<String, Arc<kind::Harness>>,
+    pub(crate) targets: BTreeMap<String, Arc<LiveHarness>>,
     /// Where the harnesses keep the sessions the person may bring in.
     pub(crate) homes: super::import::Homes,
 }
@@ -193,7 +194,7 @@ impl Moves {
         Value::Object(
             self.targets
                 .iter()
-                .map(|(name, harness)| (name.clone(), portability(harness)))
+                .map(|(name, harness)| (name.clone(), portability(&harness.current())))
                 .collect(),
         )
     }
@@ -236,8 +237,9 @@ impl Moves {
         let harness = self
             .targets
             .get(entry)
-            .ok_or_else(|| format!("{entry} runs no harness whose sessions can be exported"))?;
-        let text = super::account_move::export_beside(harness, account, session, cwd).map_err(
+            .ok_or_else(|| format!("{entry} runs no harness whose sessions can be exported"))?
+            .now();
+        let text = super::account_move::export_beside(&harness, account, session, cwd).map_err(
             |failed| match failed {
                 Ok((_, why)) => format!("{entry} cannot export it: {why}"),
                 Err((_, why)) => why,
@@ -274,7 +276,9 @@ impl Moves {
         let target = self
             .targets
             .get(entry)
-            .ok_or_else(|| format!("{entry} runs no harness that takes a history"))?;
+            .ok_or_else(|| format!("{entry} runs no harness that takes a history"))?
+            .now();
+        let target = &target;
         let session = new_uuid().map_err(|(_, why)| why)?;
         let moved = history::reidentified(doc, &session);
         let text = moved
@@ -337,7 +341,7 @@ impl Moves {
         params: &Value,
     ) -> Result<coqui_acp_history::Document, (i32, String)> {
         let gone = || (NOT_FOUND, StoreError::Missing.to_string());
-        let harness = self.targets.get(entry).ok_or_else(gone)?;
+        let harness = &self.targets.get(entry).ok_or_else(gone)?.now();
         let cwd = text_param(params, "cwd")?.ok_or_else(|| {
             bad("cwd is needed: the host has no record of this session, so its agent is asked for it where it ran")
         })?;
@@ -379,6 +383,7 @@ impl Moves {
                 "this host has no such source to move to".to_owned(),
             )
         })?;
+        let target = &target.now();
         let cwd = text_param(params, "cwd")?
             .map(str::to_owned)
             .or_else(|| doc.header.cwd.clone())

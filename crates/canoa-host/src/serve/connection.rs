@@ -821,6 +821,7 @@ pub(super) fn give_agent_flow<C: Channel>(
     else {
         return;
     };
+    let agent = &agent.now();
     let any_account = shared
         .store_grants(peer, context.is_some())
         .is_some_and(|grants| grants.contains(&control::Grant::Accounts));

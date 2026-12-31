@@ -2596,7 +2596,6 @@ class _CanoaAppState extends State<CanoaApp> {
       host: host,
       config: () => config,
       change: _changeAccounts,
-      restart: _poolsChanged,
       holder: _accountHolder,
       usage: (id) => store.accountUsage[id],
       usageHeard: store.usageHeard,
@@ -2663,12 +2662,13 @@ class _CanoaAppState extends State<CanoaApp> {
         if (!_sameList(edited.hostAccountsOf(entry.name), view.hostAccountsOf(entry.name))) entry.name: edited.hostAccountsOf(entry.name),
     };
     final accountsHost = widget.accountsHost ?? (_control == null ? null : ControlAccountsHost(_control!));
+    // An entry the host serves offers them from the next session. One it does not serve yet, which this may have made, needs it to
+    // start again, which ends the sessions open on it: the person is asked first, and declined it applies at the next start.
+    var unserved = false;
     for (final MapEntry(:key, :value) in offers.entries) {
-      await accountsHost?.offer(key, value, harness: edited.hostHarnessOf(key));
+      if (await accountsHost?.offer(key, value, harness: edited.hostHarnessOf(key)) ?? false) unserved = true;
     }
-    // The host serves what an entry offers from the moment it starts, so a change of the offers restarts it, which ends the
-    // sessions open on it: the person is asked first, and says which. Declined, it is saved and applies when the host next starts.
-    final restart = offers.isNotEmpty && await _mayRestartForAccounts();
+    final restart = unserved && await _mayRestartForAccounts();
     final changed = await _readConfig();
     if (mounted) setState(() => config = changed);
     _adoptSettings(changed);
@@ -2678,7 +2678,7 @@ class _CanoaAppState extends State<CanoaApp> {
     await _restartHostForAccounts();
   }
 
-  /// Whether the host may be started again for a change of what it serves about accounts (their offers, their pools): it can be from
+  /// Whether the host may be started again to serve a source it does not serve yet: it can be from
   /// here, and the person, told which open conversations that ends, agrees.
   Future<bool> _mayRestartForAccounts() async {
     final canRestart = widget.served != null || (widget.host != null && _configPath != null);
@@ -2687,7 +2687,7 @@ class _CanoaAppState extends State<CanoaApp> {
     return ending.isEmpty || await _confirmAccountsRestart(ending);
   }
 
-  /// Starts the host again so it serves what canoa.cfg now says of accounts, and asks it for them once more.
+  /// Starts the host again so it serves the sources canoa.cfg now has, and asks it for the accounts once more.
   Future<void> _restartHostForAccounts() async {
     if (widget.served != null) {
       await _startHostAgain();
@@ -2695,11 +2695,6 @@ class _CanoaAppState extends State<CanoaApp> {
       await widget.host!.apply(configPath: _configPath);
     }
     await _accountsHeld?.refresh();
-  }
-
-  /// A pool the host just wrote takes effect when the host starts again: after the person agrees to that, it does.
-  Future<void> _poolsChanged() async {
-    if (await _mayRestartForAccounts()) await _restartHostForAccounts();
   }
 
   /// canoa.cfg as it is now: the person's own file on this computer, or the copy this page holds where the host that served it keeps
@@ -2711,7 +2706,7 @@ class _CanoaAppState extends State<CanoaApp> {
 
   static bool _sameList(List<String> a, List<String> b) => a.length == b.length && [for (var i = 0; i < a.length; i++) a[i] == b[i]].every((same) => same);
 
-  /// Has the host that served this page end and start again, and waits for it to answer: the offers just written apply from its start.
+  /// Has the host that served this page end and start again, and waits for it to answer: a source just written is served from its start.
   Future<void> _startHostAgain() async {
     final served = widget.served;
     if (served == null) return;
@@ -2747,15 +2742,14 @@ class _CanoaAppState extends State<CanoaApp> {
         key: const Key('restart-accounts'),
         title: const Text('Restart the host?'),
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('What a source offers takes effect when the host restarts, which attaches '
+          Text('The host does not serve this source yet. It does when it restarts, which attaches '
               '${ending.length == 1 ? 'this session' : 'these ${ending.length} sessions'} again afterwards with what was said kept. '
               'A turn that is running is lost.'),
           const SizedBox(height: 8),
           for (final title in ending.take(8)) Text('• $title', key: const Key('restart-accounts-session')),
           if (ending.length > 8) Text('and ${ending.length - 8} more'),
           const SizedBox(height: 8),
-          const Text('Or leave it: it is saved, and applies the next time the host starts. Until then the running host still offers '
-              'what it did, so an account removed meanwhile fails to start a session.'),
+          const Text('Or leave it: it is saved, and the source is there the next time the host starts.'),
         ]),
         actions: [
           TextButton(key: const Key('restart-accounts-later'), onPressed: () => Navigator.pop(context, false), child: const Text('Leave it for now')),

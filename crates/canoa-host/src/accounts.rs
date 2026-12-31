@@ -475,6 +475,13 @@ impl Accounts {
         place
     }
 
+    /// Has each account's login looked for where `config` keeps it; one a session runs on stays where that session has it.
+    pub(crate) fn placed_by(&self, config: &Config) {
+        for account in config.accounts.values() {
+            self.place_of(account);
+        }
+    }
+
     /// Where the login of the account `id` is, as was last heard.
     fn place(&self, id: &str) -> Place {
         let kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);

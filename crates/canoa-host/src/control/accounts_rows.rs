@@ -185,7 +185,7 @@ pub(super) struct Entries {
 pub(super) struct Offered<'a> {
     pub entry: &'a str,
     pub accounts: &'a [String],
-    /// Whether the host has to start again to read the change.
+    /// Whether the host has to start again to serve the entry, which it does not yet.
     pub restart: bool,
 }
 

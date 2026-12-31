@@ -560,9 +560,11 @@ base_url = "https://llm.example"                 # the keys are the provider's o
 - The app adds, signs in to and removes accounts over the host's control channel, on the desktop and in a browser alike: a
   sign-in that asks for a typed secret (Claude's code, an API key) puts a form to the app, and the answer comes back sealed to the
   key that asked, so the host opens it and nothing else sees it. The same holds for a paired key whose host grants `accounts`.
-  The app also sets which accounts an agent entry offers (`accounts/offer`), which writes {{ config_file }}. The host does not start again
-  by itself: the offers apply from its next start, and the app asks for one (`host/restart`, which a host run with `--supervised`
-  answers by ending so that its supervisor starts it).
+  The app also sets which accounts an agent entry offers (`accounts/offer`), which writes {{ config_file }}. The next session on
+  the entry has them, with nothing started again, and a session already open keeps the accounts it began with; the same goes for a
+  change you write in {{ config_file }} yourself and for the pools. Only an entry the host does not serve yet needs a start: the answer
+  says so, and the app asks for one (`host/restart`, which a host run with `--supervised` answers by ending so that its supervisor
+  starts it).
 
 ### A local model as an account
 

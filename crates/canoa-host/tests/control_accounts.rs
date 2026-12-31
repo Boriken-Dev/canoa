@@ -643,7 +643,7 @@ fn the_list_reads_canoa_cfg_again_so_an_account_the_command_line_added_shows() {
 }
 
 #[test]
-fn an_entry_is_offered_the_accounts_the_person_picks_and_the_host_says_it_must_start_again() {
+fn an_entry_is_offered_the_accounts_the_person_picks() {
     let host = host();
     let link = host.local.open("@control").expect("a link");
     let mut app = app_of(&host);
@@ -688,7 +688,7 @@ fn an_entry_is_offered_the_accounts_the_person_picks_and_the_host_says_it_must_s
         json!({"entry": "Claude", "accounts": ["work"]}),
     )
     .expect("offered");
-    assert_eq!(offered["restart"], true);
+    assert_eq!(offered["restart"], false, "the host serves the entry");
     let cfg = config_text(&host);
     assert!(cfg.contains("accounts = [\"work\"]"), "{cfg}");
     let entries = plain_call(&link, 4, "accounts/entries", json!({})).expect("entries");
@@ -878,7 +878,7 @@ fn a_pool_is_made_edited_and_removed_over_the_link_and_an_entry_offers_it() {
         json!({"name": "keys", "standard": "anthropic-api", "accounts": ["two", "one"]}),
     )
     .expect("made");
-    assert_eq!(made["restart"], true);
+    assert_eq!(made["restart"], false);
     let cfg = config_text(&host);
     assert!(
         cfg.contains(

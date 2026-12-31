@@ -54,6 +54,7 @@ mod door;
 mod kept;
 mod limit;
 pub(crate) mod linked;
+mod live_harness;
 mod options;
 mod sessions;
 mod warm;
@@ -74,6 +75,7 @@ use connection::{
     ThroughDoor, accept_loop, accept_pipe_loop, accept_transport_loop, connection,
     stage_session_bound,
 };
+pub(crate) use live_harness::LiveHarness;
 pub(crate) use options::{Entered, Gate};
 pub use options::{Listening, ServeError, ServeOptions};
 
@@ -94,9 +96,9 @@ pub use crate::child::{OUTPUT_LIMIT, START_LIMIT};
 /// What a peer is granted on an entry, in [`Registry`] terms.
 pub const ACP_CAPABILITY: &str = "acp/1";
 
-/// What serves one connection of an agent entry.
+/// What serves one connection of an agent entry: a harness as it follows canoa.cfg, or with [`Agent::now`] as it is now.
 #[derive(Debug)]
-enum Agent {
+enum Agent<H = Arc<LiveHarness>> {
     /// A program of its own on its standard streams.
     Program {
         program: OsString,
@@ -106,7 +108,25 @@ enum Agent {
         named: Option<OsString>,
     },
     /// An `acp_harness` provider, in this process.
-    Harness(Arc<kind::Harness>),
+    Harness(H),
+}
+
+impl Agent {
+    /// What a connection that starts now runs on; it keeps this for as long as it lasts.
+    fn now(&self) -> Agent<Arc<kind::Harness>> {
+        match self {
+            Self::Program {
+                program,
+                args,
+                named,
+            } => Agent::Program {
+                program: program.clone(),
+                args: args.clone(),
+                named: named.clone(),
+            },
+            Self::Harness(live) => Agent::Harness(live.now()),
+        }
+    }
 }
 
 /// What runs for one entry's connections.
@@ -207,7 +227,7 @@ impl Served {
             return true;
         };
         match agent {
-            Agent::Harness(harness) => harness.keeps_own_mcp(
+            Agent::Harness(harness) => harness.current().keeps_own_mcp(
                 self.environment
                     .as_deref()
                     .is_some_and(|name| name != crate::environments::HERE),

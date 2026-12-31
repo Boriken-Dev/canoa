@@ -22,8 +22,8 @@ import 'fixtures/fake_accounts.dart';
 import 'fixtures/options_agent.dart';
 import 'fixtures/removal.dart';
 
-AccountsController _controller(FakeAccountsHost host, {CanoaConfig config = const CanoaConfig(), Future<void> Function()? restart}) =>
-    AccountsController(host: host, config: () => config, change: (edit) async {}, restart: restart);
+AccountsController _controller(FakeAccountsHost host, {CanoaConfig config = const CanoaConfig()}) =>
+    AccountsController(host: host, config: () => config, change: (edit) async {});
 
 Future<void> _show(WidgetTester tester, Widget child) async {
   tester.view.physicalSize = const Size(900, 1600);
@@ -98,8 +98,7 @@ void main() {
 
   test('the controller asks for the pools with the accounts, and makes and removes them through the host', () async {
     final host = _host();
-    var restarts = 0;
-    final controller = _controller(host, restart: () async => restarts++);
+    final controller = _controller(host);
     await controller.refresh();
     expect(controller.pools.map((each) => each.name), ['keys', 'any-anthropic-api', 'any-claude-code']);
     // A new pool may be of any standard an account provides, and holds exactly those accounts, `local` among them when the host's
@@ -111,15 +110,12 @@ void main() {
     await controller.setPool('more', 'anthropic-api', ['two', 'one']);
     expect(_set(host), ['more anthropic-api [two, one]']);
     expect(controller.pools.map((each) => each.name), contains('more'));
-    expect(restarts, 1, reason: 'the host serves a pool from the moment it starts');
     await controller.removePool('more');
     expect(host.poolsRemoved, ['more']);
     expect(controller.pools.map((each) => each.name), isNot(contains('more')));
-    expect(restarts, 2);
-    // The host's refusal reaches the caller in its own words, and nothing restarts.
+    // The host's refusal reaches the caller in its own words.
     host.poolRefusal = 'account login (kind claude-login) provides claude-code, and the pool\'s standard is anthropic-api';
     await expectLater(controller.setPool('bad', 'anthropic-api', ['login']), throwsA(predicate((error) => '$error'.contains('claude-login'))));
-    expect(restarts, 2);
   });
 
   test('an entry offers the pools its harness accepts, and one it lists first is what a session starts on', () async {

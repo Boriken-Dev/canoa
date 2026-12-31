@@ -152,7 +152,9 @@ impl Control {
         let harness = moves
             .targets
             .get(entry)
-            .ok_or((NOT_FOUND, "this host has no such source".to_owned()))?;
+            .ok_or((NOT_FOUND, "this host has no such source".to_owned()))?
+            .now();
+        let harness = &harness;
         let offered = harness.offered();
         let from = match side(params, "from")? {
             Some(from) => from,

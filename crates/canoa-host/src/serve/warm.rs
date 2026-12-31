@@ -208,7 +208,7 @@ pub(super) fn top_up(shared: &Shared, served: &Served) {
     }
     let hub = Arc::clone(&shared.env_tools);
     let agents = Arc::clone(&shared.agents);
-    let harness = Arc::clone(harness);
+    let harness = harness.current();
     let entry = served.name.clone();
     let environment = served.environment.clone();
     let started = thread::Builder::new()
@@ -243,7 +243,12 @@ fn warm(hub: &environments::hub::Hub, served: &Served) {
     else {
         return;
     };
-    warm_entry(hub, &served.name, served.environment.as_deref(), harness);
+    warm_entry(
+        hub,
+        &served.name,
+        served.environment.as_deref(),
+        &harness.current(),
+    );
 }
 
 /// What the entry `entry` keeps ahead, started: `environment` is the one it runs in, when it names one.

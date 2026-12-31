@@ -23,7 +23,6 @@ class AccountsController extends ChangeNotifier implements SignInHost {
     required this.host,
     required this.config,
     required this.change,
-    this.restart,
     this.usage,
     this.usageHeard,
     this.holder,
@@ -48,12 +47,8 @@ class AccountsController extends ChangeNotifier implements SignInHost {
   /// The configuration as the app holds it now: which entries offer which accounts is read from it.
   final CanoaConfig Function() config;
 
-  /// Writes a change to canoa.cfg (an entry offering an account) and restarts the host so it serves it.
+  /// Has the host write a change to canoa.cfg (an entry offering an account) and serve it.
   final ChangeAccountConfig change;
-
-  /// Has the host serve what it just wrote about pools, which it reads when it starts; the person is asked first. Null where the
-  /// app cannot start that host.
-  final Future<void> Function()? restart;
 
   /// What the sessions on an account have last heard of its allowances, by the account's id.
   final UsageReport? Function(String accountId)? usage;
@@ -412,18 +407,16 @@ class AccountsController extends ChangeNotifier implements SignInHost {
   }
 
   /// Makes the pool [name] or changes it to hold [accounts], in that order. A refusal is the host's words, thrown as they are; the
-  /// host serves the pool when it starts again, which [restart] does when the person agrees.
+  /// next session has the pool.
   Future<void> setPool(String name, String standard, List<String> accounts) async {
     await host.setPool(name, standard, accounts);
     await refresh();
-    await restart?.call();
   }
 
   /// Takes the pool [name] away; the host refuses while an entry offers it, in its own words.
   Future<void> removePool(String name) async {
     await host.removePool(name);
     await refresh();
-    await restart?.call();
   }
 
   /// The configuration changed under it: what entries offer is read again.

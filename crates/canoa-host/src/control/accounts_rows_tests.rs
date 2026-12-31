@@ -38,19 +38,25 @@ fn rig(name: &str, text: &str) -> Rig {
         std::env::temp_dir().join(format!("canoa-accounts-rows-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("a directory");
-    let file = dir.join("canoa.cfg");
-    std::fs::write(&file, text).expect("a canoa.cfg");
-    let store = Arc::new(TrustStore::open(Folder::at(&dir)));
+    std::fs::write(dir.join("canoa.cfg"), text).expect("a canoa.cfg");
+    Rig {
+        accounts: made(&dir),
+        dir,
+    }
+}
+
+/// The accounts of the canoa.cfg in `dir`, with the state kept beside it.
+fn made(dir: &std::path::Path) -> Accounts {
+    let store = Arc::new(TrustStore::open(Folder::at(dir)));
     let host = Identity::generate(Method::WebCrypto).expect("a key");
     let hub = Hub::new(&host, &store);
-    let accounts = Accounts::new(
-        Layers::only(file),
-        dir.clone(),
+    Accounts::new(
+        Layers::only(dir.join("canoa.cfg")),
+        dir.to_path_buf(),
         hub,
         Duration::from_secs(5),
         false,
-    );
-    Rig { accounts, dir }
+    )
 }
 
 fn keys(value: &Value) -> BTreeSet<&str> {
@@ -311,18 +317,25 @@ fn an_entry_says_its_agent_its_accounts_what_it_accepts_and_the_pools_it_offers(
 }
 
 #[test]
-fn an_offer_answers_the_entry_the_accounts_and_that_the_host_restarts() {
-    let rig = rig("offer", CFG);
-    let answer = rig
-        .accounts
-        .call(
-            "accounts/offer",
-            &json!({"entry": "Codex", "accounts": ["work"]}),
-        )
-        .expect("offered");
+fn an_offer_answers_the_entry_the_accounts_and_whether_the_host_must_start_again() {
+    let mut rig = rig("offer", CFG);
+    let offer = |rig: &Rig| {
+        rig.accounts
+            .call(
+                "accounts/offer",
+                &json!({"entry": "Codex", "accounts": ["work"]}),
+            )
+            .expect("offered")
+    };
     assert_eq!(
-        answer,
-        json!({"entry": "Codex", "accounts": ["work"], "restart": true})
+        offer(&rig),
+        json!({"entry": "Codex", "accounts": ["work"], "restart": true}),
+        "the host serves no such entry yet"
+    );
+    rig.accounts = made(&rig.dir).serving(vec!["Codex".to_owned()]);
+    assert_eq!(
+        offer(&rig),
+        json!({"entry": "Codex", "accounts": ["work"], "restart": false})
     );
 }
 

@@ -1,5 +1,6 @@
-// Changing which accounts a source offers restarts the host, which ends the sessions open on it: with some open, the person is asked
-// first and told which end (and can leave the change for the next start); with none open, nothing is asked.
+// An account offered from a source the host serves is there with nothing started again. A source it does not serve yet needs the host
+// to start again, which ends the sessions open on it: with some open, the person is asked first and told which end (and can leave the
+// change for the next start); with none open, nothing is asked.
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/ledger/session_ledger.dart';
 import 'package:canoa/session_store.dart';
@@ -19,7 +20,7 @@ const _config = CanoaConfig(host: {
 
 SessionStore _store() => SessionStore(ledger: SessionLedger(MemoryLedgerBackend()));
 
-/// Opens Settings at Accounts and offers `metered` from the entry: the change that restarts the host.
+/// Opens Settings at Accounts and offers `metered` from the entry.
 Future<void> _offerMetered(WidgetTester tester) async {
   await tester.tap(find.byKey(const ValueKey('section settings')));
   await frames(tester);
@@ -54,7 +55,25 @@ void main() {
     }),
   );
 
+  testWidgets('a source the host serves offers the account with nothing asked and nothing started again', (tester) async {
+    final store = _store();
+    await app(tester, store);
+    await newSession(tester);
+    await chooseSource(tester, 'Claude');
+    await openFolder(tester);
+    await send(tester, 'Say hello');
+    await settle(tester, 150);
+    final before = starts;
+    await _offerMetered(tester);
+    await settle(tester);
+    expect(accounts.offers.last.$2, ['work', 'metered']);
+    expect(find.byKey(const Key('restart-accounts')), findsNothing);
+    expect(starts, before);
+    await finish(tester);
+  });
+
   testWidgets('with a session open, the person is asked, told which session ends, and can leave it for the next start', (tester) async {
+    accounts.unserved = true;
     final store = _store();
     final written = await app(tester, store);
     await newSession(tester);
@@ -100,6 +119,7 @@ void main() {
   });
 
   testWidgets('answering Restart now starts the host again', (tester) async {
+    accounts.unserved = true;
     final store = _store();
     await app(tester, store);
     await newSession(tester);
@@ -116,6 +136,7 @@ void main() {
   });
 
   testWidgets('with nothing open nothing is asked, and the host restarts', (tester) async {
+    accounts.unserved = true;
     final written = await app(tester, _store());
     final before = starts;
     await _offerMetered(tester);

@@ -70,8 +70,9 @@ abstract interface class AccountsHost {
   });
 
   /// Makes the entry [entry] offer exactly [accounts], in that order, in the host's canoa.cfg, which the host alone writes. An entry
-  /// it does not have is made when [harness] says what it runs. The host reads it when it starts.
-  Future<void> offer(String entry, List<String> accounts, {String? harness});
+  /// it does not have is made when [harness] says what it runs. The next session on the entry has them; true when the host does not
+  /// serve the entry yet and has to start again to.
+  Future<bool> offer(String entry, List<String> accounts, {String? harness});
 
   /// Carries the conversation [session] of [entry], which worked in [cwd], from the account [from] (the entry's first when null)
   /// to [to]: nothing when the accounts keep their conversations in one place, else through the provider's own export and import.
@@ -234,8 +235,9 @@ final class ControlAccountsHost implements AccountsHost {
   }
 
   @override
-  Future<void> offer(String entry, List<String> accounts, {String? harness}) async {
-    await _call('accounts/offer', {'entry': entry, 'accounts': accounts, 'harness': ?harness});
+  Future<bool> offer(String entry, List<String> accounts, {String? harness}) async {
+    final answer = await _call('accounts/offer', {'entry': entry, 'accounts': accounts, 'harness': ?harness});
+    return answer is Map && answer['restart'] == true;
   }
 
   @override

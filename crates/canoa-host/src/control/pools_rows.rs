@@ -84,7 +84,7 @@ pub(super) struct PoolMade {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(super) struct SetAnswer {
     pub pool: PoolMade,
-    /// The host reads its pools when it starts.
+    /// Whether the host has to start again to use the pool: never, the next session reads the pools for itself.
     pub restart: bool,
 }
 
