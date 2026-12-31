@@ -37,7 +37,7 @@ Canoa uses a Rust workspace with focused crates, public contracts, cross-platfor
 | [`extensions/canoa-claude/AGENTS.md`](extensions/canoa-claude/AGENTS.md) | `canoa-claude`: Claude Code's provider re-export, source preset and Store recipe |
 | [`extensions/canoa-codex/AGENTS.md`](extensions/canoa-codex/AGENTS.md) | `canoa-codex`: the same for Codex |
 | [`extensions/canoa-grok/AGENTS.md`](extensions/canoa-grok/AGENTS.md) | `canoa-grok`: Grok's source preset and Store recipe |
-| [`extensions/canoa-guacara/AGENTS.md`](extensions/canoa-guacara/AGENTS.md) | `canoa-guacara`: every provider of Guácara's kind as a secret provider |
+| [`extensions/canoa-guacara/AGENTS.md`](extensions/canoa-guacara/AGENTS.md) | `canoa-guacara`: every provider of Guácara's kind as a secret provider, the system's store and the sealed file among them, and the login of an account as an item of such a vault, with its holds and watches |
 | [`extensions/canoa-node/AGENTS.md`](extensions/canoa-node/AGENTS.md) | `canoa-node`: Node.js as a Store program |
 | [`extensions/canoa-python/AGENTS.md`](extensions/canoa-python/AGENTS.md) | `canoa-python`: CPython as a Store program |
 | [`extensions/canoa-rust/AGENTS.md`](extensions/canoa-rust/AGENTS.md) | `canoa-rust`: the Rust toolchain (compiler, Cargo, standard library) as a Store program, from the Rust project's channel manifests |
@@ -142,7 +142,6 @@ CANOA_AOS_VECTORS=<agent-overlay-spec>/tests/vectors cargo test -p canoa-host --
 cargo test -p canoa-launch --lib -- --ignored a_base_folder_cannot_vouch   # Windows: elevated, for the restore privilege
 cargo test -p canoa-host --all-features -- --ignored discover_nearby_reports a_connection_from_another_user   # Linux: passwordless sudo and setpriv
 CANOA_TEST_SSH=/usr/sbin/sshd cargo test -p canoa-host --test environments_ssh -- --ignored   # Linux: a machine over the secure shell as an environment, against a private sshd on loopback the test starts (ssh-keygen on PATH); ignored without the variable
-cargo test -p canoa-host --lib -- --ignored operating_systems_store two_homes_with_the_same_account_id   # Linux: a Secret Service session; the other platforms run these without --ignored
 (cd app && flutter analyze && flutter test)
 # Builds read only the deps checkout and the pinned SDK (`python tools/build.py flutter precache-check --flutter-root $FLUTTER_ROOT --platform web`), with the network off (`offline run`); one that lacks something stops and names it. `--online` is the refresh-the-mirror exception
 python app/tool/build.py pwa   # or chromium, office, desktop [--portable]; CANOA_DEPS names the deps checkout

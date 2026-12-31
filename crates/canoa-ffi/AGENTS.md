@@ -115,7 +115,7 @@ A browser starts a native messaging host with the extension's origin (`chrome-ex
 
 ## Accounts as jobs
 
-`canoa accounts list|add|login|remove` (see `canoa-host`'s header) run as jobs like any command that changes nothing about the process, with `home` naming the host's directory, where the accounts keep their state and, with `[host] account_store = "file"`, their sealed files.
+`canoa accounts list|add|login|remove` (see `canoa-host`'s header) run as jobs like any command that changes nothing about the process, with `home` naming the host's directory, where the accounts keep their state and, with `[secrets] accounts = "file"`, the sealed file with their logins.
 
 - `args`: `["accounts", "add", NAME, "--harness", ID, "--method", METHOD, "--format", "json", "--until-stdin-closes", "--config", FILE]`. With `--format json` the job's `out` carries one JSON object per line: `{"say": TEXT}`, `{"open_url": {"url", "user_code", "expires_ms"}}` for a page to open and the code to confirm there, and at the end `{"account": {"name", "harness", "kind", "id", "label", "checked"}}`. `list --format json` prints `{"name", "harness", "kind", "id", "state", "revision", "expires_at"}` per account.
 - `canoa_ffi_job_stop` cancels a sign-in (`--until-stdin-closes`): the provider kills what it started and the job ends with status 1.

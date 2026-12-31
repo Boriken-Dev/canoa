@@ -349,6 +349,7 @@ export class Accounts extends AccountProvider {
 | `describe`, `offers`, `provides` | none: they are cheap, the same on every call, and start nothing |
 | `login` | the host's own: the account does not exist yet, so it has no route to name |
 | `renew`, `usage`, `models` | the account's: the route it names, else the host's |
+| `session_copy` (`sessionCopy` in JavaScript) | the account's, though it starts nothing: it answers credentials that work until the login's access token ends and cannot renew it, or refuses as unsupported for a kind with no such copy, as a provider without the slot does. `takes_renewed` of the kind (`reads_file`, `request`, `next_start`) says how a running program takes a renewed one |
 | `signed_in` | the host's own: its query names no account |
 | `watch` | the account's, for the call that starts the watch only: the watch outlives the call, so what you got from the reach ends when `watch` returns, and the watch reads files through the spawner it was handed |
 

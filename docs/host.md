@@ -511,6 +511,7 @@ An unshared connection gives its account back after the harness closes and the c
 {{ program }} accounts add key --provider anthropic_accounts --method api-key      # an Anthropic API key (asks for it with no echo); runs Claude Code and any program that takes the Anthropic API
 {{ program }} accounts add openai --provider openai_accounts --method api-key        # an OpenAI API key (asks for it with no echo); runs Codex and any program that takes the OpenAI API
 {{ program }} accounts login work                                        # sign in again when a login was lost
+{{ program }} accounts free work HOLD                                    # ends somebody's hold on the login; `list` shows who has it
 {{ program }} accounts remove work                                       # forgets the stored credential and the account's directory
 ```
 
@@ -527,22 +528,30 @@ base_url = "https://llm.example"                 # the keys are the provider's o
 ```
 
 - **A credential is never in {{ config_file }}.** A file that holds one under `[host.accounts]` is refused, naming the key and not
-  quoting the value. It rests in the operating system's credential store (Windows Credential Manager, macOS Keychain,
-  Secret Service), and a typed key is read from the terminal without echo, never from the command line. A host with no
-  such store, a Linux service with no session bus for one, keeps a file per account in the host's directory instead,
-  sealed to a key beside it, with nothing to set: `[secrets] accounts = "auto"` is the default, probes the operating system's
-  store once and falls back to files when it does not answer. That keeps a copied file closed and nothing from anyone who
-  can read the directory, so the host logs it as a `non-default:` setting with the reason, and `{{ program }} accounts list` prints the same
-  note. Once files hold an account, `auto` stays on files, so a store that answers later does not hide them. `"file"`
-  chooses files outright; `"os"` insists on the operating system's store and fails, naming `auto` and `file`, where there
-  is none.
-- **One copy of a login that rotates.** Claude's and Codex's logins replace their refresh token each time they renew, so a
-  second copy would be dead the moment the first renewed. A session on such an account holds it from its start until its
-  connection ends, a second connection that chooses it is turned away saying who holds it, and so is a second session on
-  the same connection. Sessions on an API key share it.
-- **What the harness renews is kept.** While a session runs the harness may refresh its login in its files. The host stores
-  the newer copy, ignores an older report, and when the harness lost the login (a refused refresh blanks or deletes its
-  file) marks the account as needing a sign-in without replacing the last copy it holds.
+  quoting the value. It rests in the vault `[secrets] accounts` names: the operating system's credential store (Windows
+  Credential Manager, macOS Keychain, Secret Service) when it answers, and a typed key is read from the terminal without
+  echo, never from the command line. A host with no such store, a Linux service with no session bus for one, keeps the
+  logins in a sealed file in its own folder, opened by a key beside it, with nothing to set: that is `"auto"`, the default. It
+  keeps a copied file closed and nothing from anyone who can read the folder, so the host logs it as a `non-default:` setting
+  with the reason, and `{{ program }} accounts list` prints the same note. `"file"` chooses the file outright; `"system"` insists on
+  the operating system's store and fails where there is none. An account can name [a vault of its own](configuration.md#secrets).
+- **Who may use a login at once.** Claude's and Codex's logins replace their refresh token each time they renew, so a second
+  copy would be dead the moment the first renewed. Such a login is used by one connection at a time unless you say otherwise
+  (`uses_at_once`). The vault keeps who uses it, by program, computer and session, so another program or computer that shares
+  the vault counts too. A connection that finds no room is turned away saying who has it. `{{ program }} accounts list` shows who
+  that is, and `{{ program }} accounts free NAME HOLD` (or "Login and vault" in the account's menu in the app) ends a hold; one left by a
+  program that was killed ends by itself within a minute and a half. A session of theirs that still runs takes the login
+  again within half a minute, unless somebody else has it by then. Sessions on an API key share it. A vault that cannot keep
+  holds (`guacara-bitwarden`) leaves this to a lock in the host's folder, which other computers do not see.
+- **What the harness renews is kept.** While a session runs the harness may refresh its login in its files. The host writes the
+  newer one to the vault, over exactly the state it knew; when somebody else renewed first, theirs is taken. Every host with
+  sessions on the account hears of it and hands the new login on. When the harness lost the login (a refused refresh blanks or
+  deletes its file) the account is marked as needing a sign-in without replacing the last login kept.
+- **Sessions on copies (`session_copies = true`, off by default).** For a Claude login or token and Codex's ChatGPT login the
+  provider can make a copy that works until its access token ends and cannot renew. Each session then gets such a copy, any
+  number may run at once, and the host alone renews the login, ahead of its end, and hands the new copy on. When a renewal does
+  not come the session says why, in {{ name }}'s words. **This was measured on a stand-in server only, not on a real login**, so
+  leave it off for an account you cannot easily sign in to again.
 - **The harness gets only the account.** Every credential variable the provider knows is removed from what it starts, the
   account's is set, and a login kind's files are written into a directory of the account's own under the host's directory,
   taken away when the last session on it ends. A credential variable in the host's own environment is logged as replaced.
@@ -1297,7 +1306,7 @@ backend = "outlook"                      # classic Outlook for Windows, every ac
 - **Exchange Server (`ews`).** Requests go through the host's network settings (`[network]`) like every other fetch. `server`
   or `email` is required; a plain `http` address is accepted only on this computer, since a password would cross the network in the
   clear. Basic sign-in needs `user` and a password: the one the host keeps in the account store when the account is added (the operating
-  system's credential store, or sealed files where it has none: the same store `{{ program }} accounts` uses), or the variable `password_env`
+  system's credential store, or a sealed file where it has none: the same vault `{{ program }} accounts` uses), or the variable `password_env`
   names, which wins when both are given. `{{ program }} service mail add --params -` takes the account as a JSON object on standard input (the password with it, never on the
   command line: `{"name": "work", "backend": "ews", "server": "URL", "user": "U", "password": "..."}`) and writes the account's table with an `id`
   and no password; `{{ program }} service mail accounts` lists each account's name, backend, server and whether its password is there, never the

@@ -1056,7 +1056,7 @@ the operating system's credential store (the Secret Service) is reached over one
 `DBUS_SESSION_BUS_ADDRESS` for a bus that lives and ends with it (a socket in the unit's own `/tmp`, which `PrivateTmp=yes` keeps
 private). The exit status is the host's, so `Restart=` and `RestartForceExitStatus=75` work as before. Where `dbus-run-session` is not
 installed it runs the host as it is, and nothing changes: the host does not offer the system vault and `auto` keeps accounts and
-remembered secrets in sealed files. With a Secret Service daemon installed (`gnome-keyring`, whose package ships the file that makes the
+remembered secrets in a sealed file. With a Secret Service daemon installed (`gnome-keyring`, whose package ships the file that makes the
 bus start it) the first call that needs the store starts it, with its collection locked, because nobody's password has opened it:
 the host lists the system vault as locked, and the person unlocks it in Settings by typing the password, or the vault's `unlock_with`
 names a secret another vault holds (see [the host](host.md)). A bus per host, in place of `loginctl enable-linger` and the user manager

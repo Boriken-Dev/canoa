@@ -1124,7 +1124,7 @@ store = "system"          # where Remember keeps it; "none" takes the choice awa
 keep = "session"          # what the form offers first
 max_wait = 240            # the most seconds an agent's question waits for you (never more than the question lasts)
 look_nearby = false       # whether setting up a vault of another machine looks for those of this network by itself
-accounts = "auto"         # who keeps the credentials of your accounts and your mail passwords: the system store when it answers, else sealed files, or a setup of yours that keeps what it is given
+accounts = "auto"         # who keeps the credentials of your accounts and your mail passwords: the system store when it answers, else a sealed file, or a setup of yours whose vault keeps logins
 
 [secrets.names]
 github_token = "work"     # this name is answered by the entry below
@@ -1155,11 +1155,11 @@ session = { entry = "form", name = "bw_session" }   # the key is a secret you ga
 
 Store, Secret providers lists Bitwarden's command line (`bw`), which it installs for you with a plan you confirm (the zip of your system, checked against the SHA-256 GitHub lists for it); {{ name }} runs it itself and no agent finds it by name.
 
-**Guácara's vaults** ship in {{ name }} too, each with the settings [Guácara](https://github.com/Boriken-Dev/guacara) gives it: `guacara-file` (a sealed file), `guacara-system` (the system's store, with the items Guácara keeps there), `guacara-bitwarden` (the server itself, with no `bw`) and `guacara-remote` (the vaults another program or a paired machine shares). They are entries of {{ config_file }}; Guácara's own configuration is not read, and the Guácara app does not have to be installed.
+The vaults are [Guácara](https://github.com/Boriken-Dev/guacara)'s, each with the settings it gives them: `system` (the system's store; `service` is the name its items are filed under, `others = false` leaves other programs' items out), `file` (a sealed file: `path`, `create`), `guacara-bitwarden` (the server itself, with no `bw`) and `guacara-remote` (the vaults another program or a paired machine shares). They are entries of {{ config_file }}; Guácara's own configuration is not read, and the Guácara app does not have to be installed.
 
 ```toml
 [secrets.providers.home]
-provider = "guacara-file"
+provider = "file"
 path = "/home/ana/personal.sealed"
 create = true                           # make the file if it is not there: Unlock asks for its new password, twice
 unlock_with = "system:personal-vault"   # or type its password under Unlock
@@ -1219,7 +1219,21 @@ The **Secrets** section of the app has an index like the Store's: All vaults, th
 
 An agent can say how long it can wait for your answer; {{ name }} never waits longer than `max_wait`, and when you are not connected at all it tells the agent so at once instead of waiting. A question nobody answered in time disappears from your screen.
 
-The credentials of your agents' accounts and your mail passwords are kept the same way, as secrets named `accounts/…` in the provider `accounts` names, so they are in the Secrets section too (each home's system store is its own: two homes never see each other's) and can be kept in any setup that keeps what it is given. A host that kept them before (in the operating system's store under its own name, or in sealed files) moves each account into the new place the first time it is used, and takes the old copy away only once the new one reads back the same. `[host] account_store` is gone: `account_store = "file"` is now `accounts = "file"` in `[secrets]`.
+**The logins of your accounts, your mail passwords and what an extension keeps** rest in the vault `accounts` names. With `auto` that is the system store when it answers, under a name of this home's own, so two homes never see each other's. Where there is none it is the entry `file`: `secrets/vault.guacara` in the host's folder, opened by the key beside it, `vault.key`, which {{ name }} makes. That keeps a copied file closed and nothing from anyone who can read the folder. An entry `file` with a `path` is a vault of yours, which opens with its password (or with the `key`, 32 bytes in base64, that another entry gives). The Accounts section says where each login is kept, and the Secrets section lists the other items.
+
+One account can keep its login elsewhere, for example in the vault another machine shares, and be used from both:
+
+```toml
+[host.accounts.work]
+kind = "claude-login"
+id = "0b7d3c1e-5a52-4f0e-9d0f-6c1f5d5b8e21"
+vault = "home"            # an entry of [secrets.providers]; the one `accounts` names when left out
+item = "work-login"       # the item there; the account's id when left out
+uses_at_once = 1          # how many may use the login at once; written on the item, so every program that shares the vault heeds it
+session_copies = false    # true: sessions get copies that cannot renew, and {{ name }} alone renews the login
+```
+
+{{ name }} keeps no second copy. When that vault is locked or out of reach a new session on the account is refused, naming the vault, and what runs goes on. The vault can be any entry of Guácara's: `system`, `file`, `guacara-bitwarden`, `guacara-remote`; the form and vaults read through a script keep no logins. See [accounts](host.md#accounts) for who may use a login at once.
 
 A value that comes with an end of its own (a token that expires) is kept no longer than that end, whatever you chose. Nothing is written to a log.
 
