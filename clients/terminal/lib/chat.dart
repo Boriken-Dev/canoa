@@ -35,26 +35,6 @@ AcpPermissionRequest visibleRequest(AcpPermissionRequest q) =>
       options: q.options,
     );
 
-/// How many rows [lines] take when each is clipped to [columns]. The renderer wraps on words, and
-/// nothing on the screen reports that height, so a line that wraps only on a space can be counted short.
-int _rowsOf(Iterable<Line> lines, int columns) {
-  var rows = 0;
-  for (final line in lines) {
-    var text = [for (final span in line) span.text].join();
-    if (text.isEmpty) {
-      rows++;
-      continue;
-    }
-    while (true) {
-      rows++;
-      final clip = oneRow(text, columns);
-      if (clip.isEmpty || clip.length >= text.length) break;
-      text = text.substring(clip.length);
-    }
-  }
-  return rows;
-}
-
 const words = {
   'usage': (
     'Usage: canoa_tui [--plain] PROGRAM [ARG ...]',
@@ -395,7 +375,7 @@ class Conversation {
     }
     if (pending != null) {
       final rows = _prompt(pending).toList();
-      _fits = _rowsOf(rows, size.columns) <= size.rows;
+      _fits = rowsOf(rows, size.columns) <= size.rows;
       if (_fits) {
         live.addAll(rows);
       } else {
@@ -458,11 +438,7 @@ class Conversation {
       if (_quiet.elapsedMilliseconds < 700) {
         _quiet.reset();
         // Enter would send. The draft keeps it as a new line until the question takes keys.
-        if (id == 'enter') {
-          input.before += '\n';
-        } else {
-          input.press(stroke);
-        }
+        input.press(stroke, confirm: false);
         _repaint();
         return;
       }

@@ -79,7 +79,7 @@ void main() {
 
       await until(tr('ready'));
       await send('Say **hello**');
-      await until(tr('ready'));
+      await until('\nhello\n');
       expect(out.toString().split('\n').where((line) => line == 'hello'), [
         'hello',
       ]);
