@@ -45,8 +45,8 @@ packages:
     dependency: "direct main"
     description:
       path: "packages/caney_core"
-      ref: ba8e5c41ab37623315c00b3012bf9ea481ccc1f5
-      resolved-ref: ba8e5c41ab37623315c00b3012bf9ea481ccc1f5
+      ref: "76fc3ec62e23eb122eea650602783bd2218570ad"
+      resolved-ref: "76fc3ec62e23eb122eea650602783bd2218570ad"
       url: "https://github.com/Boriken-Dev/caney.git"
     source: git
     version: "0.0.0-alpha.0"
@@ -86,8 +86,8 @@ packages:
     dependency: "direct main"
     description:
       path: "bindings/dart/coqui_acp"
-      ref: c4927ac6699beaa644b930d0858a1dab73687212
-      resolved-ref: c4927ac6699beaa644b930d0858a1dab73687212
+      ref: "80a4ce1983a26fa932dd89376bcdf60d6ae7ee31"
+      resolved-ref: "80a4ce1983a26fa932dd89376bcdf60d6ae7ee31"
       url: "https://github.com/Boriken-Dev/coqui-acp.git"
     source: git
     version: "0.0.0-alpha.0"
@@ -95,8 +95,8 @@ packages:
     dependency: "direct main"
     description:
       path: "bindings/dart/coqui_acp_chat"
-      ref: c4927ac6699beaa644b930d0858a1dab73687212
-      resolved-ref: c4927ac6699beaa644b930d0858a1dab73687212
+      ref: "80a4ce1983a26fa932dd89376bcdf60d6ae7ee31"
+      resolved-ref: "80a4ce1983a26fa932dd89376bcdf60d6ae7ee31"
       url: "https://github.com/Boriken-Dev/coqui-acp.git"
     source: git
     version: "0.0.0-alpha.0"
@@ -104,8 +104,8 @@ packages:
     dependency: "direct main"
     description:
       path: "bindings/dart/coqui_transport_web"
-      ref: "796ef0bba925861dd892b2920183240efb863c48"
-      resolved-ref: "796ef0bba925861dd892b2920183240efb863c48"
+      ref: d29a684b99e2131c36bd650d2e6e1ced017d9a49
+      resolved-ref: d29a684b99e2131c36bd650d2e6e1ced017d9a49
       url: "https://github.com/Boriken-Dev/coqui-transport-web.git"
     source: git
     version: "0.0.0-alpha.0"
