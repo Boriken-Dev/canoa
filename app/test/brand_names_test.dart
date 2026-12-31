@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 const _wire = [
   'dev.boriken.canoa', // reverse-DNS identifiers: metadata keys, native messaging host, storage names
   '_canoa/', // the control methods the host and the app share
+  'through_canoa', // the member of a `usage/read` row that holds what a key spent
   'canoaBridge', // the browser extension's page bridge
   'canoa_noise', // the Noise module's file
   'canoa.read', // the messages of reading aloud between windows

@@ -6,6 +6,7 @@ import 'package:canoa/accounts/account_models.dart';
 import 'package:canoa/accounts/accounts_host.dart';
 import 'package:canoa/acp/link_secret.dart';
 import 'package:canoa/providers/provider_catalog.dart';
+import 'package:canoa/usage/key_spending.dart';
 import 'providers_fixture.dart';
 import 'package:coqui_acp/secret.dart';
 import 'package:coqui_acp_chat/accounts.dart';
@@ -274,6 +275,18 @@ final class FakeAccountsHost implements AccountsHost {
   final turnAdvice = <String, TurnAdvice>{};
   String? turnRefusal;
   bool turnFails = false;
+
+  /// The `through_canoa` of each key account's `usage/read`, by name, or what the read throws; the accounts asked, in order.
+  final spending = <String, Object?>{};
+  final spentAsked = <String>[];
+
+  @override
+  Future<KeySpending?> spent(String name) async {
+    spentAsked.add(name);
+    final held = spending[name];
+    if (held is Exception) throw held;
+    return KeySpending.parse(held);
+  }
 
   @override
   Future<TurnAdvice> poolsTurn({

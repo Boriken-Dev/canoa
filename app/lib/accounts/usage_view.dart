@@ -1,9 +1,13 @@
 import 'package:coqui_acp_chat/coqui_acp_chat.dart' show UsageBucket, UsageReport;
-import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
+// The app's own `dollars` keeps a cost under a cent from reading as none.
+import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' hide dollars;
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
 import '../l10n/app_text.dart';
+import '../usage/cost_view.dart' show dollars;
+import '../usage/key_spending.dart';
+import '../usage/spend_view.dart' show groupDigits;
 import '../usage/usage_warn.dart';
 
 /// How much of [bucket] is left, as Claude's and Codex's usage pages say it: `38% left`, to the nearest percent. Some is never said
@@ -137,9 +141,12 @@ const staleAfter = Duration(minutes: 30);
 /// What an account's reports say: each bucket with how much is left, a bar, when it resets and the pace. The report is what the
 /// sessions on the account last heard, so a figure says when it was observed.
 class AccountUsageView extends StatelessWidget {
-  const AccountUsageView({super.key, required this.report, this.now, this.warnPermille, this.large = false, this.readAt});
+  const AccountUsageView({super.key, required this.report, this.now, this.warnPermille, this.large = false, this.readAt, this.spent});
 
   final UsageReport? report;
+
+  /// What went through the host on a key with no allowance window, shown above any bucket.
+  final KeySpending? spent;
 
   /// Unix seconds; the clock's when null.
   final int? now;
@@ -159,7 +166,7 @@ class AccountUsageView extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final small = Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant);
     final sections = report == null ? const <(String?, List<UsageBucket>)>[] : usageSections(report!, at);
-    if (sections.isEmpty) {
+    if (sections.isEmpty && spent == null) {
       return Text(
         report == null ? 'No usage heard yet: it shows once a session has run on this account.' : 'Nothing reported yet',
         key: const Key('account-usage-empty'),
@@ -180,6 +187,11 @@ class AccountUsageView extends StatelessWidget {
       ),
     );
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (spent case final spent?)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: _Spending(spent: spent, large: large),
+        ),
       for (final (group, buckets) in sections)
         if (group == null)
           for (final bucket in buckets) bucketOf(bucket, models: true)
@@ -204,6 +216,48 @@ class AccountUsageView extends StatelessWidget {
               ),
             ]),
           ),
+    ]);
+  }
+}
+
+/// What went through the host on a key: today and the last 30 days, with no bar or share since no limit is known.
+class _Spending extends StatelessWidget {
+  const _Spending({required this.spent, required this.large});
+
+  final KeySpending spent;
+  final bool large;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final small = text.bodySmall?.copyWith(color: scheme.onSurfaceVariant);
+    String said(SpendingPeriod period) => switch ((period.costMicroUsd, period.unpricedTokens)) {
+      (final cost?, final tokens?) => context.t('usage.spent_both', {'cost': dollars(cost), 'tokens': groupDigits(tokens)}),
+      (final cost?, null) => dollars(cost),
+      (null, final tokens?) => context.t('usage.spent_tokens', {'tokens': groupDigits(tokens)}),
+      (null, null) => context.t('usage.spent_nothing'),
+    };
+    Widget row(String id, SpendingPeriod period) => Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+        Text(context.t('usage.spent_$id'), style: text.bodyMedium),
+        const SizedBox(width: 12),
+        Expanded(child: Text(said(period), key: Key('key-spent $id'), textAlign: TextAlign.end, style: large ? text.titleMedium : text.bodyMedium)),
+      ]),
+    );
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text(context.t('usage.spent_title'), style: text.titleSmall),
+      if (spent.isEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(context.t('usage.spent_none'), key: const Key('key-spent none'), style: text.bodyMedium),
+        )
+      else ...[row('today', spent.today), row('month', spent.last30Days)],
+      Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Text(context.t('usage.spent_note'), key: const Key('key-spent note'), style: small),
+      ),
     ]);
   }
 }

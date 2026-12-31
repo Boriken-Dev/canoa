@@ -114,6 +114,7 @@ class LimitsView extends StatelessWidget {
                         warnPermille: warnPermille,
                         large: true,
                         readAt: each.readAt,
+                        spent: each.spent,
                       ),
                     ],
                     if (each.models case final models?) _Families(id: each.id, models: models),

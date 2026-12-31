@@ -2,7 +2,7 @@
 
 An account is a login that an agent uses to reach its model: a subscription, an API key, or a company's single sign-on. You can sign in several accounts of one provider at the same time, a personal one and a work one for example, and each session runs on the one you choose. Credentials stay in this computer's credential store, never in {{ config_file }}.
 
-Open **Settings, Accounts**. Each provider (Claude, Codex, OpenCode and the others your agents come from) has its own list with an **Add account** button. An account that needs signing in again says so and has a **Sign in** button; one that reports its limits shows how much of each is left and when it resets.
+Open **Settings, Accounts**. Each provider (Claude, Codex, OpenCode and the others your agents come from) has its own list with an **Add account** button. An account that needs signing in again says so and has a **Sign in** button; one that reports its limits shows how much of each is left and when it resets. An API key with no such limits shows what you spent on it through {{ name }}, today and in the last 30 days.
 
 ## Add an account
 

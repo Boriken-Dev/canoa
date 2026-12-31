@@ -6,8 +6,10 @@ import 'package:flutter/foundation.dart';
 
 import '../brand.dart';
 import '../config/canoa_config.dart';
+import '../desktop/control_client.dart' show hostWords;
 import '../providers/provider_catalog.dart';
 import '../roles/roles_controller.dart';
+import '../usage/key_spending.dart';
 import 'account_models.dart';
 import 'accounts_host.dart';
 
@@ -243,6 +245,35 @@ class AccountsController extends ChangeNotifier implements SignInHost {
 
   /// The usage the sessions on [account] last heard of its allowances.
   UsageReport? usageOf(AccountInfo account) => usage?.call(account.id);
+
+  final _spent = <String, KeySpending>{};
+  final _spentProblems = <String, String>{};
+  final _spentReading = <String>{};
+
+  /// What went through the host on [account], once [readSpent] has read it; null for one that has no such figures.
+  KeySpending? spentOf(AccountInfo account) => _spent[account.id];
+
+  /// Why the last [readSpent] of [account] failed; null when it did not.
+  String? spentProblemOf(AccountInfo account) => _spentProblems[account.id];
+
+  bool readingSpent(AccountInfo account) => _spentReading.contains(account.id);
+
+  /// Asks the host what went through it on [account], when it is a key: no other kind has the figure.
+  Future<void> readSpent(AccountInfo account) async {
+    if (account.automatic || catalogIfKnown(account.provider)?.kind(account.kind)?.key != true) return;
+    if (!_spentReading.add(account.id)) return;
+    _notify();
+    try {
+      final spent = await host.spent(account.name);
+      spent == null ? _spent.remove(account.id) : _spent[account.id] = spent;
+      _spentProblems.remove(account.id);
+    } on Object catch (error) {
+      _spentProblems[account.id] = hostWords(error);
+    } finally {
+      _spentReading.remove(account.id);
+      _notify();
+    }
+  }
 
   /// Asks the host which accounts there are, and for the catalog of each provider they use.
   Future<void> refresh() async {

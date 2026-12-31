@@ -8,6 +8,7 @@ import '../brand.dart';
 import '../desktop/control_client.dart';
 import '../desktop/host_control.dart';
 import '../providers/provider_catalog.dart';
+import '../usage/key_spending.dart';
 import 'account_models.dart';
 
 /// What the app asks of the host about accounts. Nothing it returns holds a credential.
@@ -23,6 +24,10 @@ abstract interface class AccountsHost {
 
   /// The accounts in canoa.cfg, as the host reads them now.
   Future<List<AccountInfo>> list();
+
+  /// What went through the host on the key account [name]: the `through_canoa` member of its `usage/read` row, or null when the
+  /// row has none, as one whose provider reports an allowance window.
+  Future<KeySpending?> spent(String name);
 
   /// Forgets an account's stored credential and its place, and takes it out of canoa.cfg.
   Future<void> remove(String name);
@@ -103,6 +108,13 @@ final class ControlAccountsHost implements AccountsHost {
     final result = await _call('accounts/list', const {});
     final accounts = result is Map ? result['accounts'] : null;
     return [if (accounts is List) for (final each in accounts) ?AccountInfo.parse(each)];
+  }
+
+  @override
+  Future<KeySpending?> spent(String name) async {
+    final result = await _call('usage/read', {'account': name});
+    final row = result is Map ? result['account'] : null;
+    return row is Map ? KeySpending.parse(row['through_canoa']) : null;
   }
 
   @override

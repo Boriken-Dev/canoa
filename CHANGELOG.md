@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
-- **What Canoa spent on an API key.** Where a key has no allowance window, `canoa accounts list`, `canoa roles` and the data of the Usage page say what went through Canoa on it today (UTC) and in the last 30 days, in dollars when the agent said them, else in tokens.
+- **What Canoa spent on an API key.** Where a key has no allowance window, `canoa accounts list`, `canoa roles`, the Usage page and the key's usage in Settings, Accounts say what went through Canoa on it today (UTC) and in the last 30 days, in dollars when the agent said them, else in tokens. The app says that this is not the key's whole spending, draws no bar or percentage, and no longer says a key's limits are "Not offered" where it has these figures.
 - **Detached runs report Git work in progress.** `canoa run --detach` and the `mcp-tasks` `run` tool start in folders with a rebase, merge, cherry-pick, revert or bisect in progress and say which operation they found.
 - **A run can be held to a last word.** `canoa run --ends-with WORD`, the `ends_with` of a role, and `ends_with` of the `mcp-tasks` `run` tool: the run is finished only when its last message ends with the word. An agent whose reply lacks it is asked once to go on; if it still does, the run ends as stopped half way (status 13).
 - **A link in a reply to a file of another computer asks before anything reaches it,** and opens the file once you say so.

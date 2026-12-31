@@ -9,6 +9,7 @@ import '../chat/session_picker.dart' show machineLoginLabel;
 import '../desktop/control_client.dart' show hostWords;
 import '../providers/provider_catalog.dart' show providerCatalog;
 import '../desktop/host_control.dart';
+import 'key_spending.dart';
 import 'spend_model.dart';
 
 /// A host that answers `usage/limits`: its name as the person knows it, and how to ask it.
@@ -162,8 +163,12 @@ final class AccountLimits {
     this.automatic = false,
     this.loginNote,
     this.models,
+    this.spent,
     this.unlisted = false,
   });
+
+  /// What went through the hosts on a key with no allowance window; null for any other account.
+  final KeySpending? spent;
 
   /// The model families the account offers, when a host was asked and said.
   final AccountModels? models;
@@ -306,6 +311,28 @@ class UsageController extends ChangeNotifier {
   /// The model families a host listed, by the host's name and the account's identity.
   final _models = <String, Map<String, AccountModels>>{};
 
+  /// What went through each host on a key, by the host's name and the account's identity.
+  final _spent = <String, Map<String, KeySpending>>{};
+
+  KeySpending? _spentOf(String id) {
+    KeySpending? sum;
+    for (final source in sources) {
+      final spent = _spent[source.name]?[id];
+      if (spent != null) sum = sum?.plus(spent) ?? spent;
+    }
+    return sum;
+  }
+
+  /// [row] without the host's token totals for today and 30 days, which would say the same spending a second way.
+  static Map<String, Object?> _withoutTotals(Map<Object?, Object?> row) => {
+    ...row.cast<String, Object?>(),
+    if (row['buckets'] case final List<Object?> buckets)
+      'buckets': [
+        for (final each in buckets)
+          if (each is! Map || each['source'] != 'recorded' || !const ['recorded_today', 'recorded_30_days'].contains(each['id'])) each,
+      ],
+  };
+
   AccountModels? _modelsOf(String id) {
     for (final source in sources) {
       final models = _models[source.name]?[id];
@@ -345,16 +372,20 @@ class UsageController extends ChangeNotifier {
             () async {
               try {
                 final row = await (source as UsageReader).read(account.name, harness: account.automatic ? account.fits.firstOrNull : null, refresh: fresh).timeout(_patience);
-                final heard = _Heard.parse(row is Map ? {'account': account.id, ...row.cast<String, Object?>()} : null);
+                final spent = KeySpending.parse(row is Map ? row['through_canoa'] : null);
+                final heard = _Heard.parse(row is Map ? {'account': account.id, ...spent == null ? row.cast<String, Object?>() : _withoutTotals(row)} : null);
                 if (heard == null) return;
                 (_read[source.name] ??= {})[account.id] = heard;
+                final spents = _spent[source.name] ??= {};
+                spent == null ? spents.remove(account.id) : spents[account.id] = spent;
                 final models = AccountModels.parse(row is Map ? row['models'] : null);
                 final listed = _models[source.name] ??= {};
                 models == null ? listed.remove(account.id) : listed[account.id] = models;
                 final who = heard.who;
                 final whos = _who[source.name] ??= {};
                 who == null ? whos.remove(account.id) : whos[account.id] = who;
-                final note = heard.report.buckets.isNotEmpty
+                // A key with no window shows what it spent, so a provider with nothing to say of it is no news.
+                final note = heard.report.buckets.isNotEmpty || spent != null
                     ? null
                     : heard.report.supported
                     ? const ReadNote(ReadNoteKind.notYet, 'The provider answered and has no figures for this account yet.')
@@ -385,11 +416,16 @@ class UsageController extends ChangeNotifier {
     final merged = <AccountLimits>[];
     for (final each in accounts?.listed ?? const <AccountInfo>[]) {
       if (byId.containsKey(each.id)) continue;
+      final spent = _spentOf(each.id);
       ReadNote? note;
-      for (final source in sources) {
-        note ??= _notes[source.name]?[each.id];
+      // Spending shows in place of a note; a read that failed since is said over the figures.
+      if (spent == null) {
+        for (final source in sources) {
+          note ??= _notes[source.name]?[each.id];
+        }
       }
-      merged.add(AccountLimits(id: each.id, name: _label(each), provider: each.groupId, hosts: const [], report: UsageReport.parse({'supported': true})!, readAt: 0, note: note, who: _whoOf(each.id), automatic: each.automatic, loginNote: each.note, models: _modelsOf(each.id)));
+      final hosts = [for (final source in sources) if (_spent[source.name]?[each.id] != null) source.name];
+      merged.add(AccountLimits(id: each.id, name: _label(each), provider: each.groupId, hosts: hosts, report: UsageReport.parse({'supported': true})!, readAt: 0, note: note, readFailure: spent == null ? null : _failureOf(each.id), who: _whoOf(each.id), automatic: each.automatic, loginNote: each.note, models: _modelsOf(each.id), spent: spent));
     }
     for (final MapEntry(:key, :value) in byId.entries) {
       var newest = value.first.$2;
@@ -411,6 +447,7 @@ class UsageController extends ChangeNotifier {
           automatic: resolved.automatic,
           loginNote: resolved.note,
           models: _modelsOf(key),
+          spent: _spentOf(key),
           unlisted: _localHarnessOf(key) == null && !(accounts?.listed.any((each) => each.id == key) ?? false),
         ),
       );

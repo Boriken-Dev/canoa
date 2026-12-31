@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:caney/shell.dart' show NoticeKind, ShellNotices, confirmRemoval;
 import 'package:coqui_acp_chat/accounts.dart' show LoginMethodInfo;
+import 'package:coqui_acp_chat/coqui_acp_chat.dart' show UsageReport;
 import 'package:material_ui/material_ui.dart';
 
 import '../brand.dart';
@@ -204,6 +205,33 @@ class _AccountsSectionState extends State<AccountsSection> {
       if (each.provider == provider) each,
   ];
 
+  /// The opened usage of [account]: what its sessions heard of its allowances, and for a key what it spent.
+  Widget _usage(AccountInfo account, String tag, UsageReport? report) {
+    final spent = _accounts.spentOf(account);
+    final problem = _accounts.spentProblemOf(account);
+    final small = Theme.of(context).textTheme.bodySmall;
+    // A key nothing was heard of says what became of its own read, not that usage waits for a session.
+    if (spent == null && (report == null || report.buckets.isEmpty)) {
+      if (_accounts.readingSpent(account)) {
+        return Text(context.t('usage.spent_reading'), key: Key('account-spent-reading $tag'), style: small);
+      }
+      if (problem != null) return _spentFailed(tag, problem);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (problem != null) _spentFailed(tag, problem),
+        AccountUsageView(key: Key('account-usage-view $tag'), report: report, spent: spent),
+      ],
+    );
+  }
+
+  Widget _spentFailed(String tag, String why) => Text(
+    context.t('usage.spent_failed', {'why': why}),
+    key: Key('account-spent-failed $tag'),
+    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.error),
+  );
+
   Widget _row(AccountInfo account) {
     // Every agent's automatic account is named `local`, so the host's id tells them apart.
     final tag = account.automatic ? account.id : account.name;
@@ -299,10 +327,7 @@ class _AccountsSectionState extends State<AccountsSection> {
                     if (open)
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
-                        child: AccountUsageView(
-                          key: Key('account-usage-view $tag'),
-                          report: report,
-                        ),
+                        child: _usage(account, tag, report),
                       ),
                   ],
                 ),
@@ -324,9 +349,10 @@ class _AccountsSectionState extends State<AccountsSection> {
                 key: Key('account-usage-toggle $tag'),
                 tooltip: open ? 'Hide usage' : 'Show usage',
                 icon: Icon(open ? Icons.expand_less : Icons.speed, size: 20),
-                onPressed: () => setState(
-                  () => open ? _usageOpen.remove(tag) : _usageOpen.add(tag),
-                ),
+                onPressed: () {
+                  setState(() => open ? _usageOpen.remove(tag) : _usageOpen.add(tag));
+                  if (!open) unawaited(_accounts.readSpent(account));
+                },
               ),
               if (!account.automatic)
                 PopupMenuButton<String>(
