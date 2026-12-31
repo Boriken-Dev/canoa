@@ -783,6 +783,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- **Signing in to Grok shows its page again.** Adding a Grok account waited with nothing to open until it timed out, with a code or with a browser. It shows the page now, and the code where there is one.
 - **Every page on a phone has a way out.** For you, Hosts, Terminal, Usage and Secrets had no button that opens the navigation in a narrow window. Every section has it now, from the first frame, and Android's Back goes to the section you came from, then to Conversations, instead of leaving the page.
 - **A zoomed page can be moved on a phone.** With Chrome's "Desktop site", or any zoom the browser made, the page stayed where it was, often blank, since the app took every touch. While only a part of the page is in view, a finger now pans it and a pinch brings it back; at fit nothing changes.
 - **Usage no longer writes a lost link on every account.** When the link to the host ends, as after a phone slept, the page keeps its figures, says once that the connection is being made again, and reads them again when it is back. Environments and the spending shown under Accounts keep quiet about it too.
