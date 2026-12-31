@@ -103,6 +103,72 @@ void main() {
       ]),
     );
   });
+  test('the diff in the question', () {
+    final before = [for (var i = 0; i < 20; i++) 'line $i'];
+    final after = [...before]..[10] = 'changed\u200b';
+    session.askPermission(
+      visibleRequest(
+        AcpPermissionRequest(
+          sessionId: 's',
+          toolCallId: 't',
+          title: 'Edit',
+          toolCall: {
+            'content': [
+              {
+                'type': 'diff',
+                'path': 'src/a.dart',
+                'oldText': before.join('\n'),
+                'newText': after.join('\n'),
+              },
+              {
+                'patch': {
+                  'text':
+                      '--- a/n.txt\n+++ b/n.txt\n@@ -1,3 +1,3 @@\n one\n-two\n+three\n four\n',
+                },
+              },
+            ],
+          },
+          options: const [
+            AcpPermissionOption(optionId: 'a', name: 'yes', kind: 'allow_once'),
+          ],
+        ),
+      ),
+    );
+    draw();
+    expect(
+      screen.lines,
+      containsAllInOrder([
+        '│ src/a.dart',
+        '│   line 7',
+        '│ - line 10',
+        '│ + changed<U+200B>',
+        '│   line 13',
+        '13 more lines.',
+        '│ - two',
+        '│ + three',
+      ]),
+    );
+    session.withdraw(session.pendingPermissions.first, Withdrawal.elsewhere);
+    session.askPermission(
+      visibleRequest(
+        AcpPermissionRequest(
+          sessionId: 's',
+          toolCallId: 'long',
+          title: 'Edit',
+          toolCall: {
+            'content': [
+              {'type': 'diff', 'path': 'big.txt', 'oldText': '', 'newText': List.filled(6000, 'x').join('\n')},
+            ],
+          },
+          options: const [
+            AcpPermissionOption(optionId: 'a', name: 'yes', kind: 'allow_once'),
+          ],
+        ),
+      ),
+    );
+    draw();
+    expect(screen.lines, contains('The change is too long to show.'));
+  });
   test('a break the agent did not write as one is spelled out', () {
     session.askPermission(
       visibleRequest(

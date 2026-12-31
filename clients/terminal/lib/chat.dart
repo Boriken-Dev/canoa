@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:canoa_client/brand.dart';
 import 'package:canoa_client/l10n/base_text.dart';
 import 'package:caney_core/caney_core.dart' show AppWords;
+import 'package:caney_core/diff.dart';
 import 'package:caney_tui/caney_tui.dart';
 import 'package:coqui_acp/coqui_acp.dart';
 import 'package:coqui_acp_chat/coqui_acp_chat.dart' hide Choice;
@@ -18,6 +19,64 @@ String _lines(String text) =>
 Iterable<Line> _barred(String text) => text
     .split(RegExp('[\n$_break]'))
     .map((line) => [Span('│ ${disclose(line)}')]);
+
+/// How many unchanged lines stay beside a change, and how many lines a question shows.
+const _around = 3;
+const _mostLines = 40;
+
+/// The change an edit would make: removed and added lines, with a few lines around them.
+Iterable<Line> _changeLines(ToolChange change) sync* {
+  switch (change) {
+    case ToolDiff(:final path, :final oldText, :final newText):
+      if (path.isNotEmpty) yield* _barred(path);
+      yield* _diffLines(compareTexts(oldText ?? '', newText));
+    case ToolPatch(:final text, :final paths):
+      for (final path in paths) {
+        if (path.isNotEmpty) yield* _barred(path);
+      }
+      if (text.isNotEmpty) yield* _diffLines(readDiff(text));
+  }
+}
+
+Iterable<Line> _diffLines(TextDiff diff) sync* {
+  if (diff.limit == DiffLimit.tooLarge) {
+    yield [Span(tr('too_long'))];
+    return;
+  }
+  final lines = [
+    for (final line in diff.lines)
+      if (line.kind == DiffKind.kept || line.kind == DiffKind.added || line.kind == DiffKind.removed) line,
+  ];
+  final show = List<bool>.filled(lines.length, false);
+  for (var i = 0; i < lines.length; i++) {
+    if (lines[i].kind == DiffKind.kept) continue;
+    final from = i < _around ? 0 : i - _around;
+    final last = lines.length - 1;
+    final to = i + _around > last ? last : i + _around;
+    for (var j = from; j <= to; j++) {
+      show[j] = true;
+    }
+  }
+  var shown = 0;
+  var hidden = 0;
+  for (var i = 0; i < lines.length; i++) {
+    if (!show[i] || shown >= _mostLines) {
+      hidden++;
+      continue;
+    }
+    final mark = switch (lines[i].kind) {
+      DiffKind.added => '+ ',
+      DiffKind.removed => '- ',
+      _ => '  ',
+    };
+    yield* _barred('$mark${lines[i].text}');
+    shown++;
+  }
+  if (diff.limit == DiffLimit.rough || diff.limit == DiffLimit.cut) {
+    yield [Span(tr('too_long'))];
+  }
+  if (hidden > 0) yield [Span(tr('more_lines', {'count': hidden}))];
+}
 
 AcpPermissionRequest visibleRequest(AcpPermissionRequest q) =>
     AcpPermissionRequest(
@@ -308,13 +367,7 @@ class Conversation {
           fixed.addAll(_barred(detail));
         }
         for (final change in pending.changes) {
-          final paths = switch (change) {
-            ToolDiff(:final path) => [path],
-            ToolPatch(:final paths) => paths,
-          };
-          for (final path in paths) {
-            if (path.isNotEmpty) fixed.addAll(_barred(path));
-          }
+          fixed.addAll(_changeLines(change));
         }
         if (pending.changesLeftOut > 0) {
           fixed.add([

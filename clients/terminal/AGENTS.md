@@ -15,7 +15,8 @@ Alt+Enter and Shift+Enter insert a newline. Up and Down recall drafts. The full 
 goes into history. Its options take keys after 700 ms of quiet; earlier input stays in the
 draft, and Enter in that quiet time becomes a new line. A paste never answers a question.
 If the options do not fit, enlarge the window. Pick a number or use the arrows, then press
-Enter. Esc stops the turn.
+Enter. Esc stops the turn. An edit shows the lines it removes and adds, with a few lines
+around them; the rest are counted. A change too long to compare says so.
 
 ## What stays in this package
 
