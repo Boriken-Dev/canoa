@@ -251,6 +251,7 @@ pub(crate) struct JobView {
     pub action: String,
     pub version: Option<String>,
     pub state: JobState,
+    pub waiting_for: Option<String>,
     pub progress: Option<JobProgress>,
     pub lines: Vec<String>,
     pub result: Option<Applied>,

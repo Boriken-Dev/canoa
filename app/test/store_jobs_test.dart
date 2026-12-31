@@ -204,7 +204,7 @@ void main() {
 
     testWidgets('the panel lists the running and the waiting with their state and progress, and Cancel and Stop end them', (tester) async {
       final gates = [Completer<void>(), Completer<void>()];
-      final host = _host(gates: gates);
+      final host = _host(gates: gates)..namesWaitingJobs = true;
       final other = host.programs();
       final jobs = await mount(tester, host);
       late String first, second;
@@ -220,7 +220,7 @@ void main() {
       expect(find.text('Install Program One'), findsOneWidget);
       expect(find.text('Install Program Two'), findsOneWidget);
       expect(tester.widget<Text>(find.byKey(Key('task-state-$first'))).data, 'Running · Downloading');
-      expect(tester.widget<Text>(find.byKey(Key('task-state-$second'))).data, 'Waiting');
+      expect(tester.widget<Text>(find.byKey(Key('task-state-$second'))).data, 'Waiting for Program One');
       expect(find.byKey(Key('task-bar-$first')), findsOneWidget);
       expect(find.byKey(Key('task-bar-$second')), findsNothing);
       expect(find.descendant(of: find.byKey(Key('task-stop-$first')), matching: find.text('Stop')), findsOneWidget);

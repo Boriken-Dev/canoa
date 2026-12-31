@@ -27,6 +27,7 @@ final class StoreJob {
     required this.action,
     required this.state,
     this.version,
+    this.waitingFor,
     this.progress,
     this.fraction,
     this.lines = const [],
@@ -58,6 +59,9 @@ final class StoreJob {
 
   /// The version it ends at.
   final String? version;
+
+  /// The title of the job immediately ahead of this queued job.
+  final String? waitingFor;
 
   /// What it is doing now, and how far along when the host says.
   final String? progress;
@@ -95,6 +99,7 @@ final class StoreJob {
       action: _text(map['action']) ?? '',
       state: _text(map['state']) ?? 'queued',
       version: _text(map['version']),
+      waitingFor: _text(map['waiting_for']),
       progress: _text(progress['text']),
       fraction: progress['fraction'] is num ? (progress['fraction'] as num).toDouble() : null,
       lines: [if (map['lines'] is List) for (final each in map['lines'] as List) ?_text(each)],
@@ -230,7 +235,7 @@ class StoreJobs extends ChangeNotifier {
   void follow(ProgramRun run, String id) {
     _runs[id] = run;
     final job = _jobs[id];
-    if (job != null) run.setState(job.state);
+    if (job != null) run.setState(job.state, waitingFor: job.waitingFor);
   }
 
   /// Keeps what a plan said of the job [id] that nobody had to answer, so the job's page still says it once the job is over.
@@ -347,7 +352,7 @@ class StoreJobs extends ChangeNotifier {
       if (_listed) {
         _changed(before[job.id], job);
       } else {
-        _runs[job.id]?.setState(job.state);
+        _runs[job.id]?.setState(job.state, waitingFor: job.waitingFor);
       }
     }
     _listed = true;
@@ -368,7 +373,7 @@ class StoreJobs extends ChangeNotifier {
   }
 
   void _changed(StoreJob? before, StoreJob job) {
-    _runs[job.id]?.setState(job.state);
+    _runs[job.id]?.setState(job.state, waitingFor: job.waitingFor);
     if (job.active || (before != null && !before.active)) return;
     // Ended now. An install this app follows reads what it changed itself; a job nobody here follows is told to whoever shows it.
     final run = _runs.remove(job.id);

@@ -249,6 +249,9 @@ Future<bool> runProgramAction(BuildContext context, ProgramStores programs, Prog
   }
 }
 
+String jobWaitingText(BuildContext context, String? program) =>
+    program == null ? context.t('store.job_waiting') : AppText.of(context)('store.job_waiting_for', {'program': program});
+
 /// Whether a plan waits for the person's yes before it runs: a removal, and the first install of a file the publisher gives nothing
 /// to check. An update of what is installed does not ask again.
 bool planNeedsYes(ProgramPlan plan) => plan.action == 'uninstall' || (plan.action == 'install' && plan.hasUnverified);
@@ -529,7 +532,7 @@ class _ProgressDialogState extends State<ProgressDialog> {
           if (!ended && run.queued)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: Text(context.t('store.job_waiting'), key: const Key('program-queued'), style: text.bodyMedium),
+              child: Text(jobWaitingText(context, run.waitingFor), key: const Key('program-queued'), style: text.bodyMedium),
             ),
           // What the plan said that was not asked first stays above the install's lines, and after it ends.
           for (final (at, note) in run.notes.indexed)

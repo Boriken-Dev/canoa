@@ -100,10 +100,12 @@ struct Job {
     id: String,
     spec: Spec,
     phase: Phase,
+    waiting_for: Option<String>,
     progress: Option<(String, Option<f64>)>,
     lines: Vec<String>,
     result: Option<Applied>,
     error: Option<Failed>,
+    answered_secret: bool,
     created: u128,
     started: Option<u128>,
     ended: Option<u128>,
@@ -130,6 +132,7 @@ impl Job {
             action: self.spec.action.clone(),
             version: self.spec.version.clone(),
             state: self.phase.state(),
+            waiting_for: self.waiting_for.clone(),
             progress: self.progress.as_ref().map(|(text, fraction)| JobProgress {
                 text: text.clone(),
                 fraction: *fraction,
@@ -154,6 +157,29 @@ impl Job {
             self.attached = None;
         }
     }
+
+    fn log_end(&self) {
+        let version = self
+            .result
+            .as_ref()
+            .and_then(|result| result.version.as_deref())
+            .or(self.spec.version.as_deref());
+        let reason = match &self.error {
+            Some((_, _)) if self.answered_secret => {
+                "the job failed after receiving a secret answer"
+            }
+            Some((_, message)) => message,
+            None => "the job completed",
+        };
+        tracing::info!(
+            action = %self.spec.action,
+            program = %self.spec.program,
+            version = ?version,
+            state = ?self.phase.state(),
+            reason,
+            "Store job ended"
+        );
+    }
 }
 
 #[derive(Default)]
@@ -161,6 +187,21 @@ struct List {
     next: u64,
     jobs: Vec<Job>,
     worker: bool,
+}
+
+impl List {
+    /// Tells the next queued job what it waits for when the job ahead of it has ended.
+    fn advance_after(&mut self, ended: usize) -> Option<JobView> {
+        let (before, after) = self.jobs.split_at_mut(ended + 1);
+        let next = after.iter_mut().find(|job| !job.phase.ended())?;
+        next.waiting_for = before
+            .iter()
+            .rfind(|job| !job.phase.ended())
+            .map(|job| job.spec.title.clone());
+        let row = next.row();
+        next.tell(Tell::Row(Box::new(row.clone())));
+        Some(row)
+    }
 }
 
 /// The jobs of a host.
@@ -238,10 +279,16 @@ impl Jobs {
                 id: format!("job-{}", list.next),
                 spec,
                 phase: Phase::Queued,
+                waiting_for: list
+                    .jobs
+                    .iter()
+                    .rfind(|job| !job.phase.ended())
+                    .map(|job| job.spec.title.clone()),
                 progress: None,
                 lines: Vec::new(),
                 result: None,
                 error: None,
+                answered_secret: false,
                 created: now(),
                 started: None,
                 ended: None,
@@ -280,20 +327,23 @@ impl Jobs {
 
     /// Stops the job `id`: a queued one is dropped, a running one is asked to stop and ends as soon as its install does.
     pub(crate) fn cancel(&self, id: &str) -> Result<JobView, Failed> {
-        let row = {
+        let (row, next) = {
             let mut list = locked(&self.list);
-            let job = list
+            let index = list
                 .jobs
-                .iter_mut()
-                .find(|job| job.id == id)
+                .iter()
+                .position(|job| job.id == id)
                 .ok_or((NOT_FOUND, format!("there is no job {id}")))?;
+            let job = &mut list.jobs[index];
             match job.phase {
                 Phase::Queued => {
                     job.phase = Phase::Cancelled;
+                    job.waiting_for = None;
                     job.run = None;
                     job.ended = Some(now());
                     let error = (REFUSED, "cancelled before it started".to_owned());
                     job.error = Some(error.clone());
+                    job.log_end();
                     job.tell(Tell::Done(Err(error)));
                     job.attached = None;
                 }
@@ -310,9 +360,16 @@ impl Jobs {
                     return Err((REFUSED, format!("{id} has ended already")));
                 }
             }
-            job.row()
+            let row = job.row();
+            let next = (job.phase == Phase::Cancelled)
+                .then(|| list.advance_after(index))
+                .flatten();
+            (row, next)
         };
         self.broadcast(&row);
+        if let Some(next) = next {
+            self.broadcast(&next);
+        }
         Ok(row)
     }
 
@@ -380,6 +437,7 @@ impl Jobs {
                 .answer
                 .take()
                 .ok_or((REFUSED, format!("{id} asks nothing now")))?;
+            job.answered_secret |= !answer.secrets.expose().is_empty();
             job.phase = Phase::Running;
             job.question = None;
             job.form = None;
@@ -413,6 +471,7 @@ impl Jobs {
                     return;
                 };
                 job.phase = Phase::Running;
+                job.waiting_for = None;
                 job.started = Some(now());
                 let run = job.run.take();
                 let row = job.row();
@@ -436,11 +495,12 @@ impl Jobs {
             };
             let stopped = cancel.load(Ordering::SeqCst);
             let failed = outcome.is_err() && !stopped;
-            let row = {
+            let (row, next) = {
                 let mut list = locked(&self.list);
-                let Some(job) = list.jobs.iter_mut().find(|job| job.id == id) else {
+                let Some(index) = list.jobs.iter().position(|job| job.id == id) else {
                     continue;
                 };
+                let job = &mut list.jobs[index];
                 job.ended = Some(now());
                 job.phase = match (&outcome, stopped) {
                     (Ok(_), _) => Phase::Done,
@@ -455,13 +515,18 @@ impl Jobs {
                 job.question = None;
                 job.sealing = None;
                 job.form = None;
+                job.log_end();
                 job.tell(Tell::Done(outcome));
                 job.attached = None;
                 let row = job.row();
+                let next = list.advance_after(index);
                 prune(&mut list.jobs);
-                row
+                (row, next)
             };
             self.broadcast(&row);
+            if let Some(next) = next {
+                self.broadcast(&next);
+            }
             if failed && let Some(told) = self.failed.get() {
                 told();
             }
@@ -481,6 +546,64 @@ fn prune(jobs: &mut Vec<Job>) {
             true
         }
     });
+}
+
+#[cfg(test)]
+mod queue_tests {
+    use super::{Applied, Arc, Duration, Jobs, Spec, Tell, mpsc};
+
+    #[test]
+    fn a_queued_store_job_names_the_job_ahead_even_after_a_cancellation() {
+        let jobs = Arc::new(Jobs::default());
+        let spec = |title: &str| Spec {
+            owner: "test".to_owned(),
+            provider: "test".to_owned(),
+            program: title.to_owned(),
+            title: title.to_owned(),
+            action: "install".to_owned(),
+            version: None,
+        };
+        let (release, held) = mpsc::channel();
+        let (ended, outcome) = mpsc::channel();
+        jobs.submit(
+            spec("First"),
+            Box::new(move |_, _| {
+                let _ = held.recv();
+                Ok(Applied {
+                    applied: true,
+                    version: None,
+                    dir: None,
+                    lines: None,
+                    job: None,
+                })
+            }),
+            Some(ended),
+        );
+        let second = jobs.submit(spec("Second"), Box::new(|_, _| unreachable!()), None);
+        let (updates, rows) = mpsc::channel();
+        let third = jobs.submit(
+            spec("Third"),
+            Box::new(|_, _| unreachable!()),
+            Some(updates),
+        );
+        let initial = serde_json::to_value(&third).expect("a row");
+        jobs.cancel(&second.id).expect("cancels second");
+        let updated = rows.recv_timeout(Duration::from_secs(1));
+        jobs.cancel(&third.id).expect("cancels third");
+        release.send(()).expect("lets the first finish");
+        while !matches!(
+            outcome
+                .recv_timeout(Duration::from_secs(5))
+                .expect("the worker reported its result"),
+            Tell::Done(_)
+        ) {}
+        assert_eq!(initial["waiting_for"], "Second");
+        let Ok(Tell::Row(updated)) = updated else {
+            panic!("the queued job was not updated")
+        };
+        let updated = serde_json::to_value(&*updated).expect("an updated row");
+        assert_eq!(updated["waiting_for"], "First");
+    }
 }
 
 /// Where a running job says things and asks its questions.

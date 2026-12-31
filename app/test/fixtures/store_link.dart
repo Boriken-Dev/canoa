@@ -23,6 +23,7 @@ final class FakeJob {
 
   /// `queued`, `running`, `done`, `failed` or `cancelled`.
   String state = 'queued';
+  String? waitingFor;
   String? progressText;
   double? fraction;
   final lines = <String>[];
@@ -54,6 +55,7 @@ final class FakeJob {
     'action': action,
     'version': version,
     'state': state,
+    'waiting_for': ?waitingFor,
     'progress': progressText == null ? null : {'text': progressText, 'fraction': ?fraction},
     'lines': List.of(lines),
     'result': result,
@@ -263,6 +265,7 @@ final class FakeStoreHost {
   final _watchers = <_FakeLink>[];
   int _jobCount = 0;
   Future<void>? _turn;
+  bool namesWaitingJobs = false;
 
   /// `store/job_answer`: the host refuses a secret sent as text, and opens a sealed answer with the question's key.
   Future<Object?> _jobAnswer(Map<String, Object?> given) async {
@@ -298,6 +301,7 @@ final class FakeStoreHost {
 
   FakeJob _makeJob(String provider, Map<String, Object?> plan) {
     final job = FakeJob('job-${++_jobCount}', provider, store(provider).title, '${plan['action'] ?? 'install'}', plan['version'] as String?);
+    if (namesWaitingJobs) job.waitingFor = jobs.where((each) => each.ended == null).lastOrNull?.title;
     jobs.add(job);
     _changed(job);
     return job;

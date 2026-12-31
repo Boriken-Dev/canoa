@@ -7,7 +7,7 @@ import '../desktop/control_client.dart' show hostWords;
 import '../l10n/app_text.dart';
 import '../selectable.dart';
 import 'job_question.dart';
-import 'programs_view.dart' show ProgressDialog;
+import 'programs_view.dart' show ProgressDialog, jobWaitingText;
 import 'store_jobs.dart';
 import 'store_update_all.dart' show UpdateAllRun, UpdatePhase;
 import 'store_update_all_view.dart' show openUpdateAll;
@@ -20,7 +20,8 @@ import 'store_update_all_view.dart' show openUpdateAll;
 String jobTitle(BuildContext context, StoreJob job) =>
     context.t(switch (job.action) { 'update' => 'tasks.update', 'uninstall' => 'tasks.uninstall', _ => 'tasks.install' }, {'name': job.title});
 
-String _stateWord(BuildContext context, StoreJob job) => context.t('tasks.${job.state}');
+String _stateWord(BuildContext context, StoreJob job) =>
+    job.queued && job.waitingFor != null ? jobWaitingText(context, job.waitingFor) : context.t('tasks.${job.state}');
 
 /// The button at the rail's foot: nothing while the host has no job to show, else a count of what runs or waits and a thin bar for the
 /// one running. Opens [showTasks].
@@ -317,7 +318,8 @@ class _JobDialogState extends State<JobDialog> {
           child: SingleChildScrollView(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
               Text(_stateWord(context, job), key: const Key('job-state')),
-              if (job.queued) Padding(padding: const EdgeInsets.only(top: 8), child: Text(context.t('store.job_waiting'), key: const Key('job-queued'))),
+              if (job.queued && job.waitingFor == null)
+                Padding(padding: const EdgeInsets.only(top: 8), child: Text(jobWaitingText(context, null), key: const Key('job-queued'))),
               if (job.active) Padding(padding: const EdgeInsets.only(top: 8), child: LinearProgressIndicator(key: const Key('job-bar'), value: job.queued ? 0 : job.fraction)),
               const SizedBox(height: 8),
               ConstrainedBox(

@@ -438,6 +438,7 @@ final class ProgramRun extends ChangeNotifier {
 
   /// Where the job stands: `queued` while others are ahead of it, then `running`, then how it ended.
   String? state;
+  String? waitingFor;
   final _jobKnown = Completer<String>();
   Future<void> Function(String id)? _stopJob;
   Future<void> Function(String id, Map<String, Object?> answer)? _answerJob;
@@ -451,9 +452,10 @@ final class ProgramRun extends ChangeNotifier {
   Future<void> get named => _jobKnown.future.then<void>((_) {});
 
   /// Takes the state the host's list says, so a dialog that is open follows it.
-  void setState(String next) {
-    if (state == next) return;
+  void setState(String next, {String? waitingFor}) {
+    if (state == next && this.waitingFor == waitingFor) return;
     state = next;
+    this.waitingFor = waitingFor;
     notifyListeners();
   }
 
@@ -513,6 +515,7 @@ final class ProgramRun extends ChangeNotifier {
       final row = _map(params['job']);
       if (_text(row['id']) case final id?) {
         _named(id, _text(row['state']));
+        waitingFor = _text(row['waiting_for']);
         question = ProgramAsk.parse(row['question']);
         notifyListeners();
       }

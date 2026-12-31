@@ -154,6 +154,7 @@ fn a_job_row_names_every_member_with_the_ones_not_yet_known_as_null() {
         action: "install".to_owned(),
         version: None,
         state: JobState::Waiting,
+        waiting_for: None,
         progress: None,
         lines: vec!["working".to_owned()],
         result: None,
@@ -172,7 +173,7 @@ fn a_job_row_names_every_member_with_the_ones_not_yet_known_as_null() {
         wire,
         json!({
             "id": "job-1", "revision": 3, "provider": "tool_store", "program": "tool", "title": "Tool",
-            "action": "install", "version": null, "state": "waiting", "progress": null, "lines": ["working"],
+            "action": "install", "version": null, "state": "waiting", "waiting_for": null, "progress": null, "lines": ["working"],
             "result": null, "question": {"title": "Login", "schema": {"type": "object"}}, "error": null,
             "created": 10, "started": 11, "ended": null,
         })
