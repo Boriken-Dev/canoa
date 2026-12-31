@@ -41,7 +41,7 @@ A higher layer is merged over the lower ones, key by key:
 
 - A key in a higher layer replaces the same key below it, and tables merge by key.
 - Arrays replace whole, never element by element.
-- Named entries replace whole, by name, never key by key: `[host.agents.NAME]`, `[host.providers.NAME]`, `[host.tools.NAME]`, `[host.profiles.NAME]`, `[host.accounts.NAME]`, `[host.account_providers.ID]`, `[host.pools.NAME]`, `[host.environments.NAME]`, `[agents.NAME]`, `[profile.mcp.NAME]`, `[profile.skills.NAME]`, `[profile.env.NAME]`, `[overlays]` entries and each Store type's `[store.TYPE.catalogs.LABEL]`. A higher `[agents.Claude]` therefore drops a lower one's `[agents.Claude.profile]`.
+- Named entries replace whole, by name, never key by key: `[host.agents.NAME]`, `[host.providers.NAME]`, `[host.tools.NAME]`, `[host.profiles.NAME]`, `[host.accounts.NAME]`, `[host.account_providers.ID]`, `[host.pools.NAME]`, `[host.environments.NAME]`, `[agents.NAME]`, `[profile.mcp.NAME]`, `[profile.skills.NAME]`, `[profile.env.NAME]`, `[secrets.providers.NAME]`, `[overlays]` entries and each Store type's `[store.TYPE.catalogs.LABEL]`. A higher `[agents.Claude]` therefore drops a lower one's `[agents.Claude.profile]`.
 - A layer cannot remove a key a lower one sets: a null in YAML or JSON is the same as leaving the key out.
 - Relative `library` and `source` paths, and the `overlays/` folder, are taken from the directory of your own file.
 
@@ -1135,6 +1135,13 @@ keep = "close"            # what this entry gives stays until {{ name }} closes,
 command = "bw"
 [secrets.providers.work.from]
 session = { entry = "form", name = "bw_session" }   # the key that opens the vault is a secret you gave {{ name }}, never written here
+```
+
+`[secrets]` is read from every [layer of {{ config_file }}](#how-layers-merge), so the installed copy or the system's file can set up vaults for everyone, and a running host follows a change of any of them. The layers merge key by key, your own file winning, and a `[secrets.providers.NAME]` of a higher layer replaces the lower one whole. The Secrets section says which vaults come from another layer ("From …") and which of yours replace one ("Overrides …", with **Reset**). A vault of another layer has a switch: turning it off writes `enabled = false` under its name in your own file, and nothing else; turning it on takes that line out again. While a vault is off, a line of `names`, `default`, `store` or `accounts` that names it counts as not written, so its names are asked of whoever answers otherwise. The other files are never written.
+
+```toml
+[secrets.providers.work]
+enabled = false           # in your own file: the work vault another layer sets up is not used
 ```
 
 **Bitwarden** is a provider that ships in {{ name }}, written as a script that {{ name }} runs itself, so there is nothing to build. It reads an item of your vault by name through Bitwarden's own `bw` command, which the Store installs if you have none (Store, Secret providers), so `bw` has to be signed in (`bw login`). Point a name or the default at it and take the key `bw unlock --raw` prints from another provider, such as the form, as the secret `bw_session`:
