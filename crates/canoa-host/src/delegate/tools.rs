@@ -25,7 +25,8 @@ use coqui_acp_api::mcp::{ToolCall, ToolInfo, ToolList, ToolResult};
 use serde_json::{Map, Value, json};
 
 use super::agent::DelegationAgent;
-use super::{Engine, Session, Who, person};
+use super::{Engine, SERVER_NAME, Session, Who, person};
+use crate::profile::hosted::text_block;
 
 /// What `delegate_targets` takes.
 #[derive(FromValue, Schema, Debug, Default)]
@@ -128,6 +129,33 @@ fn delegate_schema(sources: &[String], roles: &[String]) -> Result<SchemaDoc, St
     }
     schema.remove_property("contextId");
     Ok(schema)
+}
+
+/// What a session given these tools is told, once: when to use them rather than a subagent built into its agent.
+pub(super) fn guidance() -> String {
+    format!(
+        "This session can hand work to other agents with the tools of the `{SERVER_NAME}` MCP server. Use `delegate_task` \
+         instead of a built-in subagent when the work should run on another agent, model, account or machine, or when the \
+         user should be able to follow it and stop it. `delegate_targets` lists what you may hand it to and `task_status` \
+         reads the result. Your built-in subagents stay available for everything else."
+    )
+}
+
+/// Puts [`guidance`] after what the person wrote in the first prompt of a session whose agent takes no system prompt:
+/// whether it did. The person's words stay first, where the agent reads a command and names the conversation. A prompt that
+/// is a command, as `said` shows, is left as it is, so nothing is read as its argument, and the next is told.
+pub(super) fn tell(session: &Session, said: &str, request: &mut Value) -> bool {
+    let Some(prompt) = request
+        .pointer_mut("/params/prompt")
+        .and_then(Value::as_array_mut)
+    else {
+        return false;
+    };
+    if said.trim_start().starts_with('/') || !session.untold.swap(false, Ordering::SeqCst) {
+        return false;
+    }
+    prompt.push(text_block(&guidance()));
+    true
 }
 
 /// The tools and their input, as `tools/list` answers.

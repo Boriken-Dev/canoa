@@ -62,7 +62,9 @@ pub(crate) use overlays::{harness_identity, harness_version, host_variables};
 pub(crate) use overlays::{
     installed_overlay_digest, os as overlay_os, read_overlay_tree, same_digest,
 };
-pub(crate) use parts::{Written, merge_json, plugin_meta};
+pub(crate) use parts::{
+    Written, add_system_text, merge_json, plugin_meta, takes_system_prompt, text_block,
+};
 #[cfg_attr(
     not(test),
     allow(unused_imports, reason = "re-exported for hosted submodules and tests")

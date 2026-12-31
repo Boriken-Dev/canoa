@@ -662,6 +662,8 @@ pub(crate) struct Session {
     pub(crate) prepared: Mutex<Vec<(String, context::Bundle)>>,
     /// Set for a run's own session, which has no parent to follow and no person on a connection to ask.
     pub(crate) run: OnceLock<run::RunRule>,
+    /// Set while the agent, which takes no system prompt, has yet to be told of the tools in a prompt.
+    untold: AtomicBool,
 }
 
 impl Session {
@@ -845,6 +847,8 @@ struct ConnState {
     sessions: Vec<Arc<Session>>,
     /// The name the agent gave itself in `initialize`, which says its harness.
     reported: Option<String>,
+    /// The agent takes a system prompt with a new session.
+    system_prompt: bool,
 }
 
 /// One client connection that may delegate: what it is, the sessions that hold a bearer, and the messages the host adds to its
@@ -1171,7 +1175,11 @@ impl Conn {
                     .and_then(Value::as_str)
                     .and_then(|id| self.session(id))
                 {
-                    lock(&session.record).person(&context::prompt_text(&value["params"]));
+                    let said = context::prompt_text(&value["params"]);
+                    lock(&session.record).person(&said);
+                    if tools::tell(&session, &said, &mut value) {
+                        return serde_json::to_vec(&value).ok().or(Some(message));
+                    }
                 }
             }
             ("session/cancel", _) => {
@@ -1263,6 +1271,15 @@ impl Conn {
         };
         servers.retain(|server| server.get("name").and_then(Value::as_str) != Some(SERVER_NAME));
         servers.push(entry);
+        // An agent the host leaves every server out of has no tools to be told of.
+        let harness = crate::profile::hosted::harness_identity(None, &self.info.entry);
+        if self.engine.config.guidance && !crate::vendors::takes_no_mcp(harness) {
+            if state.system_prompt {
+                crate::profile::hosted::add_system_text(params, &tools::guidance(), usize::MAX);
+            } else {
+                session.untold.store(true, Ordering::SeqCst);
+            }
+        }
         state.sessions.push(Arc::clone(&session));
         if state.pending.len() < MAX_PENDING {
             state.pending.insert(
@@ -1329,6 +1346,8 @@ impl Conn {
                     .map(str::to_owned);
                 state.http = takes.http;
                 state.stdio = takes.stdio;
+                state.system_prompt =
+                    crate::profile::hosted::takes_system_prompt(result, &self.info.entry);
             }
             (
                 Some(Pending::Open {
@@ -1574,6 +1593,7 @@ impl Engine {
                 record: Mutex::new(context::Record::default()),
                 prepared: Mutex::new(Vec::new()),
                 run: OnceLock::new(),
+                untold: AtomicBool::new(false),
             }
         })
     }
@@ -1660,6 +1680,9 @@ impl Delegation {
                     "non-default: host.delegate.{setting} is {value}, default {default}"
                 );
             }
+        }
+        if !config.guidance {
+            tracing::info!("non-default: host.delegate.guidance is false, default true");
         }
         if let Some(sources) = &config.sources {
             tracing::info!(

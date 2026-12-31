@@ -1526,6 +1526,9 @@ pub struct DelegateConfig {
     /// `background_ask_seconds`: how long the background work a task waits for says nothing before the host asks the task's
     /// agent whether it still waits.
     pub background_ask_seconds: u64,
+    /// `guidance`: whether a session given the delegation tools is told, once, when to use them in place of a subagent built
+    /// into its agent. It refuses and redirects nothing: the agent's own subagents stay available.
+    pub guidance: bool,
 }
 
 impl DelegateConfig {
@@ -1568,6 +1571,7 @@ impl Default for DelegateConfig {
             wait_seconds: Self::DEFAULT_WAIT_SECONDS,
             dial_seconds: Self::DEFAULT_DIAL_SECONDS,
             background_ask_seconds: Self::DEFAULT_BACKGROUND_ASK_SECONDS,
+            guidance: true,
         }
     }
 }

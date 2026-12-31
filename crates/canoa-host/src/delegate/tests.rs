@@ -419,6 +419,127 @@ fn the_parents_mode_is_followed_from_what_the_host_relays() {
     assert_eq!(session.mode().as_deref(), Some("manual"));
 }
 
+/// A connection to the agent `entry`, whose `initialize` answer takes MCP over HTTP and `capabilities` besides, with its first
+/// session opened as `params`: what a stand-in for that agent gets.
+fn told(
+    entry: &str,
+    mut capabilities: Value,
+    config: DelegateConfig,
+    params: Value,
+) -> (Arc<super::Conn>, Value) {
+    let conn = engine(config).connect(ConnInfo {
+        entry: entry.to_owned(),
+        ..info(false, 0)
+    });
+    capabilities["mcpCapabilities"] = json!({"http": true});
+    conn.peek(&initialize(true));
+    assert!(conn.client_said(initialize(true)).is_some());
+    conn.agent_said(&bytes(&json!({"jsonrpc": "2.0", "id": 1,
+        "result": {"protocolVersion": 1, "agentCapabilities": capabilities}})));
+    let sent = conn
+        .client_said(bytes(
+            &json!({"jsonrpc": "2.0", "id": 2, "method": "session/new", "params": params}),
+        ))
+        .expect("it passes");
+    conn.agent_said(&opened(2, "s1", "manual"));
+    let sent: Value = serde_json::from_slice(&sent).expect("JSON");
+    (conn, sent["params"].clone())
+}
+
+/// The blocks of a prompt of `text`, as the agent gets them.
+fn prompted(conn: &Arc<super::Conn>, id: u64, text: &str) -> Vec<Value> {
+    let sent = conn
+        .client_said(bytes(
+            &json!({"jsonrpc": "2.0", "id": id, "method": "session/prompt",
+                "params": {"sessionId": "s1", "prompt": [{"type": "text", "text": text}]}}),
+        ))
+        .expect("it passes");
+    serde_json::from_slice::<Value>(&sent).expect("JSON")["params"]["prompt"]
+        .as_array()
+        .cloned()
+        .expect("blocks")
+}
+
+/// The stand-ins: the entry of each agent and what its `initialize` says it takes beside MCP. Claude Code, Codex and
+/// Antigravity take a system prompt, each their own way; Grok takes none.
+fn stand_ins() -> [(&'static str, Value, bool); 4] {
+    [
+        ("Claude", json!({"sessionCapabilities": {"systemPrompt": {}}}), true),
+        ("Codex", json!({"sessionCapabilities": {"systemPrompt": {}}}), true),
+        (
+            "Antigravity",
+            json!({"_meta": {"antigravity": {"systemPrompt": {"append": true}}}}),
+            true,
+        ),
+        ("Grok", json!({}), false),
+    ]
+}
+
+#[test]
+fn a_session_given_the_tools_is_told_once_when_to_use_them_by_the_way_its_agent_takes_text() {
+    let says = |block: &Value| {
+        let text = block["text"].as_str().unwrap_or("");
+        for part in ["delegate_task", "account", "machine", "built-in subagents stay"] {
+            assert!(text.contains(part), "{part}: {text:?}");
+        }
+    };
+    for (entry, capabilities, system_prompt) in stand_ins() {
+        let (conn, params) = told(entry, capabilities, DelegateConfig::default(), json!({"cwd": "/work"}));
+        assert_eq!(params["mcpServers"][0]["name"], SERVER_NAME, "{entry}");
+        if system_prompt {
+            assert_eq!(params["systemPrompt"]["mode"], "append", "{entry}: {params}");
+            let content = params["systemPrompt"]["content"].as_array().expect(entry);
+            assert_eq!(content.len(), 1, "{entry}");
+            says(&content[0]);
+            assert_eq!(prompted(&conn, 3, "hello").len(), 1, "{entry}: told already");
+        } else {
+            assert!(params.get("systemPrompt").is_none(), "{entry}: {params}");
+            // A command goes alone, so nothing is read as its argument; the next prompt tells.
+            assert_eq!(prompted(&conn, 3, "/help").len(), 1, "{entry}");
+            let blocks = prompted(&conn, 4, "hello");
+            assert_eq!(blocks.len(), 2, "{entry}: {blocks:?}");
+            assert_eq!(blocks[0]["text"], "hello", "{entry}: the person's words stay first");
+            says(&blocks[1]);
+            assert_eq!(prompted(&conn, 5, "again").len(), 1, "{entry}: told once");
+        }
+    }
+    // What the profile gives the session stays first.
+    let own = json!({"cwd": "/work", "systemPrompt": {"mode": "append", "content": [{"type": "text", "text": "rules"}]}});
+    let (_conn, params) = told(
+        "Claude",
+        json!({"sessionCapabilities": {"systemPrompt": {}}}),
+        DelegateConfig::default(),
+        own,
+    );
+    let content = params["systemPrompt"]["content"].as_array().expect("content");
+    assert_eq!(content.len(), 2, "{params}");
+    assert_eq!(content[0]["text"], "rules");
+    says(&content[1]);
+}
+
+#[test]
+fn the_guidance_switch_and_an_agent_that_takes_no_server_leave_a_session_untold() {
+    let off = DelegateConfig {
+        guidance: false,
+        ..DelegateConfig::default()
+    };
+    for (entry, capabilities, _) in stand_ins() {
+        let (conn, params) = told(entry, capabilities, off.clone(), json!({"cwd": "/work"}));
+        assert_eq!(params["mcpServers"][0]["name"], SERVER_NAME, "{entry}: the tools are still given");
+        assert!(params.get("systemPrompt").is_none(), "{entry}: {params}");
+        assert_eq!(prompted(&conn, 3, "hello").len(), 1, "{entry}");
+    }
+    // The host leaves every server out of Pi's session, so there are no tools to tell of.
+    let (conn, params) = told(
+        "Pi",
+        json!({"sessionCapabilities": {"systemPrompt": {}}}),
+        DelegateConfig::default(),
+        json!({"cwd": "/work"}),
+    );
+    assert!(params.get("systemPrompt").is_none(), "{params}");
+    assert_eq!(prompted(&conn, 3, "hello").len(), 1);
+}
+
 #[test]
 fn the_host_asks_the_person_on_the_connection_and_the_answer_is_not_the_agents() {
     let engine = engine(DelegateConfig::default());
@@ -536,7 +657,7 @@ fn the_settings_default_to_the_documented_values_and_refuse_what_they_do_not_kno
     assert_eq!(none.delegate, DelegateConfig::default());
     let text = "[host.delegate]\nenabled = false\nsources = [\"a\", \"b\"]\nroles = [\"planner\"]\nmax_children = 2\nmax_running = 3\nmax_depth = 0\n\
                 task_bytes = 10\nresult_bytes = 20\nhistory_bytes = 30\ncontext_bytes = 40\nwait_seconds = 900\ndial_seconds = 45\n\
-                background_ask_seconds = 75\n";
+                background_ask_seconds = 75\nguidance = false\n";
     let set = Config::from_str_in(text, std::path::Path::new("."))
         .expect("parses")
         .delegate;
@@ -557,6 +678,7 @@ fn the_settings_default_to_the_documented_values_and_refuse_what_they_do_not_kno
             wait_seconds: 900,
             dial_seconds: 45,
             background_ask_seconds: 75,
+            guidance: false,
         }
     );
     let defaults = DelegateConfig::default();

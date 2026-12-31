@@ -759,12 +759,7 @@ pub(super) fn parts_with(
     let mut instruction_file_out: Option<(String, Vec<u8>)> = None;
     // The layers and sources of the context an instruction file carries, reported once its write is known.
     let mut instruction_from = Vec::new();
-    let preset_context = harness
-        .and_then(|aos| {
-            crate::vendors::by_aos(aos).map(|v| crate::bundled::context_delivery(v.agent))
-        })
-        .or_else(|| harness.map(crate::bundled::context_delivery))
-        .unwrap_or(canoa::preset::ContextDelivery::STANDARD);
+    let preset_context = delivery(harness);
     if !texts.is_empty() {
         let taken = takes.system_prompt(preset_context.system_prompt_capability);
         let has_context_blocker = not_taken(harness, |vendor| vendor.context_not_taken()).is_some();
@@ -1311,6 +1306,51 @@ fn access_items(
     items
 }
 
+/// A content block of text, as a prompt and a system prompt hold it.
+pub(crate) fn text_block(text: &str) -> Value {
+    json!({"type": "text", "text": text})
+}
+
+/// Adds `text` to the system prompt a session request asks to have appended: the block at `at` among those it holds, or
+/// after them when they are fewer.
+pub(crate) fn add_system_text(params: &mut Map<String, Value>, text: &str, at: usize) {
+    let block = text_block(text);
+    match params
+        .get_mut("systemPrompt")
+        .and_then(Value::as_object_mut)
+    {
+        Some(prompt) => match prompt.get_mut("content").and_then(Value::as_array_mut) {
+            Some(content) => content.insert(at.min(content.len()), block),
+            None => {
+                prompt.insert("content".to_owned(), json!([block]));
+            }
+        },
+        None => {
+            params.insert(
+                "systemPrompt".to_owned(),
+                json!({"mode": "append", "content": [block]}),
+            );
+        }
+    }
+}
+
+/// How the agent of the harness `harness` takes the text a session starts with.
+fn delivery(harness: Option<&str>) -> canoa::preset::ContextDelivery {
+    harness
+        .and_then(|aos| {
+            crate::vendors::by_aos(aos).map(|v| crate::bundled::context_delivery(v.agent))
+        })
+        .or_else(|| harness.map(crate::bundled::context_delivery))
+        .unwrap_or(canoa::preset::ContextDelivery::STANDARD)
+}
+
+/// Whether the agent of the entry `entry`, answering `initialize` with `result`, takes a system prompt with a new session.
+pub(crate) fn takes_system_prompt(result: &Value, entry: &str) -> bool {
+    let (takes, reported) = described(result);
+    let harness = super::overlays::harness_of(reported, entry);
+    takes.system_prompt(delivery(harness).system_prompt_capability)
+}
+
 /// Adds `parts` to a session request's `params`. A client's MCP server may not take a name the profile holds.
 pub(super) fn add_parts(params: &mut Map<String, Value>, parts: &Parts) -> Result<(), String> {
     let servers = params.entry("mcpServers").or_insert_with(|| json!([]));
@@ -1328,24 +1368,7 @@ pub(super) fn add_parts(params: &mut Map<String, Value>, parts: &Parts) -> Resul
     servers.extend(parts.servers.iter().cloned());
     let project = params.get("cwd").and_then(Value::as_str).map(str::to_owned);
     if let Some(text) = parts.system_prompt_for(project.as_deref())? {
-        let block = json!({"type": "text", "text": text});
-        match params
-            .get_mut("systemPrompt")
-            .and_then(Value::as_object_mut)
-        {
-            Some(prompt) => match prompt.get_mut("content").and_then(Value::as_array_mut) {
-                Some(content) => content.insert(0, block),
-                None => {
-                    prompt.insert("content".to_owned(), json!([block]));
-                }
-            },
-            None => {
-                params.insert(
-                    "systemPrompt".to_owned(),
-                    json!({"mode": "append", "content": [block]}),
-                );
-            }
-        }
+        add_system_text(params, &text, 0);
     }
     if !parts.directories.is_empty() {
         let more = params
