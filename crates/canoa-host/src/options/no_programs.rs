@@ -1,4 +1,4 @@
-//! A process starter that starts nothing, for a reading that must not run the agent's program.
+//! A process starter that starts nothing and writes nothing, for a reading that must not run the agent's program.
 
 use alloc::sync::Arc;
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -10,13 +10,14 @@ use coqui_acp_api::{
     FileInfo, HarnessNotice, ProcessSpawner, SecretBytes, SpawnSpec, SpawnedProcess, SpawnerInfo,
 };
 
-/// The files and notices of the starter it stands before; every start is refused and remembered.
+/// The files it may read and the notices of the starter it stands before. Every start is refused and remembered, and so is every
+/// file written: a provider lays an account's login only for a program it is about to start.
 struct NoPrograms {
     inner: Object<dyn ProcessSpawner>,
     asked: Arc<AtomicBool>,
 }
 
-/// `inner` with every start refused, and what turns true once one was asked for.
+/// `inner` with every start and every written file refused, and what turns true once one was asked for.
 pub(super) fn no_programs(
     inner: Object<dyn ProcessSpawner>,
 ) -> (Object<dyn ProcessSpawner>, Arc<AtomicBool>) {
@@ -26,6 +27,16 @@ pub(super) fn no_programs(
         asked: Arc::clone(&asked),
     };
     (refusing.into_object(), asked)
+}
+
+impl NoPrograms {
+    fn refused<T>(&self) -> Result<T, ProviderError> {
+        self.asked.store(true, Ordering::SeqCst);
+        Err(ProviderError::new(
+            Status::GUATIAO_ERR_UNSUPPORTED,
+            "no program is started for this reading",
+        ))
+    }
 }
 
 impl ProcessSpawnerWrapper for NoPrograms {
@@ -40,20 +51,11 @@ impl ProcessSpawnerWrapper for NoPrograms {
     }
 
     fn spawn(&self, _: SpawnSpec) -> Result<Object<dyn SpawnedProcess>, ProviderError> {
-        self.asked.store(true, Ordering::SeqCst);
-        Err(ProviderError::new(
-            Status::GUATIAO_ERR_UNSUPPORTED,
-            "no program is started for this reading",
-        ))
+        self.refused()
     }
 
-    fn write_file(
-        &self,
-        path: &str,
-        bytes: Secret<SecretBytes>,
-        private: bool,
-    ) -> Result<(), ProviderError> {
-        self.inner.write_file(path, bytes, private)
+    fn write_file(&self, _: &str, _: Secret<SecretBytes>, _: bool) -> Result<(), ProviderError> {
+        self.refused()
     }
 
     fn read_file(&self, path: &str, max_bytes: u64) -> Result<Secret<SecretBytes>, ProviderError> {

@@ -425,6 +425,8 @@ pub(crate) type Answer = Arc<std::sync::Mutex<Result<ModelListing, String>>>;
 pub(crate) struct Behaviour {
     /// Its logins are replaced when used.
     rotates: bool,
+    /// Its usage is asked of a program, which is given the login as a file and replaces it.
+    renews: bool,
     /// While set, it lists by starting a program first, as an agent's own provider does.
     starts: AtomicBool,
     /// How often its list was asked.
@@ -466,6 +468,7 @@ impl coqui_acp_api::AccountProvider for ScriptedModels {
         let mut kind = coqui_acp_api::AccountKindInfo::new(self.kind, "Scripted")
             .provides([coqui_acp_api::standard::ANTHROPIC_API]);
         kind.rotates = self.behaviour.rotates;
+        kind.state_dir = self.behaviour.renews;
         kind.settings = <ScriptedSettings as coqui_acp_api::guatiao::Schema>::schema()
             .expect("a derived schema builds");
         offer.kinds = vec![kind];
@@ -517,11 +520,24 @@ impl coqui_acp_api::AccountProvider for ScriptedModels {
 
     fn usage(
         &self,
-        _: coqui_acp_api::AccountUsageQuery,
-        _: Object<dyn ProcessSpawner>,
-        _: Object<dyn coqui_acp_api::AccountKeeper>,
+        query: coqui_acp_api::AccountUsageQuery,
+        spawner: Object<dyn ProcessSpawner>,
+        keeper: Object<dyn coqui_acp_api::AccountKeeper>,
     ) -> Result<coqui_acp_api::AccountUsage, ProviderError> {
-        Ok(coqui_acp_api::AccountUsage::unsupported("stand-in"))
+        if !self.behaviour.renews {
+            return Ok(coqui_acp_api::AccountUsage::unsupported("stand-in"));
+        }
+        let login =
+            coqui_acp_api::guatiao::Secret::new(coqui_acp_api::SecretBytes::new(b"login".to_vec()));
+        spawner.write_file("login.json", login, true)?;
+        self.behaviour.calls.fetch_add(1, Ordering::SeqCst);
+        keeper.renewed(coqui_acp_api::AccountRenewal::new(
+            query.account.id.clone(),
+            query.account.revision,
+            1,
+            Credentials::from_iter([("api_key", "k-renewed")]),
+        ))?;
+        Ok(coqui_acp_api::AccountUsage::new())
     }
 
     fn signed_in(
@@ -1009,6 +1025,44 @@ fn the_machines_own_login_is_not_started_again_for_a_list_just_read() {
     crate::setup::changed();
     assert!(list(t0 + 100).listing.known);
     assert_eq!(behaviour.calls(), 1);
+}
+
+#[test]
+fn a_usage_reading_that_runs_a_program_holds_the_account_and_keeps_the_login_it_renews() {
+    let behaviour = Arc::new(Behaviour {
+        rotates: true,
+        renews: true,
+        ..Behaviour::default()
+    });
+    let id = "id-scripted-renews";
+    let (_dir, config, store, _answer, _guard) = scripted_with(
+        "scripted-renews",
+        id,
+        Ok(ModelListing::of(vec![ModelInfo::new("model-alpha")])),
+        Arc::clone(&behaviour),
+    );
+    let read = || super::usage_at(&config, "gw", &store, &Endpoints::default());
+    let key = || {
+        let record = store.load(id).expect("read").expect("a login");
+        record
+            .parts
+            .get("api_key")
+            .map(|part| part.expose().clone())
+    };
+
+    // Another short use of the account keeps the reading out: its end takes the login's file away.
+    let chat = held_by_a_chat(&config, &store);
+    let refused = read().expect_err("in use");
+    assert!(refused.contains("in use"), "{refused}");
+    assert_eq!(behaviour.calls(), 0);
+    drop(chat);
+
+    let report = read().expect("a report");
+    assert_eq!(report["supported"], serde_json::json!(true), "{report}");
+    assert_eq!(behaviour.calls(), 1);
+    assert_eq!(key().as_deref(), Some("k-renewed"));
+    // Nothing holds it afterwards.
+    drop(held_by_a_chat(&config, &store));
 }
 
 #[test]

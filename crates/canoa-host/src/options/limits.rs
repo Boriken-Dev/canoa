@@ -1,11 +1,13 @@
 //! An account's plan limits, read with the account's own credential and no session: the harness's account provider is given the
-//! account's grant and answers the windows the plan has used. Claude and Codex read; Grok and Pi answer that they offer none.
+//! account's grant and answers the windows the plan has used. Claude's and Codex's ask their service; Grok's asks its program,
+//! which may renew the login meanwhile, so the account is held while it runs; Pi's answers that it offers none.
 //!
 //! The credential leaves the host in one request: the account provider's own, to the provider's own endpoint (Claude's OAuth
 //! API, the ChatGPT backend or the account's `chatgpt_base_url`). A login whose access token has expired is renewed through the
 //! account provider's `renew`, stored as any renewal is, and read once more.
 
 use alloc::string::{String, ToString};
+use core::sync::atomic::Ordering;
 
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::guatiao::{Secret, Status};
@@ -15,7 +17,7 @@ use coqui_acp_api::{
 };
 use coqui_acp_harness::LocalSpawner;
 
-use crate::accounts::NoAccounts;
+use crate::accounts::{NoAccounts, Refusal};
 use crate::config::AccountConfig;
 use crate::kind;
 
@@ -101,40 +103,80 @@ fn read_account(
             })
             .map_err(|error| why(&error));
     }
-    let grant = built
-        .read_account(name)
-        .map_err(|why| why.client_reason())?;
-    let report = match ask(provider, &grant) {
+    let report = match ask(built, provider, name) {
         Ok(report) => report,
-        Err(error) if error.status == Status::GUATIAO_ERR_GONE => {
-            let was = why(&error);
+        Err(NoAnswer { ended: true, why }) => {
             renew(built, provider, name)
-                .map_err(|failed| format!("{was}; renewing it failed: {failed}"))?;
-            let grant = built
-                .read_account(name)
-                .map_err(|why| why.client_reason())?;
-            ask(provider, &grant).map_err(|error| why(&error))?
+                .map_err(|failed| format!("{why}; renewing it failed: {failed}"))?;
+            ask(built, provider, name).map_err(|error| error.why)?
         }
-        Err(error) => return Err(why(&error)),
+        Err(error) => return Err(error.why),
     };
     Ok(stamp(report))
 }
 
-/// What the account provider reports for `grant`: its plan's windows, or that it offers none for the kind.
+/// Why an account's usage was not read.
+struct NoAnswer {
+    /// Whether its login has ended, which renewing it may mend.
+    ended: bool,
+    why: String,
+}
+
+impl From<ProviderError> for NoAnswer {
+    fn from(error: ProviderError) -> Self {
+        Self {
+            ended: error.status == Status::GUATIAO_ERR_GONE,
+            why: why(&error),
+        }
+    }
+}
+
+impl From<Refusal> for NoAnswer {
+    fn from(refusal: Refusal) -> Self {
+        Self {
+            ended: false,
+            why: refusal.client_reason(),
+        }
+    }
+}
+
+/// What the account provider reports for the account `name`: its plan's windows, or that it offers none for the kind. A provider
+/// that asks its service is given the login and no more. One that starts its program is asked again with the account held, so a
+/// login the program renews is kept; while a session here runs on the account, that session keeps it.
 fn ask(
+    built: &kind::Harness,
     provider: &alloc::sync::Arc<dyn AccountProvider>,
-    grant: &AccountGrant,
-) -> Result<UsageReport, ProviderError> {
-    let spawner = match &grant.state_dir {
-        Some(dir) => LocalSpawner::new().files(dir),
-        None => LocalSpawner::new(),
+    name: &str,
+) -> Result<UsageReport, NoAnswer> {
+    let grant = built.read_account(name)?;
+    let files = || {
+        match &grant.state_dir {
+            Some(dir) => LocalSpawner::new().files(dir),
+            None => LocalSpawner::new(),
+        }
+        .into_object()
     };
-    let usage = provider.usage(
-        AccountUsageQuery::new(grant.clone()),
-        spawner.into_object(),
-        NoAccounts.into_object(),
-    )?;
-    Ok(report_of(usage))
+    let query = |grant: &AccountGrant| AccountUsageQuery::new(grant.clone());
+    let (reading, asked) = super::no_programs::no_programs(files());
+    let answer = provider.usage(query(&grant), reading, NoAccounts.into_object());
+    if !asked.load(Ordering::SeqCst) {
+        return Ok(report_of(answer?));
+    }
+    let answer = match built.hold_account(name, "usage", false) {
+        Ok(held) => {
+            let connection = built.connection(None, Some(&held), CacheLifetime::Default);
+            provider.usage(
+                query(&held.provider_grant()),
+                connection.spawner,
+                held.keeper(built.plain_source()),
+            )
+        }
+        Err(Refusal::InUse(_)) if built.in_a_session(&grant.id) => {
+            provider.usage(query(&grant), files(), NoAccounts.into_object())
+        }
+        Err(refusal) => return Err(refusal.into()),
+    };
+    Ok(report_of(answer?))
 }
 
 fn report_of(usage: AccountUsage) -> UsageReport {

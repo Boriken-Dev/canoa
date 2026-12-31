@@ -450,6 +450,15 @@ impl Accounts {
         }))
     }
 
+    /// Whether a session here runs on the account `id`, which keeps its login's file and what renews it.
+    pub(crate) fn in_a_session(&self, id: &str) -> bool {
+        self.state().holds.get(id).is_some_and(|hold| {
+            hold.running
+                .iter()
+                .any(|connection| connection.strong_count() > 0)
+        })
+    }
+
     /// Where the login of `account` is, as canoa.cfg says now. While a session here runs on it, it stays where that session has it:
     /// what the session renews belongs there, and nowhere else.
     fn place_of(&self, account: &AccountConfig) -> Place {

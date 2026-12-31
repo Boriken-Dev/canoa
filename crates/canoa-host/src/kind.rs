@@ -814,6 +814,13 @@ impl Harness {
         offer.host.begin(name, config, info, self.runs(), holder)
     }
 
+    /// Whether a session of this host runs on the account `id`.
+    pub(crate) fn in_a_session(&self, id: &str) -> bool {
+        self.accounts
+            .as_ref()
+            .is_some_and(|offer| offer.host.in_a_session(id))
+    }
+
     /// The grant of the account `name`, for a call that only reads with its credential (no lease, nothing started).
     ///
     /// # Errors
