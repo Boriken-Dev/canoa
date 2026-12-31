@@ -77,6 +77,7 @@ fn agent(config: ureq::config::Config) -> Result<ureq::Agent, String> {
             .max_redirects(config.max_redirects())
             .max_redirects_will_error(config.max_redirects_will_error())
             .timeout_global(config.timeouts().global)
+            .user_agent(config.user_agent().clone())
             .middleware(UsageStatus)
             .build()
     } else {
@@ -91,4 +92,26 @@ fn agent(config: ureq::config::Config) -> Result<ureq::Agent, String> {
 pub(crate) fn install() {
     // An error here means it is already installed, with this same function.
     let _ = reader::install_agent(agent);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_usage_reading_keeps_the_name_its_reader_gave() {
+        let config = || {
+            ureq::config::Config::builder()
+                .user_agent("acme/cli/1.2.3")
+                .build()
+        };
+        let before = USAGE_RESPONSE.replace(Some(None));
+        let observed = agent(config());
+        USAGE_RESPONSE.set(before);
+        let observed = observed.expect("an agent");
+        assert_eq!(
+            format!("{:?}", observed.config().user_agent()),
+            format!("{:?}", config().user_agent())
+        );
+    }
 }

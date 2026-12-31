@@ -23,9 +23,9 @@ use canoa::vendor::{
     AccessTarget, AgentVendor, ModeTitle, ModelEffort, SkillsDelivery, SkillsRequest,
     StandardTitle, VendorInfo,
 };
+use coqui_acp_api::LimitHit;
 use coqui_acp_api::guatiao::library::ProviderError;
-use coqui_acp_api::{LimitHit, infer_limit};
-use coqui_acp_harness::Target;
+use coqui_acp_harness::{Target, antigravity};
 
 use canoa::store::recipe::{dotted, measured_platforms, path_has, serves_when};
 
@@ -104,7 +104,7 @@ impl AgentVendor for AgyVendor {
     }
 
     fn limit_notice(&self, said: String) -> Result<Option<LimitHit>, ProviderError> {
-        Ok(quota_notice(&said))
+        Ok(antigravity::limit_notice(&said))
     }
 
     fn model_effort(&self, id: String) -> Result<Option<ModelEffort>, ProviderError> {
@@ -126,74 +126,6 @@ const EFFORTS: [&str; 4] = ["low", "medium", "high", "xhigh"];
 pub(crate) fn model_effort(id: &str) -> Option<ModelEffort> {
     let (model, effort) = id.rsplit_once('-')?;
     (!model.is_empty() && EFFORTS.contains(&effort)).then(|| ModelEffort::new(model, effort))
-}
-
-/// How `agy` starts the reply it writes when the login's quota is used up; it ends that turn as it ends any other.
-const QUOTA_REACHED: &str = "Individual quota reached.";
-/// The sign `agy` sets before it in some turns, with or without the selector that draws it in colour.
-const WARNING: char = '\u{26a0}';
-/// The sentence that follows it.
-const UPGRADE: &str = "Please upgrade your subscription to increase your limits.";
-/// The end of the sentence `agy` 1.6 starts the reply with when one allowance is used up and another is not: `5-hour third-party
-/// usage limit reached.`, the allowance named by its length and its models.
-const LIMIT_REACHED: &str = "usage limit reached.";
-/// The longest name of an allowance before [`LIMIT_REACHED`], in bytes.
-const ALLOWANCE_BYTES: usize = 48;
-/// The advice that follows it: other models, or the wait.
-const ADVICE: (&str, &str) = ("Switch to ", " or wait for your limit to reset.");
-
-/// The limit `said` is `agy`'s own notice of. Only the notice from end to end is one, so a reply that quotes or discusses it
-/// stays a reply.
-fn quota_notice(said: &str) -> Option<LimitHit> {
-    let said = said.trim();
-    let said = said.strip_prefix(WARNING).map_or(said, |said| {
-        said.trim_start_matches('\u{fe0f}').trim_start()
-    });
-    let (words, rest) = match said.strip_prefix(QUOTA_REACHED) {
-        Some(rest) => {
-            let rest = rest.trim_start();
-            (QUOTA_REACHED, rest.strip_prefix(UPGRADE).unwrap_or(rest))
-        }
-        None => (LIMIT_REACHED, after_allowance(said)?),
-    };
-    let rest = rest.trim_start();
-    let length = |text: &str| {
-        !text.is_empty()
-            && text
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || matches!(byte, b'd' | b'h' | b'm' | b's'))
-    };
-    let notice = rest.is_empty()
-        || rest
-            .strip_prefix("Resets in ")
-            .and_then(|rest| rest.strip_suffix('.'))
-            .is_some_and(length);
-    if !notice {
-        return None;
-    }
-    infer_limit(said, &[words])
-}
-
-/// What follows the sentence that says which allowance is used up, and the advice after it.
-fn after_allowance(said: &str) -> Option<&str> {
-    let (allowance, rest) = said.split_once(LIMIT_REACHED)?;
-    // One of a length: `5-hour`, `Weekly`, then the models it is of.
-    let named = allowance.len() <= ALLOWANCE_BYTES
-        && allowance.ends_with(' ')
-        && !allowance.contains(['.', ':', '\n', '`', '"'])
-        && allowance.split(' ').next().is_some_and(|length| {
-            length.ends_with("-hour") || length.eq_ignore_ascii_case("weekly")
-        });
-    if !named {
-        return None;
-    }
-    let rest = rest.trim_start();
-    Some(
-        rest.strip_prefix(ADVICE.0)
-            .and_then(|rest| rest.split_once(ADVICE.1))
-            .filter(|(models, _)| models.len() <= ALLOWANCE_BYTES && !models.contains('\n'))
-            .map_or(rest, |(_, rest)| rest),
-    )
 }
 
 /// Gemini CLI has no crate of its own: Google's agents are described here, so a program that reports itself as `gemini-cli` is
@@ -372,42 +304,5 @@ mod tests {
             Some(core::time::Duration::from_secs(3 * 3600 + 38 * 60 + 15))
         );
         assert_eq!(hit.kind, Some(coqui_acp_api::LimitKind::UsageQuota));
-        for bare in [
-            "Individual quota reached.",
-            "Individual quota reached. Resets in 45m.\n",
-            "\n\u{26a0} Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h38m4s.\n",
-            "\u{26a0}\u{fe0f} Individual quota reached.",
-            "\u{26a0} 5-hour third-party usage limit reached. Switch to Gemini models or wait for your limit to reset. Resets in 4h48m41s.",
-            "Weekly Gemini usage limit reached. Resets in 4d2h.",
-        ] {
-            assert!(
-                AgyVendor
-                    .limit_notice(bare.to_owned())
-                    .expect("answers")
-                    .is_some(),
-                "{bare:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_reply_that_only_mentions_the_quota_is_a_reply() {
-        for said in [
-            "",
-            "The log says: Individual quota reached. Resets in 3h.",
-            "\u{26a0} The log says: Individual quota reached. Resets in 3h.",
-            "Individual quota reached. is what agy prints when the login is used up.",
-            "Individual quota reached. Resets in 3h38m15s. I added a test for that line.",
-            "Individual quota reached. Resets in a while.",
-            "The run ended: 5-hour third-party usage limit reached. Resets in 4h48m41s.",
-            "Your 5-hour third-party usage limit reached. Resets in 4h48m41s.",
-            "5-hour third-party usage limit reached. Switch to Gemini models or wait for your limit to reset. I went on with Gemini.",
-        ] {
-            assert_eq!(
-                AgyVendor.limit_notice(said.to_owned()).expect("answers"),
-                None,
-                "{said:?}"
-            );
-        }
     }
 }
