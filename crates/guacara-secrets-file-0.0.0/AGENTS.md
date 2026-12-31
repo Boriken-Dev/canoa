@@ -4,7 +4,7 @@ Header-file-style reference for the `guacara-secrets-file` crate: every public i
 gotchas, so the crate can be used without reading its source. It ships inside the package and is self-contained.
 Development documentation lives with the source at <https://github.com/Boriken-Dev/guacara>.
 
-No Cargo features. MSRV 1.89, edition 2024. Depends on `guacara-api`, `guacara-sealed`, `base64` and `zeroize`. The
+No Cargo features. MSRV 1.89, edition 2024. Depends on `guacara-api`, `guacara-sealed`, `base64`, `getrandom`, `web-time` and `zeroize`. The
 crate forbids `unsafe`. The crate root exports everything below; there are no public modules.
 
 ```rust

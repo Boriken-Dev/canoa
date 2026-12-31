@@ -39,7 +39,7 @@ pub use error::Error;
 pub use identity::Identity;
 pub use message::Asking;
 #[cfg(not(target_family = "wasm"))]
-pub use pair::{Shown, pair_answer, pair_join};
+pub use pair::{Shown, pair_answer, pair_answer_over, pair_join, pair_join_over};
 #[cfg(not(target_family = "wasm"))]
 pub use server::{Serving, serve, serve_door, serve_link};
 #[cfg(not(target_family = "wasm"))]

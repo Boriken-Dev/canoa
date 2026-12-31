@@ -1,0 +1,19 @@
+# What a build on Windows fetches besides the sources of `pins`, in the same form. A name ending in a processor's is
+# taken only on a computer with that processor. Nothing else is taken from the computer but its own curl and tar.
+
+# The compiler and its runtime, as in `pins`, with the shell (busybox), GNU make and the tools' licences inside.
+llvm-mingw-x86_64   20261215 tool Apache-2.0-WITH-LLVM-exception 3a8a99a53ba23f48e8f9c41214e3170a97aeb1b0b7d9dd2eb4e2c514669a2797 https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-x86_64.zip - -
+llvm-mingw-aarch64  20261215 tool Apache-2.0-WITH-LLVM-exception 229e7ee3a76c1a8a1814691508bbd1671976262f7b63b9c260aeac3bad047bc6 https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-aarch64.zip - -
+
+# meson and what the sources' scripts import. The Python inside llvm-mingw has no zlib, which meson needs.
+python-x86_64       3.13.17  tool PSF-2.0 dce409744b088f94c6e37ba41f8100c384c27e029e843237364c602d30d475e5 https://api.nuget.org/v3-flatcontainer/python/3.13.17/python.3.13.17.nupkg - -
+python-aarch64      3.13.17  tool PSF-2.0 aaa8c60c0adffde214ebd13e19bd79289aedb6452b4883eb08a59592c008456b https://api.nuget.org/v3-flatcontainer/pythonarm64/3.13.17/pythonarm64.3.13.17.nupkg - -
+meson               1.7.0    tool Apache-2.0 08efbe84803eed07f863b05092d653a9d348f7038761d900412fddf56deb0284 https://github.com/mesonbuild/meson/releases/download/1.7.0/meson-1.7.0.tar.gz - -
+jinja2              3.1.6    tool BSD-3-Clause 0137fb05990d35f1275a587e9aee6d56da821fc83491a0fb838183be43f66d6d https://github.com/pallets/jinja/releases/download/3.1.6/jinja2-3.1.6.tar.gz - -
+markupsafe          3.0.2    tool BSD-3-Clause ee55d3edf80167e48ea11a923c7386f4669df67d7994554387f84e7d8b0a2bf0 https://github.com/pallets/markupsafe/releases/download/3.0.2/markupsafe-3.0.2.tar.gz - -
+
+# ninja, nasm for x86-64 assembly, and pkg-config, which is built here.
+ninja-x86_64        1.12.1   tool Apache-2.0 f550fec705b6d6ff58f2db3c374c2277a37691678d6aba463adcbb129108467a https://github.com/ninja-build/ninja/releases/download/v1.12.1/ninja-win.zip - -
+ninja-aarch64       1.12.1   tool Apache-2.0 79c96a50e0deafec212cfa85aa57c6b74003f52d9d1673ddcd1eab1c958c5900 https://github.com/ninja-build/ninja/releases/download/v1.12.1/ninja-winarm64.zip - -
+nasm                2.16.03  tool BSD-2-Clause 3ee4782247bcb874378d02f7eab4e294a84d3d15f3f6ee2de2f47a46aa7226e6 https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/win64/nasm-2.16.03-win64.zip - -
+pkgconf             2.3.0    tool ISC 3a9080ac51d03615e7c1910a0a2a8df08424892b5f13b0628a204d3fcce0ea8b https://distfiles.ariadne.space/pkgconf/pkgconf-2.3.0.tar.xz - -

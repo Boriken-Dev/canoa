@@ -1,0 +1,34 @@
+name: caney_forms_gallery
+description: "The caney_forms gallery entry."
+publish_to: none
+
+environment:
+  sdk: ">=3.15.0-173.0.dev <4.0.0"
+  flutter: ">=3.52.0-1.0.pre-438"
+
+dependencies:
+  caney:
+    path: ../../..
+  caney_forms:
+    path: ../../../packages/caney_forms
+  flutter:
+    sdk: flutter
+  material_ui: ^1.11.1
+
+dependency_overrides:
+  guatiao:
+    git:
+      url: https://github.com/Boriken-Dev/guatiao.git
+      path: bindings/dart/guatiao
+      ref: 7dd8d3e27bce2e3e8520d7276b2af8d7e6e95552
+  guatiao_intake:
+    git:
+      url: https://github.com/Boriken-Dev/guatiao.git
+      path: bindings/dart/guatiao_intake
+      ref: 7dd8d3e27bce2e3e8520d7276b2af8d7e6e95552
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

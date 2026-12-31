@@ -1484,11 +1484,20 @@ pub mod suite {
             return;
         }
         open(provider, setup);
-        let (a, b) = ("guacara-suite/digest-a", "guacara-suite/digest-b");
+        let (a, b, c) = (
+            "guacara-suite/digest-a",
+            "guacara-suite/digest-b",
+            "guacara-suite/digest-c",
+        );
         let first = put(provider, a, &[("password", "suite-same-value")]);
         let other = put(provider, b, &[("password", "suite-same-value")]);
+        let unlike = put(provider, c, &[("password", "suite-another-value")]);
         if let (Some(first), Some(other)) = (&first.revision, &other.revision) {
-            assert_ne!(first, other, "two items with one value have two revisions");
+            // A count of each item's own changes may be the same for all three: it tells nothing of a value.
+            assert!(
+                first != other || unlike.revision.as_ref() == Some(first),
+                "the revisions of two items tell that their values are one"
+            );
             let again = put(provider, a, &[("password", "suite-same-value")]);
             assert_ne!(
                 again.revision.as_ref(),
@@ -1496,8 +1505,9 @@ pub mod suite {
                 "one value written twice changes the revision"
             );
         }
-        remove(provider, a, None);
-        remove(provider, b, None);
+        for item in [a, b, c] {
+            remove(provider, item, None);
+        }
     }
 
     /// A read that names the revision the caller holds answers done with no fields and `unchanged` while the item

@@ -1,0 +1,32 @@
+# Everything the build fetches, each held to its SHA-256. One line each, fields split by spaces:
+#   name  version  use  licence  sha256  address  archives  licence-files
+# use: linked (ends up in libmpv), header (read while building, no code of it in the result), tool (builds it).
+# licence: an SPDX expression, without spaces. archives: the static libraries it gives the link, by name, split by
+# commas; the build fails when the link holds one that is on no line. licence-files: paths inside its source. `-`: none.
+
+mpv         0.42.0     linked  LGPL-2.1-or-later  bcfebbfa2b65a6d88dc97ea18117831072373e38b5785a2afb874ed4df5070dd  https://github.com/mpv-player/mpv/archive/refs/tags/v0.42.0.tar.gz  -  Copyright,LICENSE.LGPL
+ffmpeg      9.1        linked  LGPL-2.1-or-later  1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433  https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz  libavcodec.a,libavfilter.a,libavformat.a,libavutil.a,libswresample.a,libswscale.a  LICENSE.md,COPYING.LGPLv2.1
+libplacebo  7.387.0    linked  LGPL-2.1-or-later  3bf5d72786682c194387c33d563872f6bfe202a9816f9dde6535a31a9b2e0d74  https://code.videolan.org/videolan/libplacebo/-/archive/v7.387.0/libplacebo-v7.387.0.tar.gz  libplacebo.a  LICENSE
+fast_float  9.0.2      linked  MIT                9626c2e310e0ae2f96efb971ccfa612c92fe9a3a4b13620098bf95feaf9b25a6  https://github.com/fastfloat/fast_float/archive/refs/tags/v9.0.2.tar.gz  -  LICENSE-MIT
+libass      0.17.5     linked  ISC                2dca25c0e0c837ddf00b52011b3f82cac1e4ddd3ad018227806b0c2288864acc  https://github.com/libass/libass/releases/download/0.17.5/libass-0.17.5.tar.xz  libass.a  COPYING
+freetype    2.15.0     linked  FTL                93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5  https://download.savannah.gnu.org/releases/freetype/freetype-2.15.0.tar.xz  libfreetype.a  LICENSE.TXT,docs/FTL.TXT
+harfbuzz    15.2.0     linked  MIT-Modern-Variant e2ec49090744383cdbe7df808c1cedaafba06a97be8dc4211fe546ba585f12cb  https://github.com/harfbuzz/harfbuzz/releases/download/15.2.0/harfbuzz-15.2.0.tar.xz  libharfbuzz.a  COPYING
+fribidi     1.0.18     linked  LGPL-2.1-or-later  1de5e8073d035388b71d0b2d452b1da1f8caeea8a7702997b401fe1b6250727f  https://github.com/fribidi/fribidi/releases/download/v1.0.18/fribidi-1.0.18.tar.xz  libfribidi.a  COPYING
+dav1d       1.6.0      linked  BSD-2-Clause       bf6e056c1260cd0de03bacc41a49c738809750c7c3544ec2629070dc512562b7  https://downloads.videolan.org/pub/videolan/dav1d/1.6.0/dav1d-1.6.0.tar.xz  libdav1d.a  COPYING
+libxml2     2.15.4     linked  MIT                98087fd181d9070724f3fbc65c7377db03038eb92bd882374daff44940138821  https://download.gnome.org/sources/libxml2/2.15/libxml2-2.15.4.tar.xz  libxml2.a  Copyright
+zlib        1.4        linked  Zlib               4f11c512053d7bab8d9e9b89bde3575add3e4c50a383b42ef6cb837035fc5a7c  https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.xz  libz.a  LICENSE
+
+# The compiler, and the runtime it links into everything: compiler-rt, libc++ and libunwind (LLVM), and the
+# mingw-w64 runtime with winpthreads. Their licence texts come inside its archive.
+llvm-mingw  20261215   tool    Apache-2.0-WITH-LLVM-exception  7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be  https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64.tar.xz  -  -
+
+# libplacebo's sources take Vulkan's declarations even with Vulkan off; its release archive leaves them out.
+vulkan-headers 1.4.372 header  Apache-2.0  836b7b577972bbc7b263a0f42471dae3763f73b1c9936c07995abf53daaaa182  https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/v1.4.372.tar.gz  -  -
+
+# ANGLE's EGL headers, of one commit: mpv needs them to take D3D11 and DXVA2 pictures into OpenGL. libEGL itself is
+# the app's to ship and is loaded at run time.
+angle-egl.h          b96aa213  header  BSD-3-Clause  b9669499729432653659b99ec9e92f3defed9207c480ec7926024f424e693f9a  https://raw.githubusercontent.com/google/angle/b96aa213020821979fe859d8ac7f5e76e4ab674d/include/EGL/egl.h  -  -
+angle-eglext.h       b96aa213  header  BSD-3-Clause  92fe2e491f9374afb88e9c8d96be7288f33f27db97d06610ba5671ea732f8aae  https://raw.githubusercontent.com/google/angle/b96aa213020821979fe859d8ac7f5e76e4ab674d/include/EGL/eglext.h  -  -
+angle-eglext_angle.h b96aa213  header  BSD-3-Clause  19067ae1c632f194859591f173cb8bc2db562489847b118fc7e61f3ef8831435  https://raw.githubusercontent.com/google/angle/b96aa213020821979fe859d8ac7f5e76e4ab674d/include/EGL/eglext_angle.h  -  -
+angle-eglplatform.h  b96aa213  header  BSD-3-Clause  b748729767798d85ecf8e1923552879328a76d572327b641ce737549b391cc9c  https://raw.githubusercontent.com/google/angle/b96aa213020821979fe859d8ac7f5e76e4ab674d/include/EGL/eglplatform.h  -  -
+khr-khrplatform.h    b96aa213  header  MIT           e206a6931f98ffe1c5c7ece69c4f94bbe1c9279243f40cbe7782848a0d3fa2de  https://raw.githubusercontent.com/google/angle/b96aa213020821979fe859d8ac7f5e76e4ab674d/include/KHR/khrplatform.h  -  -

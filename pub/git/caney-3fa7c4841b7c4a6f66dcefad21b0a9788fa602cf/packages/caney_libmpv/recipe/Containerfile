@@ -1,0 +1,16 @@
+# The host tools of the Windows build. The compiler is not here: it is llvm-mingw, one of the pins.
+# The image is taken by digest and its packages from one day of Debian's snapshot, so that a later build has the same tools.
+FROM docker.io/library/debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+
+ARG SNAPSHOT=20261220T000000Z
+
+RUN for source in 'debian trixie trixie-updates' 'debian-security trixie-security'; do \
+        set -- $source; archive=$1; shift; \
+        printf 'Types: deb\nURIs: http://snapshot.debian.org/archive/%s/%s\nSuites: %s\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\nCheck-Valid-Until: no\n\n' \
+            "$archive" "$SNAPSHOT" "$*"; \
+    done > /etc/apt/sources.list.d/debian.sources \
+    && apt-get -o Acquire::Retries=5 update \
+    && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
+         ca-certificates curl xz-utils patch make meson ninja-build nasm pkgconf python3 python3-jinja2 gcc libc6-dev \
+         git \
+    && rm -rf /var/lib/apt/lists/*

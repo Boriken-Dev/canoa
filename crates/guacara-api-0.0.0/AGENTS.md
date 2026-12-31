@@ -6,14 +6,14 @@ Development documentation lives with the source at <https://github.com/Boriken-D
 
 | Feature | Adds | Default |
 | --- | --- | --- |
-| `testing` | `testing::{NoHost, NoisyHost, Setup, suite, plugin_library}` | off |
+| `testing` | `testing::{NoHost, NoisyHost, SharedHost, Setup, suite, plugin_library}` | off |
 
 MSRV 1.89, edition 2024. `no_std` with `alloc`. A default build depends on `guatiao` (feature `provider`) and
 `percent-encoding`. The crate forbids `unsafe`.
 
 Imports: the root re-exports `guatiao` (a provider names Guatiao only through it), `Answer`, `Host`,
-`SecretProvider`, every model, `Reference`, `ReferenceError`, `PREFIX` and `KINDS`. Public modules: `answer`,
-`error`, `hold`, `kinds`, `kept`, `model`, `reference` and, with `testing`, `testing`.
+`SecretProvider`, every model, `Reference`, `ReferenceError`, `SettingUse`, `PREFIX` and `KINDS`. Public modules: `answer`,
+`error`, `hold`, `kept`, `kinds`, `model`, `question`, `reference` and, with `testing`, `testing`.
 
 ## Constants (crate root)
 
@@ -383,8 +383,8 @@ pub fn remove_conflict(request: &Removing, current: u64) -> Option<Written>
 
 For a provider that is the store. Where the items are, their ids, the counter their revisions come from and the lock
 between two writers stay the provider's: the check and the write are one step it holds together. The names of the fields
-of both structs are what stores hold: they never change, and one added defaults. `Listed::page(&request, infos)` makes the
-page a `Listing` asks for from infos in the order of their ids, starting after `request.after`.
+of both structs are what stores hold: they never change, and one added defaults. `Listed::page(&request, infos) -> Result<Listed, E>` makes the
+page a `Listing` asks for from infos (each a `Result<ItemInfo, E>`) in the order of their ids, starting after `request.after`.
 
 ## What a provider says of its settings (`guacara_api::SettingUse`)
 
@@ -478,7 +478,7 @@ exclusive, so it changes the item's status, or many leases of one item stand at 
 its input, that is safe to run; `places` and `writes_places` (`with_places`) are what `describe` must say in
 `can_place` and `can_write_places`.
 
-`testing::suite` has one function per rule, each `fn(&dyn SecretProvider, &Setup)` that panics when broken (the last
+`testing::suite` has one function per rule, each `fn(&dyn SecretProvider, &Setup)` (`describe_is_stable` takes the provider alone) that panics when broken (the last
 also takes a `&dyn Host`), and `run_all(provider: &dyn SecretProvider, setup: &Setup)` runs them all:
 
 | Function | Asserts |
@@ -498,7 +498,7 @@ also takes a `&dyn Host`), and `run_all(provider: &dyn SecretProvider, setup: &S
 | `drop_takes_fields_away` | dropped fields are gone, a name not there is no fault |
 | `a_stale_revision_conflicts_and_leaves_the_value` | `Conflict` for write and remove, with the revision held |
 | `two_writers_at_once_leave_one_done_and_one_conflict` | two threads with one `expect`, and two with `create_only`: one done, one `Conflict` |
-| `a_revision_is_never_a_digest_of_the_value` | two items with one value have two revisions; one value twice changes it |
+| `a_revision_is_never_a_digest_of_the_value` | revisions do not tell that two items have one value; one value written twice changes it |
 | `unchanged_answers_when_the_item_is_at_the_revision` | `unchanged` with no fields, then the fields after a write |
 | `removing_what_is_not_there_answers_missing` | `Missing`, also the second time |
 | `a_listing_never_holds_a_value_and_pages` | pages through `next` hold each item once; a query keeps what holds it; a user name it says is the value of a public field |

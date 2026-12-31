@@ -1,0 +1,32 @@
+# FFmpeg's configure, the part every system shares: nothing but what is named here. Never --enable-gpl or
+# --enable-nonfree. A system adds its TLS and its decoders' hardware in its own script.
+--disable-everything
+--disable-autodetect
+--disable-programs
+--disable-doc
+--disable-debug
+--disable-avdevice
+--enable-static
+--disable-shared
+--enable-pic
+--enable-network
+--enable-zlib
+--enable-libxml2
+--enable-libdav1d
+
+# http and https, what HLS keys need, and a proxy. No file protocol: nothing a list says can read the disk.
+--enable-protocol=http,https,httpproxy,tcp,tls,crypto,data
+
+# HLS, DASH, MPEG-TS, MP4 and its fragments, Matroska and WebM, Ogg, and the plain audio and subtitle files.
+--enable-demuxer=hls,dash,mpegts,mov,matroska,ogg,flac,mp3,aac,wav,ac3,eac3,ass,srt,webvtt
+
+--enable-decoder=h264,hevc,av1,libdav1d,vp8,vp9,mpeg1video,mpeg2video,mpeg4,vc1,wmv3,mjpeg,png
+--enable-decoder=aac,aac_latm,ac3,eac3,dca,truehd,mlp,mp1,mp2,mp3,opus,vorbis,flac,alac
+--enable-decoder=pcm_u8,pcm_s8,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,pcm_s32le,pcm_s32be,pcm_f32le,pcm_f32be,pcm_f64le,pcm_f64be,pcm_alaw,pcm_mulaw,pcm_bluray,pcm_dvd,pcm_s16le_planar
+--enable-decoder=ass,ssa,subrip,srt,text,webvtt,movtext,ccaption,dvdsub,dvbsub,pgssub
+
+--enable-parser=h264,hevc,av1,vp8,vp9,mpegvideo,mpeg4video,vc1,mjpeg,png,aac,aac_latm,ac3,dca,mlp,mpegaudio,opus,vorbis,flac,dvbsub,dvdsub
+--enable-bsf=aac_adtstoasc,h264_mp4toannexb,hevc_mp4toannexb,vp9_superframe_split,av1_frame_split,extract_extradata
+
+# Deinterlacing, turning, and what a filter graph puts in by itself.
+--enable-filter=bwdif,yadif,scale,format,aformat,aresample,hflip,vflip,transpose,rotate,crop,pad,setsar,setpts,asetpts,null,anull,atempo,volume

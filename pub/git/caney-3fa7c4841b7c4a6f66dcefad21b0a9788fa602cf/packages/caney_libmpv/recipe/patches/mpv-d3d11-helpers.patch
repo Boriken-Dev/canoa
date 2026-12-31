@@ -1,0 +1,12 @@
+Why: mpv builds d3d11_helpers.c only for a Direct3D, ANGLE-window or Vulkan output, but vf_d3d11vpp.c, which comes
+with d3d-hwaccel, needs it too: with none of those outputs mpv does not compile.
+
+--- a/meson.build
++++ b/meson.build
+@@ -1389,4 +1389,5 @@
+-if features['d3d11'] or features['egl-angle-win32'] or (features['vulkan'] and win32)
++if features['d3d11'] or features['egl-angle-win32'] or (features['vulkan'] and win32) or \
++   (win32 and get_option('d3d-hwaccel').allowed())
+     sources += files('video/out/gpu/d3d11_helpers.c')
+     features += {'dxgi-debug-d3d11': cc.has_header_symbol('d3d11sdklayers.h', 'DXGI_DEBUG_D3D11')}
+ endif
