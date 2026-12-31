@@ -149,7 +149,7 @@ final class DelegateHost {
             'dev.boriken.coqui.acp/child': {
               'id': id,
               'parentToolCallId': id,
-              if (title != null) 'title': title,
+              'title': ?title,
               'state': 'working',
             },
           },
