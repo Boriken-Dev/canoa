@@ -186,6 +186,7 @@ HarnessInfo::new(title, versions)
 #[non_exhaustive] pub struct AccountsLink { pub provider: String /* the `account_provider` id, such as `claude_accounts` */, pub shared_settings: Vec<String> /* keys of the harness's settings the account provider is configured with the same values of */ }   AccountsLink::new(provider).sharing(keys)
 #[non_exhaustive] #[derive(Default)] pub struct Takes { pub images: bool, pub audio: bool, pub embedded_context: bool,
     pub mcp_http: bool, pub mcp_sse: bool, pub load: bool, pub resume: bool, pub additional_directories: bool, pub system_prompt: bool }
+pub const RESOLVED_MODEL_META_KEY: &str            // ACP model choice's `_meta` entry holding the resolved model id
 #[non_exhaustive] pub struct ModelInfo { pub id: String, pub name: Option<String>, pub description: Option<String>, pub resolved: Option<String>,
     pub version: Option<String>, pub efforts: Vec<String>, pub default_effort: Option<String>, pub is_default: bool,
     pub capabilities: Vec<String>, pub capabilities_from: Option<CapabilitiesSource>, pub limits: Option<ModelLimits> }   // ModelInfo::new(id); .with_capabilities(ids, source), .with_limits(l), .reports_capabilities(), .can(id): `capabilities` are ids of what it can do (`chat`, `embed`, `rerank`, `speech_to_text`, `text_to_speech`, `audio_input`, `audio_output`, `image_input`, `tool_use`, `reasoning`, `structured_output`; open set), EMPTY MEANS NOT REPORTED, never none, so a consumer that filters lists such a model apart and still accepts it typed; `name` carries the version where the provider knows it, `resolved` is what an alias or default resolves to, `version` is `Opus 5.5`, `efforts` empty means none listed, `is_default` is the one used when none is named
@@ -332,6 +333,21 @@ pub const USAGE_VERSION: u32 = 1;
 | refused turn | the turn's answer (version 2: the `idle` update) | `stopReason: "refusal"` and `_meta[LIMIT_META_KEY]` holding the `LimitHit` |
 
 The request needs no session and no turn and is cheap, so a host may poll it; how often is the host's choice. `account` is the host's id for the account a connection runs on, taken from `StartRequest.account`'s `id` (else the client's opt-in), echoed into every report and never interpreted; a host that launched the connection overwrites it in what it relays, so a provider cannot misattribute.
+
+### A turn that failed
+
+A turn that ends in an error that is no limit says why in data (crate root):
+
+```rust
+#[non_exhaustive] pub struct TurnFailure { pub message: String /* the harness's words, the ACP error's `message` */,
+    pub name: Option<String> /* the harness's own name for the error, as it wrote it (Codex's `codexErrorInfo`) */,
+    pub kind: Option<FailureKind>, pub http_status: Option<u16>, pub details: Option<String> }
+TurnFailure::new(message);  impl From<String>, From<&str>
+pub enum FailureKind { Policy, Other(String) /* a newer writer's */ }   // as_str(): policy
+pub const FAILURE_META_KEY: &str = "dev.boriken.coqui.acp/failure";
+```
+
+It is under `_meta[FAILURE_META_KEY]`: ACP version 1 answers `session/prompt` with error `-32603` whose `message` is the harness's and whose `data._meta` holds it; version 2's `idle` update has `stopReason: "error"`, `error` `{code, message}` and it in `_meta`. `kind` is `policy` when the model's service stopped the work under a policy of its own: the same work stops again with that model, and another maker's may take it.
 
 ### Account-side readers (feature `reader`, `coqui_acp_api::reader`)
 

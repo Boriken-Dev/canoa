@@ -18,7 +18,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
 use coqui_builder::{Describe, Partial};
-use coqui_transport::{Channel, Connector as _, Failure};
+use coqui_transport::{Channel, Connector as _, ListenFault};
 use coqui_transport_web::Cancel;
 use coqui_transport_web::websocket::{
     Connector, Dialer, DialerSettings, Listener, ListenerSettings, Pending, ServerTls,
@@ -219,9 +219,14 @@ impl Acceptor for Accepting {
                 return Ok(None);
             }
             match self.listener.next(Some(left.min(SLICE))) {
-                Ok(pending) => self.upgrade(pending),
-                Err(Failure::Timeout) => {}
-                Err(failure) => return Err(failure.into()),
+                Ok(Some(pending)) => self.upgrade(pending),
+                Ok(None) => {}
+                Err(error) => match error.fault {
+                    ListenFault::Connection => {}
+                    // The connection stays in the queue: asking again at once would only spin.
+                    ListenFault::Resources => std::thread::sleep(left.min(RESOURCES_PAUSE)),
+                    ListenFault::Listener => return Err(error.failure.into()),
+                },
             }
         }
     }
@@ -229,6 +234,9 @@ impl Acceptor for Accepting {
 
 /// How long the accepting thread waits for a connection before it looks for a finished upgrade.
 const SLICE: Duration = Duration::from_millis(10);
+
+/// How long it waits when the process has no descriptor or memory for another connection.
+const RESOURCES_PAUSE: Duration = Duration::from_millis(100);
 
 crate::transport_provider! {
     /// `coqui-transport-web`'s WebSocket as a provider of the `transport` kind, id `websocket`.

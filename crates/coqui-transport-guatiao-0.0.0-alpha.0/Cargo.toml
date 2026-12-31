@@ -1,4 +1,4 @@
-# coqui-transport-guatiao/. at ed0da749bb125516a4755dcb0df51fc97d329977, with what it inherits written out.
+# coqui-transport-guatiao/. at e24e5482fc8213b1556f5da36d1641323e33f8b7, with what it inherits written out.
 example = [{ name = "pipe_library", crate-type = ["cdylib", "rlib"], required-features = ["pipe"] }]
 test = [{ name = "macro", required-features = ["contract"] }, { name = "pipe", required-features = ["pipe", "contract"] }, { name = "library", required-features = ["pipe", "contract"] }, { name = "websocket", required-features = ["websocket", "contract"] }, { name = "idle", required-features = ["contract"] }]
 [package]
@@ -28,30 +28,30 @@ websocket = ["dep:coqui-transport-web", "coqui-transport-web/websocket", "dep:ur
 [dependencies]
 [dependencies.guatiao]
 git = "https://github.com/Boriken-Dev/guatiao"
-rev = "79c9a64b01e60d3d44edd3fdc5939d329a4fec40"
+rev = "59714ff29dde2e8a1213852ddb50d562cb200518"
 features = ["provider"]
 [dependencies.guatiao-channel]
 git = "https://github.com/Boriken-Dev/guatiao"
-rev = "79c9a64b01e60d3d44edd3fdc5939d329a4fec40"
+rev = "59714ff29dde2e8a1213852ddb50d562cb200518"
 [dependencies.guatiao-builder]
 git = "https://github.com/Boriken-Dev/guatiao"
-rev = "79c9a64b01e60d3d44edd3fdc5939d329a4fec40"
+rev = "59714ff29dde2e8a1213852ddb50d562cb200518"
 [dependencies.coqui-builder]
 git = "https://github.com/Boriken-Dev/coqui-builder"
 rev = "c51fa9448ba0ea33826528b3fdd27d0a22512c63"
 features = ["derive"]
 [dependencies.coqui-transport]
 git = "https://github.com/Boriken-Dev/coqui-transport"
-rev = "c8b3829786393f89f34b892d223a394d9af1e7d1"
+rev = "294c3784e8f802c70fc050b250d6da5024b13b16"
 default-features = false
 [dependencies.coqui-transport-pipe]
 git = "https://github.com/Boriken-Dev/coqui-transport-pipe"
-rev = "6828cf7f8ef78bbf00eb308152dc44daa6d9a8b8"
+rev = "73dd923ff72140a09eac79bb6a684701579797e7"
 features = ["channel"]
 optional = true
 [dependencies.coqui-transport-web]
 git = "https://github.com/Boriken-Dev/coqui-transport-web"
-rev = "796ef0bba925861dd892b2920183240efb863c48"
+rev = "d29a684b99e2131c36bd650d2e6e1ced017d9a49"
 optional = true
 [dependencies.url]
 version = "2.5"
@@ -61,11 +61,11 @@ serde_json = "1"
 tempfile = "3"
 [dev-dependencies.guatiao]
 git = "https://github.com/Boriken-Dev/guatiao"
-rev = "79c9a64b01e60d3d44edd3fdc5939d329a4fec40"
+rev = "59714ff29dde2e8a1213852ddb50d562cb200518"
 features = ["provider", "load"]
 [dev-dependencies.guatiao-serde]
 git = "https://github.com/Boriken-Dev/guatiao"
-rev = "79c9a64b01e60d3d44edd3fdc5939d329a4fec40"
+rev = "59714ff29dde2e8a1213852ddb50d562cb200518"
 features = ["json"]
 [lints]
 [lints.rust]

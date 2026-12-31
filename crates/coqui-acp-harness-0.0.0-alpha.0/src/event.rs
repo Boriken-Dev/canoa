@@ -7,6 +7,7 @@ use alloc::vec::Vec;
 use core::fmt;
 use std::io;
 
+use coqui_acp_api::TurnFailure;
 use coqui_acp_api::usage::{Bucket, LimitHit, Spend};
 use serde_json::Value;
 
@@ -338,6 +339,8 @@ pub struct Usage {
     pub elsewhere: bool,
     /// What the session has cost so far, in US dollars.
     pub cost_usd: Option<f64>,
+    /// The cost of this turn alone, in millionths of a US dollar, when the harness can tell it apart.
+    pub turn_cost_micro_usd: Option<u64>,
     /// Tokens of the model's context in use.
     pub context_used: Option<u64>,
     /// The size of the model's context, in tokens.
@@ -459,8 +462,8 @@ pub enum TurnEnd {
         /// The text the harness gives as the turn's result, when it gives one.
         result: Option<String>,
     },
-    /// It failed, and why, in the harness's words.
-    Failed(String),
+    /// It failed: why, in the harness's words, and what else it said of the error.
+    Failed(TurnFailure),
     /// A quota refused it.
     Limited(LimitHit),
 }
