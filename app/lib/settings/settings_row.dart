@@ -22,7 +22,7 @@ class SettingsRow extends StatelessWidget {
     this.configKey,
     this.onLayerReset,
     this.layerConfig,
-    this.titleHeard = true,
+    this.onLabelPressed,
   });
 
   final String title;
@@ -60,9 +60,9 @@ class SettingsRow extends StatelessWidget {
   /// (its [onLayerReset] then writes the way that page does).
   final CanoaConfig? layerConfig;
 
-  /// Whether a screen reader hears the title and description. False when the control says them itself, as a form's does for the
-  /// row it is drawn in, which would otherwise be heard twice.
-  final bool titleHeard;
+  /// What a press on the title and description does, as a switch's turns it over; nothing while an extension holds the value. Only for
+  /// a pointer: the keyboard and a screen reader have the control itself.
+  final VoidCallback? onLabelPressed;
 
   @override
   Widget build(BuildContext context) {
@@ -82,14 +82,19 @@ class SettingsRow extends StatelessWidget {
       if (descriptionWidget != null || description != null)
         Padding(padding: const EdgeInsets.only(top: 2), child: descriptionWidget ?? Text(description!, style: text.bodySmall?.copyWith(color: muted))),
     ]);
-    final heard = titleHeard ? titles : ExcludeSemantics(child: titles);
-    final label = leading == null
-        ? heard
+    final words = leading == null
+        ? titles
         : Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
             leading!,
             const SizedBox(width: 12),
-            Expanded(child: heard),
+            Expanded(child: titles),
           ]);
+    final label = onLabelPressed == null || locked
+        ? words
+        : MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: GestureDetector(behavior: HitTestBehavior.opaque, excludeFromSemantics: true, onTap: onLabelPressed, child: words),
+          );
     final body = Padding(
       padding: EdgeInsets.fromLTRB(child ? 40 : 16, 12, 16, 12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -191,11 +196,15 @@ class SwitchRow extends StatelessWidget {
     this.enabled = true,
     this.machine = false,
     this.configKey,
+    this.switchKey,
   });
 
   final String title;
   final String? description;
   final List<String>? configKey;
+
+  /// The key of the switch itself, for a test or a caller that looks for it.
+  final Key? switchKey;
   final bool value;
   final ValueChanged<bool> onChanged;
   final bool child, enabled, machine;
@@ -208,7 +217,8 @@ class SwitchRow extends StatelessWidget {
     enabled: enabled,
     machine: machine,
     configKey: configKey,
-    control: Switch(value: value, onChanged: enabled ? onChanged : null),
+    control: Switch(key: switchKey, value: value, onChanged: enabled ? onChanged : null),
+    onLabelPressed: enabled ? () => onChanged(!value) : null,
   );
 }
 

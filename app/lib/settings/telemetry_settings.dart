@@ -389,25 +389,22 @@ class _TelemetrySectionState extends State<TelemetrySection> {
             key: const Key('telemetry-switch'),
             title: text('telemetry.share'),
             children: [
-              SettingsRow(
+              SwitchRow(
+                switchKey: const Key('telemetry-enabled'),
                 title: text('telemetry.share'),
                 description: _stateWords(text, s),
-                control: Switch(
-                  key: const Key('telemetry-enabled'),
-                  value: s.enabled && s.accepted,
-                  onChanged: s.exporters.isEmpty && !(s.enabled && s.accepted)
-                      ? null
-                      : (on) {
-                          if (on) {
-                            setState(() {
-                              _reading = true;
-                              _read = false;
-                            });
-                          } else {
-                            unawaited(s.turnOff().then(_say));
-                          }
-                        },
-                ),
+                value: s.enabled && s.accepted,
+                enabled: s.exporters.isNotEmpty || (s.enabled && s.accepted),
+                onChanged: (on) {
+                  if (on) {
+                    setState(() {
+                      _reading = true;
+                      _read = false;
+                    });
+                  } else {
+                    unawaited(s.turnOff().then(_say));
+                  }
+                },
               ),
               if (s.exporters.isEmpty) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: Text(text('telemetry.needs_exporter'), key: const Key('telemetry-needs-exporter'))),
               if (s.enabled && s.changed)

@@ -814,6 +814,7 @@ The terminal chat prints plain lines when you pass `--plain`, when TERM is dumb,
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- **A press on a switch's words in Settings turns it over**, as a press on the switch does.
 - **Helper programs leave by the network's proxy too.** A program started to read an account's usage, list its models, renew it or serve its gateway is given the proxy of the account's route, or the system's; on Windows, and for commands that run no host, it was given none.
 - **An account moved to another network route gives up its place on the old one.** The old route's lease ends when nothing uses it any more, and no longer counts towards `[network] max_leases`.
 - **A network route whose provider never answers is not opened over and over.** After eight opens that have not come back, another is tried only every ten minutes, or as soon as one of them ends.

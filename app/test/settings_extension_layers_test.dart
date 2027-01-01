@@ -69,6 +69,9 @@ void main() {
     await tester.tap(control, warnIfMissed: false);
     await tester.pumpAndSettle();
     expect(h.applied, isEmpty, reason: 'the locked switch changes nothing');
+    await tester.tap(find.text('Start hidden in the tray'), warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(h.applied, isEmpty, reason: 'nor does a press on its words');
 
     await tester.tap(find.descendant(of: _row('Close the window to the tray'), matching: find.byType(Switch)));
     await tester.pumpAndSettle();

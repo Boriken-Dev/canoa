@@ -50,6 +50,32 @@ void main() {
     });
   }
 
+  testWidgets('a press on a switch\'s words turns it over, and one on Reset beside them only resets', (tester) async {
+    final below = <ConfigLayer>[(origin: ConfigOrigin.installed, data: {'desktop': {'close_to_tray': true}})];
+    final h = await openSettings(tester, config: CanoaConfig.parse('#!json\n{}\n', below: below), section: 'general');
+    await tester.tap(find.text('Close the window to the tray'));
+    await tester.pumpAndSettle();
+    expect(h.last.closeToTray, isFalse);
+
+    await tester.tap(find.byKey(const Key('setting-reset')));
+    await tester.pumpAndSettle();
+    expect(h.last.closeToTray, isTrue);
+    expect(decodeConfig(h.last.encode()).data, isEmpty);
+  });
+
+  testWidgets('a press on the words of a switch that is off limits does nothing', (tester) async {
+    final changes = <bool>[];
+    Widget row({required bool enabled}) => MaterialApp(
+      home: Scaffold(body: SwitchRow(title: 'A switch', value: false, enabled: enabled, onChanged: changes.add)),
+    );
+    await tester.pumpWidget(row(enabled: false));
+    await tester.tap(find.text('A switch'), warnIfMissed: false);
+    expect(changes, isEmpty);
+    await tester.pumpWidget(row(enabled: true));
+    await tester.tap(find.text('A switch'));
+    expect(changes, [true]);
+  });
+
   testWidgets('a value a lower layer gives is marked, one the person overrides says so, and Reset takes it back', (tester) async {
     final below = <ConfigLayer>[
       (origin: ConfigOrigin.installed, data: {'desktop': {'start_hidden': true, 'close_to_tray': true}}),
