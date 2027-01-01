@@ -143,6 +143,7 @@ pub(crate) struct Files {
 
 pub(crate) mod advanced;
 mod advanced_rows;
+pub(super) use advanced_rows::ChangeParams;
 mod config;
 mod folders;
 mod instructions;

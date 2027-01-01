@@ -84,7 +84,7 @@ crates/canoa-host/src/control/files.rs json_macro 6
 crates/canoa-host/src/control/files.rs key_read 1
 crates/canoa-host/src/control/files.rs value_sig 3
 crates/canoa-host/src/control/files/advanced.rs json_macro 3
-crates/canoa-host/src/control/files/advanced.rs value_sig 6
+crates/canoa-host/src/control/files/advanced.rs value_sig 4
 crates/canoa-host/src/control/files/config.rs json_macro 5
 crates/canoa-host/src/control/files/config.rs key_read 1
 crates/canoa-host/src/control/files/config.rs value_sig 24
@@ -147,9 +147,7 @@ crates/canoa-host/src/control/registry.rs key_read 1
 crates/canoa-host/src/control/registry.rs value_sig 6
 crates/canoa-host/src/control/roles.rs json_macro 8
 crates/canoa-host/src/control/roles.rs value_sig 14
-crates/canoa-host/src/control/routes.rs json_macro 2
-crates/canoa-host/src/control/routes.rs key_read 4
-crates/canoa-host/src/control/routes.rs value_sig 151
+crates/canoa-host/src/control/routes.rs value_sig 148
 crates/canoa-host/src/control/say.rs key_read 6
 crates/canoa-host/src/control/say.rs value_sig 12
 crates/canoa-host/src/control/settings_sections.rs json_macro 4
@@ -218,7 +216,6 @@ crates/canoa-host/src/layers.rs json_parse 4
 crates/canoa-host/src/layers.rs key_read 4
 crates/canoa-host/src/layers.rs value_sig 5
 crates/canoa-host/src/limits.rs json_macro 2
-crates/canoa-host/src/limits/evaluate.rs json_macro 10
 crates/canoa-host/src/loopback.rs json_macro 5
 crates/canoa-host/src/mcp_list.rs json_macro 26
 crates/canoa-host/src/mcp_list.rs json_parse 5

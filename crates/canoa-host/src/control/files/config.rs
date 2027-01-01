@@ -33,8 +33,8 @@ fn host_digest(table: Option<&Value>) -> String {
 }
 
 /// The params of `config/get` that name several sections: `{"sections": ["appearance", "store"]}`.
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(guatiao::FromValue)]
+#[map(deny_unknown_fields)]
 pub(crate) struct Several {
     pub(crate) sections: Vec<String>,
 }

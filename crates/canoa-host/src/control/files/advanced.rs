@@ -15,7 +15,7 @@ use super::advanced_rows::{
 };
 use super::config::store_failed;
 use super::{Files, Outcome, bad, refused};
-use crate::control::params::{read, reply};
+use crate::control::params::reply;
 
 /// How a table holds what it holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -902,7 +902,7 @@ impl Files {
     /// `config/change` `{ops: [{path, value?}], check?, revision?}`: makes the ops in the person's own layer, all or none, through the
     /// configuration store: a `value` sets the path, none takes it out. With `check` nothing is written; a `revision` the store has left
     /// is refused with `-32004`.
-    pub(crate) fn config_change(&self, params: &Value) -> Outcome {
+    pub(crate) fn config_change(&self, asked: ChangeParams) -> Outcome {
         let _one = self
             .writing
             .lock()
@@ -912,7 +912,7 @@ impl Files {
             ops,
             check,
             revision,
-        } = read("config/change", params)?;
+        } = asked;
         let ops: Vec<Op> = ops
             .into_iter()
             .map(|op| {
@@ -1059,7 +1059,7 @@ impl Files {
     /// `config/advanced_set` `{path, value, check?, revision?}`: makes the table at `path` (or, for a table of entries, the entry) hold
     /// `value` in the person's own file, or takes it out when `value` is null. With `check` nothing is written and the answer is whether
     /// the host would read the result. A `revision` the file has left is refused.
-    pub(crate) fn advanced_set(&self, params: &Value) -> Outcome {
+    pub(crate) fn advanced_set(&self, asked: AdvancedSetParams) -> Outcome {
         let _one = self
             .writing
             .lock()
@@ -1070,7 +1070,7 @@ impl Files {
             value,
             check,
             revision,
-        } = read("config/advanced_set", params)?;
+        } = asked;
         if path.is_empty() {
             return Err(bad("path is the keys from the top, as a list of text"));
         }

@@ -8,8 +8,9 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use guatiao::{FromValue, ToValue};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::worktree::Worktrees;
 
@@ -18,12 +19,12 @@ use super::overlays::rows::{
     NameParams, SaveParams, SkillNameParams, SkillSourceParams, TokenParams, UpdatesParams,
 };
 use super::params::{read, reply};
+use super::typed_wire::Typed;
 
 use super::{
     BAD_PARAMS, Caller, Control, DENIED, Grant, NOT_FOUND, REFUSED, allow, assist_voice, bad,
     choices, discover, error_line, file_viewers, files, hosting, kb_offers, looks, notify,
-    panel_tabs, profile_items, providers, registry, settings_sections, speech_offers, text_param,
-    usage_read,
+    panel_tabs, profile_items, providers, registry, settings_sections, speech_offers, usage_read,
 };
 
 /// `[notifications]`, read for where each notifier's code comes from.
@@ -185,14 +186,17 @@ impl Control {
         _: &str,
         params: &Value,
     ) -> Result<Value, (i32, String)> {
-        if let Ok(several) = serde_json::from_value::<files::Several>(params.clone()) {
+        if let Ok(several) = read::<files::Several>("config/get", params) {
             return allow(caller, Grant::ConfigRead)
                 .and_then(|()| self.files.config_get_several(&several));
         }
-        if let Some(section) = owner_section(caller, params) {
+        let section = read::<SectionParams>("config/get", params)
+            .ok()
+            .and_then(|asked| asked.section);
+        if let Some(section) = owner_section(caller, section.as_deref()) {
             return self.files.owner_get(section);
         }
-        if names_host(params) {
+        if section.as_deref() == Some(files::HOST) {
             return allow(caller, Grant::Hosting).and_then(|()| self.files.host_get());
         }
         allow(caller, Grant::ConfigRead).and_then(|()| self.files.config_get(params))
@@ -224,11 +228,13 @@ impl Control {
             let keeper = settings_sections::Keeper::new(&config, self.section_home());
             notify::before_change(&directory, &keeper, caller.keep_rule(), &Value::Null)?;
         }
-        let changed = self.files.config_change(params)?;
-        if serde_json::from_value::<ChangeOps>(params.clone())
-            .is_ok_and(|change| change.touches_host())
-            && let Some(Err(why)) = self.publish_extensions()
-        {
+        let asked: files::ChangeParams = read("config/change", params)?;
+        let touches_host = asked
+            .ops
+            .iter()
+            .any(|op| op.path.first().is_some_and(|key| key == "host"));
+        let changed = self.files.config_change(asked)?;
+        if touches_host && let Some(Err(why)) = self.publish_extensions() {
             tracing::warn!("the libraries the change names are not served yet: {why}");
         }
         Ok(changed)
@@ -253,7 +259,8 @@ impl Control {
     ) -> Result<Value, (i32, String)> {
         guard_telemetry_switch(caller, params)?;
         self.files.check_named_ops(caller.keep_rule(), params)?;
-        self.files.advanced_set(params)
+        self.files
+            .advanced_set(read("config/advanced_set", params)?)
     }
 
     /// `telemetry/catalog`, `telemetry/status` and `telemetry/test`.
@@ -270,8 +277,8 @@ impl Control {
                 &self.loaded_config()?,
             )),
             _ => {
-                let name = super::text_param(params, "name")?
-                    .ok_or_else(|| super::bad("name is needed"))?;
+                let asked: TelemetryTestParams = read(method, params)?;
+                let name = asked.name.as_deref().ok_or_else(|| bad("name is needed"))?;
                 Ok(crate::telemetry::test_answer(
                     &self.telemetry,
                     &self.loaded_config()?,
@@ -305,10 +312,13 @@ impl Control {
         params: &Value,
         apply: bool,
     ) -> Result<Value, (i32, String)> {
-        if let Some(section) = owner_section(caller, params) {
+        let method = if apply { "config/set" } else { "config/check" };
+        let asked: SectionParams = read(method, params)?;
+        let section = asked.section.as_deref();
+        if let Some(section) = owner_section(caller, section) {
             return self.files.owner_set(params, section, apply);
         }
-        if names_host(params) {
+        if section == Some(files::HOST) {
             return allow(caller, Grant::Hosting).and_then(|()| {
                 if apply {
                     self.files.check_named_section(caller.keep_rule(), params)?;
@@ -317,8 +327,7 @@ impl Control {
             });
         }
         allow(caller, Grant::ConfigWrite)?;
-        self.guard_sources(caller, params)?;
-        let section = params.get("section").and_then(Value::as_str);
+        self.guard_sources(caller, section, params.get("value").unwrap_or(&Value::Null))?;
         if apply
             && section == Some("notifications")
             && let Some(hub) = &self.notices
@@ -371,7 +380,8 @@ impl Control {
     ) -> Result<Value, (i32, String)> {
         // The list of pages is the application's own preferences too, so any key reads it; the pages a provider adds, whose forms
         // hold what the host keeps, are listed only to a key that reads the configuration.
-        let language = text_param(params, "language")?.unwrap_or("");
+        let asked: SectionListParams = read("settings/sections", params)?;
+        let language = asked.language.as_deref().unwrap_or("");
         if caller.may(Grant::ConfigRead) {
             self.loaded_config().map(|config| {
                 settings_sections::list(
@@ -1152,16 +1162,22 @@ impl Control {
         rules.reload();
         match method {
             "limits/allow" => {
-                let name = text_param(params, "name")?
+                let asked: LimitAllowParams = read(method, params)?;
+                let name = asked
+                    .name
+                    .as_deref()
                     .ok_or_else(|| bad("name is missing or not text"))?;
                 rules
-                    .allow(name, text_param(params, "session")?)
+                    .allow(name, asked.session.as_deref())
                     .map_err(|why| (NOT_FOUND, why))?;
-                Ok(json!({"ok": true}))
+                Ok(reply(&Typed(LimitAllowed { ok: true })))
             }
-            _ => Ok(json!({
-                "limits": rules.state().iter().map(crate::limits::Reading::json).collect::<Vec<_>>(),
-            })),
+            _ => {
+                let readings = rules.state();
+                Ok(reply(&Typed(LimitState {
+                    limits: readings.iter().map(crate::limits::Reading::row).collect(),
+                })))
+            }
         }
     }
 
@@ -1349,12 +1365,17 @@ impl Control {
     /// notifier's library or script, an `[overlays]` folder, or a `[store]` catalog generator, since `command` runs a program
     /// as the person and an extension's generator is code the host loaded, so choosing one is the same trust as naming a
     /// library.
-    fn guard_sources(&self, caller: &Caller, params: &Value) -> Result<(), (i32, String)> {
+    // typed-boundary: free-form configuration values are compared as written, including provider-specific settings
+    fn guard_sources(
+        &self,
+        caller: &Caller,
+        section: Option<&str>,
+        wanted: &Value,
+    ) -> Result<(), (i32, String)> {
         if caller.may(Grant::Hosting) {
             return Ok(());
         }
-        let wanted = params.get("value").unwrap_or(&Value::Null);
-        match params.get("section").and_then(Value::as_str) {
+        match section {
             Some("store")
                 if crate::store::catalogs::names_new_source(&self.store_section(), wanted) =>
             {
@@ -1518,34 +1539,38 @@ pub(super) fn whole_machine() -> Vec<PathBuf> {
     }
 }
 
-/// The ops of a `config/change`, of which only the first key of each path is read.
-#[derive(serde::Deserialize)]
-struct ChangeOps {
-    #[serde(default)]
-    ops: Vec<ChangeOp>,
+/// The name a config section request supplies.
+#[derive(FromValue)]
+struct SectionParams {
+    section: Option<String>,
 }
 
-#[derive(serde::Deserialize)]
-struct ChangeOp {
-    #[serde(default)]
-    path: Vec<String>,
+#[derive(FromValue)]
+struct SectionListParams {
+    language: Option<String>,
 }
 
-impl ChangeOps {
-    /// Whether an op's path starts at `[host]`, which is where the libraries the host serves are named.
-    fn touches_host(&self) -> bool {
-        self.ops
-            .iter()
-            .any(|op| op.path.first().is_some_and(|key| key == "host"))
-    }
+#[derive(FromValue)]
+struct TelemetryTestParams {
+    name: Option<String>,
 }
 
-/// Whether a request names `[host]`, which only a key that holds `hosting` reads or writes.
-fn names_host(params: &Value) -> bool {
-    params.get("section").and_then(Value::as_str) == Some(files::HOST)
+#[derive(FromValue)]
+struct LimitAllowParams {
+    name: Option<String>,
+    session: Option<String>,
 }
 
-/// The table a request names when it is one only the app this host runs in edits and the caller is that app.
+#[derive(ToValue)]
+struct LimitAllowed {
+    ok: bool,
+}
+
+#[derive(ToValue)]
+struct LimitState<'a> {
+    limits: Vec<crate::limits::ReadingRow<'a>>,
+}
+
 /// Whether `path`, the keys of a write from the top, sets `enabled` or `acknowledged` of `[host.telemetry]`, or the table whole.
 fn path_sets_telemetry_switch(path: Option<&Value>, value: Option<&Value>) -> bool {
     let keys: Vec<&str> = path
@@ -1587,7 +1612,8 @@ pub(super) fn guard_telemetry_switch(caller: &Caller, params: &Value) -> Result<
     Ok(())
 }
 
-fn owner_section<'a>(caller: &Caller, params: &'a Value) -> Option<&'a str> {
-    let section = params.get("section").and_then(Value::as_str)?;
+/// The table a request names when it is one only the app this host runs in edits and the caller is that app.
+fn owner_section<'a>(caller: &Caller, section: Option<&'a str>) -> Option<&'a str> {
+    let section = section?;
     (caller.is_owner() && files::OWNER_SECTIONS.contains(&section)).then_some(section)
 }

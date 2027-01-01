@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use coqui_acp_api::UsageReport;
 use coqui_acp_api::usage::{Bucket, Coverage, Refill, Status};
-use serde_json::{Value, json};
+use guatiao::ToValue;
 
 use crate::config::{LimitConfig, LimitFigure, LimitScope, LimitWindow};
 use crate::usage_log::{SummaryParams, UsageLog};
@@ -100,6 +100,36 @@ pub(crate) struct Reading {
     pub(crate) why: Option<String>,
 }
 
+/// One reading as `limits/state` lists it.
+#[derive(ToValue)]
+pub(crate) struct ReadingRow<'a> {
+    name: &'a str,
+    scope: &'static str,
+    name_of_scope: Option<&'a str>,
+    figure: FigureRow<'a>,
+    state: &'static str,
+    warn_permille: u32,
+    stop_permille: Option<u32>,
+    window: Option<WindowRow>,
+    why: Option<&'a str>,
+}
+
+#[derive(ToValue)]
+struct FigureRow<'a> {
+    kind: &'static str,
+    used: Option<u64>,
+    limit: Option<u64>,
+    permille: Option<u32>,
+    bucket: Option<&'a str>,
+    unit: Option<&'a str>,
+}
+
+#[derive(ToValue)]
+struct WindowRow {
+    start: i64,
+    resets_at: i64,
+}
+
 impl Reading {
     /// What tells one window from the next: its start, or for a bucket the time it resets; 0 for a figure with neither.
     pub(crate) fn window_key(&self) -> i64 {
@@ -115,48 +145,32 @@ impl Reading {
     }
 
     /// The reading as `limits/state` lists it.
-    pub(crate) fn json(&self) -> Value {
+    pub(crate) fn row(&self) -> ReadingRow<'_> {
         let (scope, scope_name) = match &self.limit.scope {
             LimitScope::Everyone => ("all", None),
             LimitScope::Account(name) => ("account", Some(name.as_str())),
             LimitScope::Profile(name) => ("profile", Some(name.as_str())),
         };
-        let mut figure = serde_json::Map::new();
-        figure.insert("kind".to_owned(), json!(self.kind));
-        for (key, value) in [("used", self.used), ("limit", self.amount)] {
-            if let Some(value) = value {
-                figure.insert(key.to_owned(), json!(value));
-            }
+        ReadingRow {
+            name: &self.name,
+            scope,
+            name_of_scope: scope_name,
+            figure: FigureRow {
+                kind: self.kind,
+                used: self.used,
+                limit: self.amount,
+                permille: self.permille,
+                bucket: self.bucket.as_deref(),
+                unit: self.unit.as_deref(),
+            },
+            state: self.state.word(),
+            warn_permille: self.limit.warn_permille,
+            stop_permille: self.limit.stop_permille,
+            window: self
+                .window
+                .map(|(start, resets_at)| WindowRow { start, resets_at }),
+            why: self.why.as_deref(),
         }
-        if let Some(permille) = self.permille {
-            figure.insert("permille".to_owned(), json!(permille));
-        }
-        if let Some(bucket) = &self.bucket {
-            figure.insert("bucket".to_owned(), json!(bucket));
-        }
-        if let Some(unit) = &self.unit {
-            figure.insert("unit".to_owned(), json!(unit));
-        }
-        let mut out = json!({
-            "name": self.name,
-            "scope": scope,
-            "figure": figure,
-            "state": self.state.word(),
-            "warn_permille": self.limit.warn_permille,
-        });
-        if let Some(name) = scope_name {
-            out["name_of_scope"] = json!(name);
-        }
-        if let Some(stop) = self.limit.stop_permille {
-            out["stop_permille"] = json!(stop);
-        }
-        if let Some((start, resets_at)) = self.window {
-            out["window"] = json!({"start": start, "resets_at": resets_at});
-        }
-        if let Some(why) = &self.why {
-            out["why"] = json!(why);
-        }
-        out
     }
 }
 

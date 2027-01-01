@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+pub(crate) use evaluate::ReadingRow;
 pub(crate) use evaluate::{Context, Reading, State, Table, evaluate};
 
 use coqui_db::records::{Filter, Order};
