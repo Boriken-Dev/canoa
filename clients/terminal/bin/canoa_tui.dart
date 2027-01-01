@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:canoa_terminal/args.dart';
 import 'package:canoa_terminal/chat.dart';
+import 'package:canoa_terminal/files.dart';
 import 'package:canoa_terminal/host_run.dart';
 import 'package:caney_tui/caney_tui.dart';
 import 'package:coqui_acp/coqui_acp.dart';
@@ -203,7 +204,9 @@ Future<int> run(List<String> args, {required bool plain}) async {
               )
               ..applyOpened(opened)
               ..attach(connection);
-        conversation = Conversation(session);
+        conversation = Conversation(session)
+          ..plain = plain
+          ..completeFiles = (prefix) => filesInFolder(cwd, prefix);
         session.addListener(program.redraw);
         program.redraw();
       } catch (error) {

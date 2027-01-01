@@ -12,6 +12,7 @@ import 'package:coqui_acp_chat/coqui_acp_chat.dart' hide Choice;
 
 import 'args.dart';
 import 'chat.dart';
+import 'files.dart';
 import 'host_session.dart';
 
 /// A numbered list. Plain mode prints it once. Null means the person left.
@@ -234,7 +235,14 @@ Future<int> _conversation({required bool plain, required Future<LinkedChat> Func
           return;
         }
         chat = opened;
-        final shown = Conversation(opened.session);
+        final shown = Conversation(opened.session)..plain = plain;
+        final folder = opened.session.cwd ?? '';
+        Future<List<String>>? mentions;
+        shown.completeFiles = (prefix) async {
+          if (folder.isEmpty) return const [];
+          mentions ??= mentionPaths(opened.control, folder);
+          return matchingPaths(await mentions!, prefix);
+        };
         conversation = shown;
         answers = watchAnswers(opened, shown.note);
         opened.session.addListener(program.redraw);

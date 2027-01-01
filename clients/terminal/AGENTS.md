@@ -41,6 +41,13 @@ newest first, by title and time. The id is the host's or the agent's. Plain mode
 list once, as numbered lines. A number and Enter chooses. Esc, Ctrl+C and Ctrl+D leave.
 Closing the terminal closes the link. The host goes on.
 
+Typing `/` lists that agent's commands, and Tab completes the marked one, or the first.
+`@` lists files of the folder: through the host for one of its sessions, otherwise from
+the folder itself. Twenty are shown and the rest are counted. A digit stays in the draft.
+The model, the mode and what is left of the usage are one line under the prompt, when the
+agent has said them. Plain mode prints a completion list once, as numbered lines.
+`Choice` is the list. caney_tui has no completion popup, diff view or status line.
+
 `lib/args.dart` reads the flags. `lib/host_session.dart` opens the link, the agents and the
 sessions. `lib/host_run.dart` is the list and the conversation.
 

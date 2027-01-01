@@ -2,12 +2,17 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:canoa_client/brand.dart';
+import 'package:canoa_client/chat/modes.dart' show choiceLabel;
+import 'package:canoa_client/chat/session_options.dart'
+    show OptionRole, optionIn;
 import 'package:canoa_client/l10n/base_text.dart';
 import 'package:caney_core/caney_core.dart' show AppWords;
+import 'package:caney_core/chords.dart';
 import 'package:caney_core/diff.dart';
 import 'package:caney_tui/caney_tui.dart';
 import 'package:coqui_acp/coqui_acp.dart';
-import 'package:coqui_acp_chat/coqui_acp_chat.dart' hide Choice;
+import 'package:coqui_acp_chat/coqui_acp_chat.dart'
+    hide Choice, OptionRole, optionIn;
 
 // The chat model folds controls in short descriptions into spaces, so they are spelled out before it. A line break becomes this
 // private character, which the text cannot hold itself: `disclose` spells that one out too.
@@ -23,6 +28,12 @@ Iterable<Line> _barred(String text) => text
 /// How many unchanged lines stay beside a change, and how many lines a question shows.
 const _around = 3;
 const _mostLines = 40;
+
+/// How many files an `@` shows. The rest are counted.
+const _mostFiles = 20;
+
+/// The `/` or `@` token at the end of the text before the cursor.
+final _completion = RegExp(r'(?:^|\s)([/@][^\s]*)$');
 
 /// The change an edit would make: removed and added lines, with a few lines around them.
 Iterable<Line> _changeLines(ToolChange change) sync* {
@@ -45,7 +56,10 @@ Iterable<Line> _diffLines(TextDiff diff) sync* {
   }
   final lines = [
     for (final line in diff.lines)
-      if (line.kind == DiffKind.kept || line.kind == DiffKind.added || line.kind == DiffKind.removed) line,
+      if (line.kind == DiffKind.kept ||
+          line.kind == DiffKind.added ||
+          line.kind == DiffKind.removed)
+        line,
   ];
   final show = List<bool>.filled(lines.length, false);
   for (var i = 0; i < lines.length; i++) {
@@ -75,7 +89,10 @@ Iterable<Line> _diffLines(TextDiff diff) sync* {
   if (diff.limit == DiffLimit.rough || diff.limit == DiffLimit.cut) {
     yield [Span(tr('too_long'))];
   }
-  if (hidden > 0) yield [Span(tr('more_lines', {'count': hidden}))];
+  if (hidden > 0)
+    yield [
+      Span(tr('more_lines', {'count': hidden})),
+    ];
 }
 
 AcpPermissionRequest visibleRequest(AcpPermissionRequest q) =>
@@ -126,12 +143,16 @@ final keyTable = KeyTable(const [
 ]);
 
 /// `en`, or `es` when this program's locale is Spanish.
-String terminalLanguage() => Platform.localeName.toLowerCase().startsWith('es') ? 'es' : 'en';
+String terminalLanguage() =>
+    Platform.localeName.toLowerCase().startsWith('es') ? 'es' : 'en';
 
 /// The sentence [key] names (`ready`, or `terminal.ready`), with this build's names and the keys filled in.
 String tr(String key, [Map<String, Object?> args = const {}]) {
   final full = key.contains('.') ? key : 'terminal.$key';
-  final text = AppWords(terminalLanguage(), app: canoaWords, brand: canoaBrand)(full, args);
+  final text = AppWords(terminalLanguage(), app: canoaWords, brand: canoaBrand)(
+    full,
+    args,
+  );
   return text.replaceAllMapped(RegExp(r'\{(\w+)\}'), (match) {
     final keys = keyTable.keys(match[1]!);
     return keys.isEmpty ? match[0]! : keys;
@@ -207,9 +228,23 @@ class Conversation {
 
   /// The screen's size for this frame. The program sets it before [render].
   TerminalSize size = (columns: 80, rows: 24);
+
+  /// Plain lines: a completion list is numbered once, and moving the mark does not print it again.
+  bool plain = false;
+
+  /// The files an `@` offers for the text after it. Null offers none.
+  Future<List<String>> Function(String prefix)? completeFiles;
+
   final input = InputLine(prompt: '› ');
   PermissionQuestion? _question;
   Choice _choice = Choice(const []);
+  Choice _offer = Choice(const []);
+  String? _offerToken;
+  List<String> _labels = const [];
+  List<String> _inserts = const [];
+  var _hidden = 0;
+  var _printed = false;
+  var _fileGen = 0;
   bool _fits = false;
   final _quiet = Stopwatch();
   ChatMessage? _stream;
@@ -415,9 +450,187 @@ class Conversation {
           ),
         ),
       ]);
+      _syncOffers();
+      _addOffers(fixed, live);
       live.addAll(input.lines());
+      if (_statusLine() case final status?) live.add([Span(status)]);
     }
     paint(fixed, live);
+  }
+
+  String? _tokenText() => _completion.firstMatch(input.before)?.group(1);
+
+  void _syncOffers() {
+    final token = _tokenText();
+    if (token == null) {
+      if (_labels.isNotEmpty || _offerToken != null) _clearOffers();
+      return;
+    }
+    if (token.startsWith('/')) {
+      _takeCommands();
+    } else if (_offerToken != null && !_offerToken!.startsWith('@')) {
+      _clearOffers();
+    }
+  }
+
+  void _takeCommands() {
+    final token = _tokenText();
+    if (token == null || !token.startsWith('/')) return;
+    final prefix = token.substring(1).toLowerCase();
+    final matched = [
+      for (final command in session.commands)
+        if (command.name.toLowerCase().startsWith(prefix)) command,
+    ];
+    _setOffers(
+      token: token,
+      labels: [for (final command in matched) _commandLabel(command)],
+      inserts: [for (final command in matched) '/${command.name} '],
+      hidden: 0,
+    );
+  }
+
+  String _commandLabel(AgentCommandInfo command) {
+    final name = '/${disclose(command.name)}';
+    final extra = [
+      if (command.hint != null && command.hint!.trim().isNotEmpty)
+        disclose(command.hint!.trim()),
+      if (command.description.trim().isNotEmpty)
+        disclose(command.description.trim()),
+    ].join(' · ');
+    return extra.isEmpty ? name : '$name  $extra';
+  }
+
+  Future<void> _followInput() async {
+    final token = _tokenText();
+    if (token == null || token.startsWith('/')) {
+      _fileGen++;
+      _syncOffers();
+      return;
+    }
+    if (_offerToken != null && !_offerToken!.startsWith('@')) _clearOffers();
+    final prefix = token.substring(1);
+    final gen = ++_fileGen;
+    final files = completeFiles;
+    if (files == null) {
+      _clearOffers();
+      return;
+    }
+    List<String> found;
+    try {
+      found = await files(prefix);
+    } on Object {
+      found = const [];
+    }
+    if (gen != _fileGen || _tokenText() != token) return;
+    final shown = found.take(_mostFiles).toList();
+    _setOffers(
+      token: token,
+      labels: [for (final path in shown) disclose(path)],
+      inserts: [for (final path in shown) '@$path '],
+      hidden: found.length - shown.length,
+    );
+  }
+
+  void _setOffers({
+    required String token,
+    required List<String> labels,
+    required List<String> inserts,
+    required int hidden,
+  }) {
+    final keep = _offerToken == token ? _offer.selected : null;
+    final same =
+        _offerToken == token && _hidden == hidden && _sameText(_labels, labels);
+    _offerToken = token;
+    _labels = labels;
+    _inserts = inserts;
+    _hidden = hidden;
+    if (same) return;
+    _offer = Choice(labels);
+    if (keep != null && keep < labels.length) _offer.selected = keep;
+    _printed = false;
+  }
+
+  void _clearOffers() {
+    _fileGen++;
+    _offerToken = null;
+    _labels = const [];
+    _inserts = const [];
+    _hidden = 0;
+    _offer = Choice(const []);
+    _printed = false;
+  }
+
+  void _accept() {
+    if (_inserts.isEmpty) return;
+    final match = _completion.firstMatch(input.before);
+    if (match == null) return;
+    final text = match.group(1)!;
+    final index = _offer.selected ?? 0;
+    if (index < 0 || index >= _inserts.length) return;
+    input.before = input.before.replaceRange(
+      match.end - text.length,
+      match.end,
+      _inserts[index],
+    );
+    _clearOffers();
+  }
+
+  void _addOffers(List<Line> fixed, List<Line> live) {
+    if (_labels.isEmpty) return;
+    final rows = <Line>[
+      ...(plain ? Choice(_labels).lines() : _offer.lines()),
+      if (_hidden > 0)
+        [
+          Span(tr('more_files', {'count': _hidden})),
+        ],
+    ];
+    if (!plain) {
+      live.addAll(rows);
+      return;
+    }
+    if (_printed) return;
+    _printed = true;
+    fixed.addAll(rows);
+  }
+
+  String? _statusLine() {
+    final parts = <String>[];
+    final model = optionIn(session.options, OptionRole.model);
+    final mode = optionIn(session.options, OptionRole.mode);
+    if (model != null)
+      parts.add(disclose(_currentLabel(OptionRole.model, model)));
+    if (mode != null) parts.add(disclose(_currentLabel(OptionRole.mode, mode)));
+    final left = _left();
+    if (left != null) parts.add(left);
+    if (parts.isEmpty) return null;
+    return parts.join(' · ');
+  }
+
+  String _currentLabel(OptionRole role, ConfigOption option) {
+    for (final one in option.choices) {
+      if (one.value == option.current) return choiceLabel(role, one);
+    }
+    return option.current;
+  }
+
+  /// What is left, as the agent said it: the allowances still remaining, else the context.
+  String? _left() {
+    final report = session.usageReport;
+    if (report != null) {
+      var sum = 0;
+      var any = false;
+      for (final bucket in report.buckets) {
+        if (bucket.isDisabled) continue;
+        final remaining = bucket.remaining;
+        if (remaining == null) continue;
+        sum += remaining;
+        any = true;
+      }
+      if (any) return tr('left', {'n': sum});
+    }
+    final percent = session.usage.percent;
+    if (percent == null) return null;
+    return tr('context', {'n': (100 - percent).clamp(0, 100)});
   }
 
   void _repaint() {
@@ -469,12 +682,37 @@ class Conversation {
       }
       _repaint();
     } else if (session.pendingQuestions.isEmpty) {
+      final chord = stroke.chord;
+      if (_inserts.isNotEmpty &&
+          (chord == const Chord('Up') || chord == const Chord('Down'))) {
+        _offer.press(stroke);
+        _repaint();
+        return;
+      }
+      if (_inserts.isNotEmpty && chord == const Chord('Tab')) {
+        _accept();
+        _repaint();
+        return;
+      }
       final prompt = input.press(stroke);
       if (prompt != null) {
+        _clearOffers();
+        _repaint();
         await session.send(prompt);
         await _untilSettled();
+        return;
       }
+      await _followInput();
+      _repaint();
     }
+  }
+
+  bool _sameText(List<String> a, List<String> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
   }
 
   /// The running turn, until it ends. A piped line stays until its answer is on the screen.

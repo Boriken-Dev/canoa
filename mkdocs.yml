@@ -33,6 +33,7 @@ nav:
   - Quick Start: index.md
   - User guide:
       - The window: guide/window.md
+      - The terminal: guide/terminal.md
       - Permissions: guide/permissions.md
       - The Store: guide/store.md
       - Accounts: guide/accounts.md

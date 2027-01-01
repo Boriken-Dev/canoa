@@ -299,6 +299,19 @@ Future<LinkedChat> _open(
   return LinkedChat(link, control, store, session, connection, hub, raw);
 }
 
+/// The paths `fs/mentions` lists under [folder], relative, a folder ending in `/`. Empty when that is not a folder.
+Future<List<String>> mentionPaths(ControlClient control, String folder) async {
+  try {
+    final result = await control.call('fs/mentions', {'path': folder, 'max_entries': 2000});
+    if (result is! Map) return const [];
+    final entries = result['entries'];
+    if (entries is! List) return const [];
+    return [for (final entry in entries) if (entry is String) entry];
+  } on ControlFailed {
+    return const [];
+  }
+}
+
 /// Closes a permission another window answered, and says so through [say]. One answered here is already settled, so it is not said again.
 StreamSubscription<HubEvent> watchAnswers(LinkedChat chat, void Function(String line) say) {
   return chat.hub.events.listen((event) {
