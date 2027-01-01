@@ -107,26 +107,42 @@ impl Cli {
         I: IntoIterator<Item = T>,
         T: Into<std::ffi::OsString> + Clone,
     {
-        let items: Vec<std::ffi::OsString> = items.into_iter().map(Into::into).collect();
+        Self::parse_items(items.into_iter().map(Into::into).collect(), false)
+    }
+
+    /// The help and exit status clap gives when a command is required and none was given.
+    pub fn exit_with_command_help() -> ! {
+        let invoked = std::env::args_os()
+            .next()
+            .unwrap_or_else(|| canoa::brand::PROGRAM.into());
+        match Self::parse_items(vec![invoked], true) {
+            Err(error) => error.exit(),
+            Ok(_) => unreachable!("clap requires a command"),
+        }
+    }
+
+    fn parse_items(items: Vec<OsString>, require_command: bool) -> Result<Self, clap::Error> {
         // Building and walking this many nested commands takes more than a debug build's 1 MiB main-thread stack on Windows, so
         // the parse runs on a thread that has room; a thread that cannot start parses here.
         let on_thread = std::thread::scope(|scope| {
             std::thread::Builder::new()
                 .name("canoa-args".to_owned())
                 .stack_size(PARSE_STACK)
-                .spawn_scoped(scope, || Self::parse_here(items.clone()))
+                .spawn_scoped(scope, || Self::parse_here(items.clone(), require_command))
                 .ok()
                 .map(|thread| thread.join())
         });
         match on_thread {
             Some(Ok(parsed)) => parsed,
             Some(Err(panic)) => std::panic::resume_unwind(panic),
-            None => Self::parse_here(items),
+            None => Self::parse_here(items, require_command),
         }
     }
 
-    fn parse_here(items: Vec<std::ffi::OsString>) -> Result<Self, clap::Error> {
-        let mut command = Self::command();
+    fn parse_here(items: Vec<OsString>, require_command: bool) -> Result<Self, clap::Error> {
+        let mut command = Self::command()
+            .subcommand_required(require_command)
+            .arg_required_else_help(require_command);
         let mut matches = command.try_get_matches_from_mut(items)?;
         <Self as clap::FromArgMatches>::from_arg_matches_mut(&mut matches)
             .map_err(|error| error.format(&mut command))
@@ -136,12 +152,45 @@ impl Cli {
 /// The stack of the thread that parses the command line.
 const PARSE_STACK: usize = 16 * 1024 * 1024;
 
-/// Serves stdio ACP agents and Guatiao agent providers from canoa.cfg to paired keys, on loopback.
+/// Open terminal chat, launch the desktop app, or serve and manage agents.
 #[derive(Debug, Parser)]
-#[command(name = canoa::brand::PROGRAM, version, after_help = after_help())]
+#[command(
+    name = canoa::brand::PROGRAM,
+    version,
+    after_help = after_help(),
+    args_conflicts_with_subcommands = true
+)]
 pub struct Cli {
     #[command(subcommand)]
-    pub(super) command: Command,
+    pub(super) command: Option<Command>,
+    #[command(flatten)]
+    pub(super) terminal: TerminalArgs,
+}
+
+impl Cli {
+    /// The terminal client's options when no host command was given.
+    #[must_use]
+    pub const fn terminal_chat(&self) -> Option<&TerminalArgs> {
+        if self.command.is_none() {
+            Some(&self.terminal)
+        } else {
+            None
+        }
+    }
+}
+
+/// Options passed to the terminal client.
+#[derive(Debug, Default, Args)]
+pub struct TerminalArgs {
+    /// Resume a session in this folder, choosing from a list when no ID is given.
+    #[arg(long, value_name = "ID", num_args = 0..=1)]
+    pub(super) resume: Option<Option<String>>,
+    /// Open terminal chat with this agent.
+    #[arg(long, value_name = "NAME")]
+    pub(super) agent: Option<String>,
+    /// Run terminal chat in plain text, including over pipes.
+    #[arg(long)]
+    pub(super) plain: bool,
 }
 
 /// How `canoa run` and `canoa task` end: the run's one table.
@@ -149,6 +198,8 @@ const EXIT_CODES: &str = crate::run::EXIT_CODES;
 
 #[derive(Debug, Subcommand)]
 pub(super) enum Command {
+    /// Open the desktop app and return immediately.
+    Ui,
     /// Sign people in with their accounts on this machine and give each their own host, as them: the web app for a machine
     /// several people use. Binds loopback only, for a proxy that speaks TLS; prints {"portal": URL}.
     #[cfg(all(unix, feature = "portal"))]

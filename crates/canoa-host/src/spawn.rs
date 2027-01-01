@@ -1309,7 +1309,8 @@ mod tests {
         // cli/run.rs starts a run's runner, this program again, detached so it outlives the command; run/detach.rs only sets
         // how that start leaves the caller's job.
         // cli/link.rs starts the host `canoa link` links to the same way, this program again, detached.
-        const OWN: [&str; 10] = [
+        // cli/start.rs launches the terminal and desktop clients directly from the command line.
+        const OWN: [&str; 11] = [
             "profile/launch.rs",
             "accounts/private.rs",
             "native.rs",
@@ -1320,6 +1321,7 @@ mod tests {
             "cli/run.rs",
             "run/detach.rs",
             "cli/link.rs",
+            "cli/start.rs",
         ];
         fn scan(dir: &Path, root: &Path, found: &mut Vec<String>) {
             for entry in std::fs::read_dir(dir).expect("a directory") {

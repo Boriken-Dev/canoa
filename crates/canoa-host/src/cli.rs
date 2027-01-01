@@ -31,15 +31,16 @@ mod portal;
 mod run;
 mod setup;
 mod standing;
+mod start;
 mod task;
 mod task_agent;
 
 #[cfg(test)]
 mod tests;
 
-pub use args::Cli;
 use args::Command;
 pub(crate) use args::Format;
+pub use args::{Cli, TerminalArgs};
 
 /// The status of `serve` when another host holds its home.
 pub const STATUS_HELD: u8 = 3;
@@ -213,11 +214,15 @@ fn end_route_programs_when_asked(command: &Command, front: &dyn Front) -> Result
 ///
 /// Why it failed, and the status it ends with.
 pub fn run(cli: Cli, front: &dyn Front) -> Result<(), Failed> {
-    // Ends what the command's routes started as it returns. `serve` ends its own as its host stops, and is not waited for.
-    let _running =
-        (!matches!(cli.command, Command::Serve(_))).then(crate::network::routes::CommandRun::begin);
-    end_route_programs_when_asked(&cli.command, front)?;
-    match cli.command {
+    let command = cli
+        .command
+        .ok_or_else(|| Failed::usage("a command is required"))?;
+    // Ends what the command's routes started as it returns. `serve` ends its own as its host stops. `ui` opens no routes.
+    let _running = (!matches!(command, Command::Serve(_) | Command::Ui))
+        .then(crate::network::routes::CommandRun::begin);
+    end_route_programs_when_asked(&command, front)?;
+    match command {
+        Command::Ui => start::desktop(front),
         #[cfg(all(unix, feature = "portal"))]
         Command::Portal(args) => portal::portal(&args, front),
         Command::Serve(args) => commands::serve(&args, front),
@@ -526,17 +531,20 @@ impl Cli {
     #[must_use]
     pub fn is_a_hosts_own(&self) -> bool {
         #[cfg(unix)]
-        if matches!(self.command, Command::Spawner) {
+        if matches!(self.command, Some(Command::Spawner)) {
             return true;
         }
+        let Some(command) = &self.command else {
+            return false;
+        };
         // These run until stopped, end the process (a short-lived certificate does), or print and read the process's own streams.
-        match &self.command {
+        match command {
             Command::Serve(args) if args.program => return true,
             Command::Pair { join: Some(_), .. } => return true,
             _ => {}
         }
         matches!(
-            self.command,
+            command,
             Command::Provider { .. }
                 | Command::Tool { .. }
                 | Command::Agent(..)

@@ -388,7 +388,7 @@ mod office_login_tests {
                 Cli::try_parse_from(["canoa", "office"].into_iter().chain(args.iter().copied()))
                     .expect("parses");
             match cli.command {
-                super::super::args::Command::Office { action } => action,
+                Some(super::super::args::Command::Office { action }) => action,
                 other => panic!("{other:?}"),
             }
         };

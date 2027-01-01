@@ -18,6 +18,30 @@ def seeded(cache: str = str(Path("/seeded")), cargo_home: str | None = None) -> 
     return {**env, "cache": cache, "cargo_home": cargo_home}
 
 
+class TerminalTests(unittest.TestCase):
+    @patch("build.require_pinned_sdk")
+    @patch("build.dart_program", return_value="pinned-dart")
+    @patch("build.subprocess.run")
+    def test_terminal_compiles_from_the_offline_pub_lock(self, run, _dart, sdk):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cache = root / "pub"
+            offline = build.Offline(root / "deps", cache, None, {"PUB_CACHE": str(cache)})
+            with patch("build.ROOT", root), patch("build.choose_pub", return_value=offline) as choose_pub:
+                output = build.build_terminal()
+            choose_pub.assert_called_once_with(False)
+            sdk.assert_called_once()
+            pub, compile = run.call_args_list
+            self.assertEqual(pub.args[0], ["pinned-dart", "pub", "get", "--offline", "--enforce-lockfile"])
+            self.assertEqual(compile.args[0], [
+                "pinned-dart", "compile", "exe", f"-DBRAND_PROGRAM={build.BRAND.program}", "-o", str(output), "bin/canoa_tui.dart",
+            ])
+            for call in (pub, compile):
+                self.assertEqual(call.kwargs["cwd"], root / "clients" / "terminal")
+            self.assertEqual(output.parent, root / "target")
+            self.assertEqual(output.stem, f"{build.BRAND.program}-tui")
+
+
 class DesktopTests(unittest.TestCase):
     def setUp(self):
         # A deps checkout the environment names is not looked for, which would run git; the SDK is not inspected.

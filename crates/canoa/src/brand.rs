@@ -14,6 +14,10 @@ pub const EXECUTABLE: &str = env!("CANOA_BRAND_EXECUTABLE");
 pub const ID: &str = env!("CANOA_BRAND_ID");
 /// The command line's name: what messages call the program and what its units are named for.
 pub const PROGRAM: &str = env!("CANOA_BRAND_PROGRAM");
+/// The compiled terminal client, without its extension.
+pub const TERMINAL_EXECUTABLE: &str = concat!(env!("CANOA_BRAND_PROGRAM"), "-tui");
+/// The desktop command on PATH, without its extension.
+pub const DESKTOP_COMMAND: &str = concat!(env!("CANOA_BRAND_PROGRAM"), "-ui");
 /// The configuration file's name in every layer.
 pub const CONFIG_FILE: &str = env!("CANOA_BRAND_CONFIG_FILE");
 /// The one folder under each operating system's configuration, system and data roots.

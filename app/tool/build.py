@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the Canoa Flutter UI for the PWA, an extension or the desktop."""
+"""Build the web, extension, desktop, Office or terminal client."""
 from __future__ import annotations
 
 import argparse
@@ -272,6 +272,24 @@ def prepare_packages(offline: Offline | None) -> None:
         subprocess.run([flutter_program(), "pub", "get"], check=True, cwd=APP)
     else:
         pub_get_offline(offline)
+
+
+def build_terminal(online: bool = False) -> Path:
+    """Compile the terminal client with the pinned Dart SDK and its own pub lock."""
+    terminal = ROOT / "clients" / "terminal"
+    suffix = ".exe" if os.name == "nt" else ""
+    output = ROOT / "target" / f"{BRAND.program}-tui{suffix}"
+    with build_environment(online, "") as offline:
+        dart = dart_program()
+        resolve = ["--offline", "--enforce-lockfile"] if offline is not None else []
+        subprocess.run([dart, "pub", "get", *resolve], cwd=terminal, check=True)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            [dart, "compile", "exe", f"-DBRAND_PROGRAM={BRAND.program}", "-o", str(output), "bin/canoa_tui.dart"],
+            cwd=terminal,
+            check=True,
+        )
+    return output
 
 
 def build_wasm(offline: Offline | None) -> None:
@@ -611,7 +629,7 @@ def package_debug_extension(source: Path, destination: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("kind", choices=("pwa", "chromium", "desktop", "office"))
+    parser.add_argument("kind", choices=("pwa", "chromium", "desktop", "office", "terminal"))
     parser.add_argument("--brand", type=Path, help="the brand file: name, identifiers, environment-variable prefix, mark "
         "(default: app/brand.json, or the file BRAND_FILE names)")
     parser.add_argument("--base-href", metavar="PATH", help="pwa: the path the app is served under, starting and ending with /, such as "
@@ -660,6 +678,14 @@ def main() -> None:
         parser.error("--run, --platform, --portable and --office-js are only valid for desktop")
     if opts.portable and (opts.debug or opts.run):
         parser.error("--portable packages a release build: not with --debug or --run")
+    if opts.kind == "terminal":
+        if opts.wasm:
+            parser.error("terminal takes no --wasm")
+        try:
+            print(f"Built {build_terminal(opts.online)}")
+        except (RuntimeError, subprocess.CalledProcessError) as error:
+            sys.exit(f"build.py: {error}")
+        return
     if opts.kind == "office":
         if opts.debug or opts.wasm:
             parser.error("office takes no --debug or --wasm")

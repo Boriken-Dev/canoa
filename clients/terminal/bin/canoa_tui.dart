@@ -11,6 +11,10 @@ import 'package:coqui_acp/coqui_acp.dart';
 import 'package:coqui_acp_chat/coqui_acp_chat.dart';
 
 Future<void> main(List<String> args) async {
+  if (args.length == 1 && args.single == '--help') {
+    stdout.writeln(tr('usage'));
+    return;
+  }
   final TuiArgs parsed;
   try {
     parsed = TuiArgs.parse(args);

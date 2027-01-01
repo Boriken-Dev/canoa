@@ -1,6 +1,6 @@
 /// What the terminal client says, in English. `{cli}` is the command's name. Key names such as `{enter}` stay for the terminal to fill.
 const Map<String, String> terminalEnglish = {
-  'terminal.usage': 'Usage: {cli}_tui [--plain] [--host PROGRAM] [--agent NAME] [--resume [ID]] [PROGRAM [ARG ...]]',
+  'terminal.usage': 'Usage: {cli}-tui [--plain] [--host PROGRAM] [--agent NAME] [--resume [ID]] [PROGRAM [ARG ...]]',
   'terminal.connecting': 'Connecting…',
   'terminal.ready': '{enter} send · {newline} new line · {exit} exit · {interrupt} clear or exit',
   'terminal.working': 'Working… {stop_turn_esc} to stop · {steer} send now',
@@ -75,7 +75,7 @@ const Map<String, String> terminalEnglish = {
 
 /// The same sentences in Spanish.
 const Map<String, String> terminalSpanish = {
-  'terminal.usage': 'Uso: {cli}_tui [--plain] [--host PROGRAMA] [--agent NOMBRE] [--resume [ID]] [PROGRAMA [ARG ...]]',
+  'terminal.usage': 'Uso: {cli}-tui [--plain] [--host PROGRAMA] [--agent NOMBRE] [--resume [ID]] [PROGRAMA [ARG ...]]',
   'terminal.connecting': 'Conectando…',
   'terminal.ready': '{enter} enviar · {newline} otra línea · {exit} salir · {interrupt} borrar o salir',
   'terminal.working':

@@ -93,6 +93,60 @@ fn the_command_line_is_well_formed() {
     Cli::command().debug_assert();
 }
 
+#[test]
+fn chat_start_without_a_command() {
+    let cli = Cli::try_parse_from(["canoa"]).expect("parses");
+    let chat = cli.terminal_chat().expect("terminal chat");
+    assert!(chat.agent.is_none() && chat.resume.is_none() && !chat.plain);
+}
+
+#[test]
+fn chat_start_takes_terminal_options() {
+    let cli = Cli::try_parse_from([
+        "canoa", "--resume", "session", "--agent", "example", "--plain",
+    ])
+    .expect("parses");
+    let chat = cli.terminal_chat().expect("terminal chat");
+    assert_eq!(chat.agent.as_deref(), Some("example"));
+    assert_eq!(
+        chat.resume.as_ref().and_then(|id| id.as_deref()),
+        Some("session")
+    );
+    assert!(chat.plain);
+    let cli = Cli::try_parse_from(["canoa", "--resume", "--plain"]).expect("parses");
+    assert_eq!(
+        cli.terminal_chat().expect("terminal chat").resume,
+        Some(None)
+    );
+}
+
+#[test]
+fn chat_start_options_cannot_be_combined_with_a_command() {
+    for args in [
+        &["--agent", "example", "serve"][..],
+        &["--resume", "session", "serve"],
+        &["--resume", "--plain", "serve"],
+        &["--plain", "ui"],
+        &["serve", "--plain"],
+        &["ui", "--resume"],
+    ] {
+        assert!(
+            Cli::try_parse_from(["canoa"].iter().chain(args)).is_err(),
+            "{args:?}"
+        );
+    }
+}
+
+#[test]
+fn chat_start_keeps_subcommands() {
+    let cli = Cli::try_parse_from(["canoa", "ui"]).expect("parses");
+    assert!(matches!(cli.command, Some(Command::Ui)));
+    assert!(cli.terminal_chat().is_none());
+    let cli = Cli::try_parse_from(["canoa", "native-host", "chrome-extension://example/"])
+        .expect("native messaging invocation parses");
+    assert!(matches!(cli.command, Some(Command::NativeHost { .. })));
+}
+
 /// The help names the build's file, folder, home and program, and no other brand's.
 #[test]
 fn the_help_speaks_in_the_names_of_the_brand() {
@@ -129,7 +183,7 @@ fn the_help_speaks_in_the_names_of_the_brand() {
 #[test]
 fn serve_takes_a_config_flag() {
     let cli = Cli::try_parse_from(["canoa", "serve", "--config", "x.cfg"]).expect("parses");
-    let Command::Serve(args) = cli.command else {
+    let Some(Command::Serve(args)) = cli.command else {
         panic!("serve");
     };
     assert_eq!(args.config.config.as_deref(), Some("x.cfg"));
@@ -140,7 +194,7 @@ fn serve_takes_a_config_flag() {
 fn serve_takes_the_web_app_with_or_without_a_directory() {
     let parsed = |args: &[&str]| {
         let cli = Cli::try_parse_from(["canoa", "serve"].iter().chain(args)).expect("parses");
-        let Command::Serve(args) = cli.command else {
+        let Some(Command::Serve(args)) = cli.command else {
             panic!("serve");
         };
         (args.web, args.web_listen)
@@ -174,11 +228,11 @@ fn a_provider_needs_its_library_and_id() {
         "/b",
     ])
     .expect("parses");
-    let Command::Provider {
+    let Some(Command::Provider {
         working_roots,
         max_sessions,
         ..
-    } = cli.command
+    }) = cli.command
     else {
         panic!("provider");
     };
@@ -212,7 +266,7 @@ fn only_what_a_host_runs_for_itself_counts_as_its_own() {
 #[test]
 fn serve_takes_allow_empty() {
     let cli = Cli::try_parse_from(["canoa", "serve", "--allow-empty"]).expect("parses");
-    let Command::Serve(args) = cli.command else {
+    let Some(Command::Serve(args)) = cli.command else {
         panic!("serve");
     };
     assert!(args.allow_empty);
@@ -222,7 +276,7 @@ fn serve_takes_allow_empty() {
 fn serve_knows_which_library_flags_the_command_line_gave() {
     let given = |line: &[&str]| {
         let cli = Cli::try_parse_from(line).expect("parses");
-        let Command::Serve(args) = cli.command else {
+        let Some(Command::Serve(args)) = cli.command else {
             panic!("serve");
         };
         args.given.0.clone()
@@ -253,7 +307,7 @@ fn accept_needs_a_peer() {
 fn agent_run(args: &[&str]) -> crate::harness::AgentRun {
     let cli = Cli::try_parse_from(["canoa", "agent"].iter().chain(args)).expect("parses");
     assert!(cli.is_a_hosts_own(), "it takes the standard streams");
-    let Command::Agent(agent) = cli.command else {
+    let Some(Command::Agent(agent)) = cli.command else {
         panic!("agent");
     };
     agent.run()

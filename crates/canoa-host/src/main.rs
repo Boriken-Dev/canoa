@@ -89,9 +89,6 @@ impl Front for Standard {
 }
 
 fn main() -> ExitCode {
-    // A person runs this program: no test guard unless the environment says it is a test's.
-    canoa::network::Network::run_as_program();
-    canoa_host::bundle_js!();
     // A browser starts a native messaging host with the extension's origin as its first argument and no way to name a command.
     let mut arguments: Vec<std::ffi::OsString> = std::env::args_os().collect();
     if arguments
@@ -101,6 +98,18 @@ fn main() -> ExitCode {
         arguments.insert(1, "native-host".into());
     }
     let parsed = Cli::parse_from(arguments);
+    if let Some(chat) = parsed.terminal_chat() {
+        let interactive = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+        match chat.launch(interactive) {
+            Ok(Some(status)) => std::process::exit(status.code().unwrap_or(1)),
+            Ok(None) => {}
+            Err(error) => eprintln!("{PROGRAM}: {error}"),
+        }
+        Cli::exit_with_command_help();
+    }
+    // A person runs this program: no test guard unless the environment says it is a test's.
+    canoa::network::Network::run_as_program();
+    canoa_host::bundle_js!();
     let ansi = std::io::stderr().is_terminal()
         && std::env::var_os("NO_COLOR").is_none_or(|value| value.is_empty());
     let filter = tracing_subscriber::EnvFilter::try_from_env(canoa::brand::LOG)
