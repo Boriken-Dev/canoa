@@ -46,8 +46,13 @@ questions waiting; the agent's further ones are answered cancelled, and the conv
 
 While a card waits, a message answers nothing: Enter and the queue button put it in the queue, the request stays until you answer it, and
 the message goes when the turn has ended, which the queue says. The bolt (Alt+Enter) declines the request once with the agent's
-`reject_once` option (any other refusal, else a plain one), stops the turn and sends the message first. A refusal chosen on the card
+`reject_once` option (any other refusal, else a plain one) and gives the message to the agent now. A refusal chosen on the card
 itself stops the turn with `session/cancel`; a subagent's request is refused alone.
+
+**Steer** gives a message to the agent while its turn runs. Claude Code and Codex take it into that turn: the message is shown as on
+its way until the agent says it has it, and the conversation shows it where the agent took it; one the agent did not take goes to the front
+of the queue. Any other agent has no way to be told something during a turn, so its turn is stopped and the message goes first. What makes the
+difference is the `dev.boriken.coqui.acp/steer` extension, which the agent announces.
 
 **The composer** is one box: `+` at the left (files and images, a folder reference, paste, slash commands, a mention, dictation, voice mode), the text, the attachments as picture or file cards above it, and at the right the microphone while the message is empty and Send once it holds text or an attachment (Queue, Steer and Stop while a turn runs). Under the box a quiet line holds the choices: model and effort, mode, account, then for a new session its source, Local or Worktree, profile, cache and overlays, the usage and, while a turn runs, a spinner. The placeholder names the agent and the keys that send.
 
@@ -293,7 +298,7 @@ on purpose: menus (a menu item is a command) and tooltips.
 ## A queue while the agent works
 
 A message written while a turn runs (Enter, or **Queue** beside Stop) waits in a queue under the conversation, with what goes
-with it, instead of reaching the agent mid-turn: ACP has no way to add to a running turn. Each queued message can be edited or
+with it, instead of reaching the agent mid-turn; **Steer** gives it to the agent now. Each queued message can be edited or
 removed. When a turn ends as it should, the first is sent, and the next waits for that turn to end. When a turn is stopped or
 fails, the queue is held, not dropped, and says why: **Send next** goes on with it and **Clear queue** removes it. A
 conversation holds at most 20 queued messages.
