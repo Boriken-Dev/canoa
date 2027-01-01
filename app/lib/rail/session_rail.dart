@@ -201,59 +201,71 @@ class _SessionRailState extends State<SessionRail> {
     final store = widget.store;
     final selected = store.selected;
     final now = widget.now();
-    final groups = _groups();
+    final rows = <Object>[_GroupingBar(grouping: _grouping)];
+    for (final group in _groups()) {
+      // A folded group opens by itself for the session the person is in.
+      final open = !group.folds || _opened.contains(group.key) || (selected != null && group.sessions.contains(selected));
+      rows.add(group.folds
+          ? _FoldHeader(
+              key: ValueKey('header ${group.key}'),
+              id: group.key,
+              label: group.label,
+              count: group.sessions.length,
+              open: open,
+              onTap: () => setState(() => _opened.contains(group.key) ? _opened.remove(group.key) : _opened.add(group.key)),
+            )
+          : _GroupHeader(key: ValueKey(group.header), label: group.label, count: group.sessions.length));
+      if (open) rows.addAll(group.sessions);
+    }
+    Key? keyOf(Object row) => row is ChatSession ? ValueKey('row ${row.id}') : (row as Widget).key;
+    final indexes = {for (final (index, row) in rows.indexed) ?keyOf(row): index};
     return NotificationListener<ScrollEndNotification>(
       onNotification: (_) {
         if (_scroll.hasClients) widget.onScroll?.call(_scroll.offset, end: true);
         return false;
       },
-      child: ListView(
-      controller: _scroll,
-      padding: const EdgeInsets.only(top: 4, bottom: 8),
-      children: [
-        _GroupingBar(grouping: _grouping),
-        for (final group in groups) ...[
-          // A folded group opens by itself for the session the person is in, so it is never out of sight.
-          if (group.folds)
-            _FoldHeader(
-              id: group.key,
-              label: group.label,
-              count: group.sessions.length,
-              open: _opened.contains(group.key) || (selected != null && group.sessions.contains(selected)),
-              onTap: () => setState(() => _opened.contains(group.key) ? _opened.remove(group.key) : _opened.add(group.key)),
-            )
-          else
-            _GroupHeader(key: ValueKey(group.header), label: group.label, count: group.sessions.length),
-          if (!group.folds || _opened.contains(group.key) || (selected != null && group.sessions.contains(selected)))
-            for (final session in group.sessions)
-              _SessionRow(
-                key: ValueKey('row ${session.id}'),
+      child: CustomScrollView(
+        controller: _scroll,
+        slivers: [
+          const SliverToBoxAdapter(child: SizedBox(height: 4)),
+          SliverList.builder(
+            itemCount: rows.length,
+            findChildIndexCallback: (key) => indexes[key],
+            itemBuilder: (_, index) {
+              final row = rows[index];
+              if (row is! ChatSession) return row as Widget;
+              return _SessionRow(
+                key: keyOf(row),
                 store: store,
-                session: session,
-                active: session.id == store.selectedId,
+                session: row,
+                active: row.id == store.selectedId,
                 now: now,
                 touch: widget.touch ?? _touchPlatform,
                 asks: widget.asks,
                 onOpen: () {
-                  if (widget.opensInWindow && widget.onOpenWindow != null && !session.isDraft) {
-                    unawaited(_openWindow(context, session));
+                  if (widget.opensInWindow && widget.onOpenWindow != null && !row.isDraft) {
+                    unawaited(_openWindow(context, row));
                     return;
                   }
-                  store.select(session.id);
+                  store.select(row.id);
                   _closeDrawer(context);
                 },
-                onRename: () => unawaited(_rename(context, session)),
+                onRename: () => unawaited(_rename(context, row)),
                 onFork: () {
-                  store.fork(session);
+                  store.fork(row);
                   _closeDrawer(context);
                 },
-                onClose: () => unawaited(widget.onClose(session)),
-                onOpenWindow: widget.onOpenWindow == null || session.isDraft ? null : () => unawaited(_openWindow(context, session)),
-              ),
+                onClose: () => unawaited(widget.onClose(row)),
+                onOpenWindow: widget.onOpenWindow == null || row.isDraft ? null : () => unawaited(_openWindow(context, row)),
+              );
+            },
+          ),
+          if (store.ledger case final ledger?)
+            LedgerList(ledger: ledger, store: store, onReopen: widget.onReopen, running: widget.running, onAttach: widget.onAttach),
+          const SliverToBoxAdapter(child: SizedBox(height: 8)),
         ],
-        if (store.ledger != null) LedgerList(ledger: store.ledger!, store: store, onReopen: widget.onReopen, running: widget.running, onAttach: widget.onAttach),
-      ],
-    ));
+      ),
+    );
   }
 }
 
@@ -336,7 +348,7 @@ class _GroupHeader extends StatelessWidget {
 
 /// A group folded away, as "Settled 3 ›": it opens on a tap.
 class _FoldHeader extends StatelessWidget {
-  const _FoldHeader({required this.id, required this.label, required this.count, required this.open, required this.onTap});
+  const _FoldHeader({super.key, required this.id, required this.label, required this.count, required this.open, required this.onTap});
 
   final String id, label;
   final int count;

@@ -3,6 +3,8 @@
 import 'dart:io' show Directory, File;
 
 import 'package:canoa/chat/agent_events.dart';
+import 'package:canoa/chat/git_changes.dart';
+import 'package:canoa/chat/git_changes_pane.dart';
 import 'package:canoa/session_store.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -31,6 +33,22 @@ bool isViewed(ChatSession session, FileChange file) => session.viewedChanges[fil
 
 void main() {
   setUpAll(() => goldenFileComparator = TolerantComparator(Uri.file('${Directory.current.path}/test/changes_test.dart')));
+
+  testWidgets('the changed-file pane bounds the rows of a 10,000-line diff', (tester) async {
+    const total = 10000;
+    final patch = ['@@ -0,0 +1,$total @@', for (var i = 0; i < total; i++) '+line $i'].join('\n');
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: GitChangesPane(
+      scope: ChangeScope.uncommitted,
+      files: [GitFile(path: 'notes.txt', status: 'A', added: total, removed: 0, binary: false, patch: patch, cut: false, print: '1')],
+      more: false,
+      onComment: (_) {},
+    ))));
+    await tester.pumpAndSettle();
+    final rows = find.byWidgetPredicate((widget) => widget.key is ValueKey<(String, int)> &&
+        (widget.key! as ValueKey<(String, int)>).value.$1 == 'line').evaluate().length;
+    debugPrint('COUNTS [10,000-line diff] mounted rows $rows');
+    expect(rows, inInclusiveRange(1, 40));
+  });
 
   test('the fixture records the v2 diff shape these tests send', () {
     final shapes = File('test/fixtures/coding_task_updates.jsonl').readAsLinesSync().where((line) => line.contains('"patch"'));

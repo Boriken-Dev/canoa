@@ -92,6 +92,30 @@ double _top(WidgetTester tester, String title) => tester.getTopLeft(_row(title))
 void main() {
   setUpAll(() => goldenFileComparator = PlatformTolerant(Uri.file('${Directory.current.path}/test/session_rail_test.dart')));
 
+  testWidgets('the rail creates rows on demand for 1,000 sessions', (tester) async {
+    final store = SessionStore();
+    addTearDown(store.dispose);
+    for (var i = 0; i < 1000; i++) {
+      _starting(store, 'Long rail $i');
+    }
+    await _show(tester, store);
+    bool row(Widget widget) => switch (widget.key) {
+      ValueKey<String>(:final value) => value.startsWith('row '),
+      _ => false,
+    };
+    final mounted = find.byWidgetPredicate(row).evaluate().length;
+    final eager = find.byType(SliverList).evaluate().map((element) => (element.widget as SliverList).delegate)
+        .whereType<SliverChildListDelegate>().expand((delegate) => delegate.children).where(row).length;
+    debugPrint('COUNTS [rail] eager row widgets $eager, mounted rows $mounted');
+    expect(eager, 0);
+    expect(mounted, inInclusiveRange(1, 40));
+    final scroll = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+    scroll.jumpTo(5000);
+    await tester.pump();
+    expect(find.byWidgetPredicate(row).evaluate().length, inInclusiveRange(1, 40));
+    expect(scroll.pixels, 5000);
+  });
+
   group('a row per state', () {
     // The state, how to put a session in it, and the word it shows.
     final states = <(String, void Function(SessionStore, ChatSession), String)>[

@@ -505,18 +505,34 @@ final class _Draw {
     };
     final bytes = _imageBytes(url);
     if (bytes != null) {
-      return Image.memory(
-        bytes,
-        height: size,
-        semanticLabel: description.isEmpty ? null : description,
-        fit: switch (p['fit']) {
-          'cover' => BoxFit.cover,
-          'fill' => BoxFit.fill,
-          'none' => BoxFit.none,
-          'scaleDown' => BoxFit.scaleDown,
-          _ => BoxFit.contain,
+      final fit = switch (p['fit']) {
+        'cover' => BoxFit.cover,
+        'fill' => BoxFit.fill,
+        'none' => BoxFit.none,
+        'scaleDown' => BoxFit.scaleDown,
+        _ => BoxFit.contain,
+      };
+      return LayoutBuilder(
+        builder: (context, box) {
+          final ratio = MediaQuery.devicePixelRatioOf(context);
+          final width = box.hasBoundedWidth && box.maxWidth > 0 ? (box.maxWidth * ratio).ceil() : null;
+          final height = (box.constrainHeight(size) * ratio).ceil();
+          final source = MemoryImage(bytes);
+          // BoxFit.none uses the image's intrinsic pixels for its crop.
+          final ImageProvider<Object> image = fit == BoxFit.none || height == 0 ? source : ResizeImage(
+            source,
+            width: width,
+            height: height,
+            policy: width != null && (fit == BoxFit.cover || fit == BoxFit.fill) ? ResizeImagePolicy.cover : ResizeImagePolicy.fit,
+          );
+          return Image(
+            image: image,
+            height: size,
+            semanticLabel: description.isEmpty ? null : description,
+            fit: fit,
+            errorBuilder: (_, _, _) => _imagePlaceholder(description, size),
+          );
         },
-        errorBuilder: (_, _, _) => _imagePlaceholder(description, size),
       );
     }
     return Builder(builder: (context) => webPicture(context, url, description) ?? _imagePlaceholder(description, size));
@@ -692,10 +708,15 @@ Widget? _a2uiPicture(BuildContext context, String address, String alt) {
   final bytes = _imageBytes(address);
   Widget failed(BuildContext context) => Text(alt.isEmpty ? context.t('a2ui.picture_failed') : alt);
   if (bytes == null) return address.startsWith('data:image/') ? failed(context) : webPicture(context, address, alt);
-  return Image.memory(
-    bytes,
-    semanticLabel: alt.isEmpty ? null : alt,
-    errorBuilder: (context, _, _) => failed(context),
+  return LayoutBuilder(
+    builder: (context, box) => Image.memory(
+      bytes,
+      cacheWidth: box.hasBoundedWidth && box.maxWidth > 0
+          ? (box.maxWidth * MediaQuery.devicePixelRatioOf(context)).ceil()
+          : null,
+      semanticLabel: alt.isEmpty ? null : alt,
+      errorBuilder: (context, _, _) => failed(context),
+    ),
   );
 }
 

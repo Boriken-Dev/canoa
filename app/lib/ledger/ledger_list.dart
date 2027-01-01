@@ -11,7 +11,7 @@ import '../session_store.dart';
 import 'running_sessions.dart';
 import 'session_ledger.dart';
 
-/// The ledger's sessions that are not open now, listed under Earlier conversations, with a filter by agent. Each opens again where its agent
+/// A sliver of sessions that are not open now, listed under Earlier conversations, with a filter by agent. Each opens again where its agent
 /// offers that, says why where it does not, and can be removed from the list, which never deletes the agent's own session.
 class LedgerList extends StatefulWidget {
   const LedgerList({super.key, required this.ledger, required this.store, this.onReopen, this.running, this.onAttach, this.where});
@@ -122,16 +122,25 @@ class _LedgerListState extends State<LedgerList> {
         for (final session in widget.running?.sessions ?? const <RunningSession>[])
           if (!joined.contains(session.sessionId)) session,
       ];
-      final isRunning = {for (final session in running) '${session.entry}\n${session.sessionId}'};
+      final isRunning = running.map(_runningKey).toSet();
       final shown = [
         for (final entry in widget.ledger.entries)
           if (!open.contains(entry.key) && !isRunning.contains('${entry.entry}\n${entry.sessionId}') && (widget.where?.call(entry) ?? true)) entry,
       ];
       final harnesses = {for (final entry in shown) entry.harness}.toList();
       final filter = harnesses.contains(_harness) ? _harness : null;
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(16, 16, 12, 8),
-        child: Column(
+      final chats = <LedgerEntry>[];
+      final workspaces = <String, List<LedgerEntry>>{};
+      for (final entry in shown) {
+        if (filter != null && entry.harness != filter) continue;
+        if (entry.kind == SessionKind.chat) {
+          chats.add(entry);
+        } else {
+          (workspaces[entry.harness] ??= []).add(entry);
+        }
+      }
+      final rows = <Object>[
+        Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('Earlier conversations', style: Theme.of(context).textTheme.titleSmall),
@@ -151,52 +160,71 @@ class _LedgerListState extends State<LedgerList> {
                 'The host keeps these going: join one from any device.',
                 style: TextStyle(color: look.muted, fontSize: 11),
               ),
-              for (final session in running) _runningTile(context, session),
-            ],
-            if (shown.isEmpty && running.isEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  'Sessions you open are kept here, to open again.',
-                  style: TextStyle(color: look.muted, fontSize: 12),
-                ),
-              )
-            else if (shown.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Wrap(spacing: 6, runSpacing: 4, children: [
-                ChoiceChip(
-                  label: const Text('All'),
-                  selected: filter == null,
-                  onSelected: (_) => setState(() => _harness = null),
-                ),
-                for (final harness in harnesses)
-                  ChoiceChip(
-                    label: Text(harness),
-                    selected: filter == harness,
-                    onSelected: (_) => setState(() => _harness = harness),
-                  ),
-              ]),
-              // Chats have no workspace of the person's, so they are listed apart and show no folder.
-              if (shown.any((entry) => entry.kind == SessionKind.chat && (filter == null || entry.harness == filter))) ...[
-                Padding(
-                  key: const ValueKey('earlier chats'),
-                  padding: const EdgeInsets.only(top: 12, bottom: 2),
-                  child: Text('Chats', style: Theme.of(context).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700)),
-                ),
-                for (final entry in shown)
-                  if (entry.kind == SessionKind.chat && (filter == null || entry.harness == filter)) _tile(context, entry),
-              ],
-              for (final harness in [for (final each in filter == null ? harnesses : [filter]) if (shown.any((entry) => entry.harness == each && entry.kind == SessionKind.workspace)) each]) ...[
-                Padding(
-                  key: ValueKey('harness $harness'),
-                  padding: const EdgeInsets.only(top: 12, bottom: 2),
-                  child: Text(harness, style: Theme.of(context).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700)),
-                ),
-                for (final entry in shown)
-                  if (entry.harness == harness && entry.kind == SessionKind.workspace) _tile(context, entry),
-              ],
             ],
           ],
+        ),
+        ...running,
+        if (shown.isEmpty && running.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              'Sessions you open are kept here, to open again.',
+              style: TextStyle(color: look.muted, fontSize: 12),
+            ),
+          )
+        else if (shown.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Wrap(spacing: 6, runSpacing: 4, children: [
+            ChoiceChip(
+              label: const Text('All'),
+              selected: filter == null,
+              onSelected: (_) => setState(() => _harness = null),
+            ),
+            for (final harness in harnesses)
+              ChoiceChip(
+                label: Text(harness),
+                selected: filter == harness,
+                onSelected: (_) => setState(() => _harness = harness),
+              ),
+          ]),
+          // Chats have no workspace of the person's, so they are listed apart and show no folder.
+          if (chats.isNotEmpty) ...[
+            Padding(
+              key: const ValueKey('earlier chats'),
+              padding: const EdgeInsets.only(top: 12, bottom: 2),
+              child: Text('Chats', style: Theme.of(context).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700)),
+            ),
+            ...chats,
+          ],
+          for (final harness in harnesses)
+            if (workspaces[harness] case final entries?) ...[
+              Padding(
+                key: ValueKey('harness $harness'),
+                padding: const EdgeInsets.only(top: 12, bottom: 2),
+                child: Text(harness, style: Theme.of(context).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700)),
+              ),
+              ...entries,
+            ],
+        ],
+      ];
+      Key? keyOf(Object row) => switch (row) {
+        LedgerEntry() => ValueKey('session ${row.key}'),
+        RunningSession() => ValueKey('running ${_runningKey(row)}'),
+        Widget() => row.key,
+        _ => null,
+      };
+      final indexes = {for (final (index, row) in rows.indexed) ?keyOf(row): index};
+      return SliverPadding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 12, 8),
+        sliver: SliverList.builder(
+          itemCount: rows.length,
+          findChildIndexCallback: (key) => indexes[key],
+          itemBuilder: (context, index) => switch (rows[index]) {
+            LedgerEntry entry => _tile(context, entry),
+            RunningSession session => _runningTile(context, session),
+            final Widget header => header,
+            _ => throw StateError('unexpected ledger row'),
+          },
         ),
       );
     },

@@ -120,7 +120,7 @@ void main() {
       peerId: 'local:Scripted', sessionId: 'w1', entry: 'Scripted', place: SessionPlace.local, reopenBy: 'session/load',
       cwd: '/work/repo', title: 'A project',
     );
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: LedgerList(ledger: ledger, store: SessionStore()))));
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: CustomScrollView(slivers: [LedgerList(ledger: ledger, store: SessionStore())]))));
     await tester.pump();
     expect(find.byKey(const ValueKey('earlier chats')), findsOneWidget);
     expect(find.text('A chat'), findsOneWidget);

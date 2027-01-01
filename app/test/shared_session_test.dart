@@ -369,8 +369,8 @@ void main() {
       final list = RunningSessions(() async => [running()]);
       addTearDown(list.dispose);
       final joined = <String>[];
-      await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(
-        child: LedgerList(ledger: ledger, store: store, running: list, onAttach: (session) async => joined.add(session.sessionId), onReopen: (_) async {}),
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: CustomScrollView(
+        slivers: [LedgerList(ledger: ledger, store: store, running: list, onAttach: (session) async => joined.add(session.sessionId), onReopen: (_) async {})],
       ))));
       await tester.pump();
       await tester.pump();
@@ -394,7 +394,7 @@ void main() {
       final store = SessionStore(ledger: ledger);
       final list = RunningSessions(() async => const []);
       addTearDown(list.dispose);
-      await tester.pumpWidget(MaterialApp(home: Scaffold(body: LedgerList(ledger: ledger, store: store, running: list, onAttach: (_) async {}))));
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: CustomScrollView(slivers: [LedgerList(ledger: ledger, store: store, running: list, onAttach: (_) async {})]))));
       await tester.pump();
       expect(find.text('Running now'), findsNothing);
     });
@@ -404,7 +404,7 @@ void main() {
       final store = SessionStore(ledger: ledger);
       final list = RunningSessions(() async => throw StateError('no host'));
       addTearDown(list.dispose);
-      await tester.pumpWidget(MaterialApp(home: Scaffold(body: LedgerList(ledger: ledger, store: store, running: list, onAttach: (_) async {}))));
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: CustomScrollView(slivers: [LedgerList(ledger: ledger, store: store, running: list, onAttach: (_) async {})]))));
       await tester.pump();
       expect(find.text('Running now'), findsNothing);
     });

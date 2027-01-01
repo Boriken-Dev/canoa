@@ -96,74 +96,76 @@ class RelatedRail extends StatelessWidget {
             builder: (context, _) {
               final relation = source.current;
               final others = [for (final session in store.listed) if (relation == null || !relation.relates(session.relation)) session];
-              return ListView(padding: const EdgeInsets.only(bottom: 8), children: [
-                _ForYou(asks: asks, onShown: onShown, onChosen: () => _closeDrawer(context)),
-                if ((relation == null || ledger == null) && assistant != null && assistant!.configured)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                    child: AssistantStartRow(
-                      assistant: assistant!,
-                      run: (action) async {
-                        try {
-                          await action();
-                        } on Object catch (error) {
-                          if (context.mounted) {
-                            ShellNotices.maybeOf(context)?.show('$error'.replaceFirst(RegExp(r'^(Bad state|Exception): '), ''), kind: NoticeKind.error);
+              return CustomScrollView(slivers: [
+                SliverList.list(children: [
+                  _ForYou(asks: asks, onShown: onShown, onChosen: () => _closeDrawer(context)),
+                  if ((relation == null || ledger == null) && assistant != null && assistant!.configured)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                      child: AssistantStartRow(
+                        assistant: assistant!,
+                        run: (action) async {
+                          try {
+                            await action();
+                          } on Object catch (error) {
+                            if (context.mounted) {
+                              ShellNotices.maybeOf(context)?.show('$error'.replaceFirst(RegExp(r'^(Bad state|Exception): '), ''), kind: NoticeKind.error);
+                            }
                           }
-                        }
+                        },
+                        onChosen: () {
+                          if (context.mounted) _closeDrawer(context);
+                        },
+                      ),
+                    ),
+                  if (relation == null || ledger == null)
+                    ListTile(
+                      key: const Key('rail-new'),
+                      dense: true,
+                      leading: const Icon(Icons.add_comment_outlined, size: 20),
+                      title: const Text('New conversation'),
+                      onTap: () {
+                        onNewSession();
+                        _closeDrawer(context);
                       },
-                      onChosen: () {
+                    )
+                  else
+                    RelatedSessions(
+                      source: source,
+                      ledger: ledger!,
+                      store: store,
+                      showOpen: true,
+                      startOptions: startOptions,
+                      assistant: assistant,
+                      onChosen: () => _closeDrawer(context),
+                      onNew: (relation) async {
+                        await onNew(relation);
+                        if (context.mounted) _closeDrawer(context);
+                      },
+                      onResume: (entry) async {
+                        await onResume(entry);
                         if (context.mounted) _closeDrawer(context);
                       },
                     ),
-                  ),
-                if (relation == null || ledger == null)
-                  ListTile(
-                    key: const Key('rail-new'),
-                    dense: true,
-                    leading: const Icon(Icons.add_comment_outlined, size: 20),
-                    title: const Text('New conversation'),
-                    onTap: () {
-                      onNewSession();
-                      _closeDrawer(context);
-                    },
-                  )
-                else
-                  RelatedSessions(
-                    source: source,
-                    ledger: ledger!,
-                    store: store,
-                    showOpen: true,
-                    startOptions: startOptions,
-                    assistant: assistant,
-                    onChosen: () => _closeDrawer(context),
-                    onNew: (relation) async {
-                      await onNew(relation);
-                      if (context.mounted) _closeDrawer(context);
-                    },
-                    onResume: (entry) async {
-                      await onResume(entry);
-                      if (context.mounted) _closeDrawer(context);
-                    },
-                  ),
-                if (others.isNotEmpty) ...[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 12, 2),
-                    child: Text(relation == null ? 'Conversations' : 'Other conversations', style: TextStyle(color: look.muted, fontSize: 12, fontWeight: FontWeight.w600)),
-                  ),
-                  for (final session in others)
-                    ListTile(
-                      key: ValueKey('rail-open ${session.id}'),
-                      dense: true,
-                      selected: session.id == store.selectedId,
-                      title: Text(session.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                      subtitle: Text([rowStateOf(session).word, session.agent].join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis),
-                      onTap: () {
-                        store.select(session.id);
-                        _closeDrawer(context);
-                      },
+                  if (others.isNotEmpty) ...[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 12, 2),
+                      child: Text(relation == null ? 'Conversations' : 'Other conversations', style: TextStyle(color: look.muted, fontSize: 12, fontWeight: FontWeight.w600)),
                     ),
-                ],
+                    for (final session in others)
+                      ListTile(
+                        key: ValueKey('rail-open ${session.id}'),
+                        dense: true,
+                        selected: session.id == store.selectedId,
+                        title: Text(session.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        subtitle: Text([rowStateOf(session).word, session.agent].join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis),
+                        onTap: () {
+                          store.select(session.id);
+                          _closeDrawer(context);
+                        },
+                      ),
+                  ],
+                ]),
                 if (ledger != null)
                   LedgerList(
                     ledger: ledger!,
@@ -173,6 +175,7 @@ class RelatedRail extends StatelessWidget {
                     onAttach: onAttach,
                     where: (entry) => relation == null || !relation.relates(entry.relation),
                   ),
+                const SliverToBoxAdapter(child: SizedBox(height: 8)),
               ]);
             },
           ),

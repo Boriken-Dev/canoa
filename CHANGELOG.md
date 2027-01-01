@@ -574,6 +574,7 @@ The terminal chat prints plain lines when you pass `--plain`, when TERM is dumb,
 ### Changed
 
 - **Side chats and child threads stream with less redraw.** Visible history stays built while a reply grows.
+- **Long conversation lists build as you scroll.** The rail and Earlier conversations build only nearby rows, and embedded surface pictures decode at display size.
 - **The system store and the sealed file are Guácara's.** `system` and `file` of `[secrets.providers]` are the vaults of Guácara, and Canoa's own two stores are gone. A home with no system store keeps one sealed file, `secrets/vault.guacara`, with its key beside it, in place of a file for each secret, and lists what it holds. A `file` entry takes `path`, `create` and a password. Another program's credential in the system store is named `other:…`. An account's login is one item, in a form other programs that share the vault can read, and is shown under Accounts and no longer among the secrets.
 
 - Update the shared libraries together. Settings forms ask for a value again when a stored secret placeholder no longer belongs in that field.

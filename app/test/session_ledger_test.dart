@@ -419,6 +419,32 @@ void main() {
   });
 
   group('the list', () {
+    testWidgets('Earlier conversations builds only nearby rows of a large ledger', (tester) async {
+      final ledger = SessionLedger(MemoryLedgerBackend(), settings: const LedgerSettings(keep: 1000), clock: _ticking());
+      final store = SessionStore(ledger: ledger);
+      addTearDown(store.dispose);
+      addTearDown(ledger.dispose);
+      for (var i = 0; i < 1000; i++) {
+        ledger.record(peerId: 'local:Claude', sessionId: 'early-$i', entry: 'Claude', place: SessionPlace.local,
+            reopenBy: 'session/load', cwd: '/workspace', title: 'Earlier $i');
+      }
+      await ledger.flush();
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: CustomScrollView(slivers: [
+        LedgerList(ledger: ledger, store: store),
+      ]))));
+      final tiles = find.byWidgetPredicate((widget) => widget is ListTile &&
+          widget.key is ValueKey<String> && (widget.key! as ValueKey<String>).value.startsWith('session '));
+      final count = tiles.evaluate().length;
+      debugPrint('COUNTS [ledger] mounted rows $count');
+      expect(count, inInclusiveRange(1, 40));
+      expect(find.text('Earlier 999'), findsOneWidget);
+      final scroll = tester.state<ScrollableState>(find.byType(Scrollable)).position;
+      scroll.jumpTo(5000);
+      await tester.pump();
+      expect(tiles.evaluate().length, inInclusiveRange(1, 40));
+      expect(find.text('Earlier 999'), findsNothing);
+    });
+
     Future<SessionLedger> shown(WidgetTester tester, {Future<void> Function(LedgerEntry)? onReopen}) async {
       final ledger = SessionLedger(MemoryLedgerBackend(), clock: _ticking());
       ledger.record(peerId: 'local:Claude', sessionId: 'c1', entry: 'Claude', place: SessionPlace.local,
@@ -428,8 +454,8 @@ void main() {
       ledger.record(peerId: 'local:Plain', sessionId: 'x1', entry: 'Plain', place: SessionPlace.local, cwd: '/c', title: 'Plain one');
       await ledger.flush();
       final store = SessionStore(ledger: ledger);
-      await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(
-        child: LedgerList(ledger: ledger, store: store, onReopen: onReopen ?? (_) async {}),
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: CustomScrollView(
+        slivers: [LedgerList(ledger: ledger, store: store, onReopen: onReopen ?? (_) async {})],
       ))));
       return ledger;
     }

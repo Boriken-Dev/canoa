@@ -312,6 +312,21 @@ void main() {
       expect(find.byType(Image), findsNothing);
     });
 
+    testWidgets('an embedded image decodes to the display size of its variant', (tester) async {
+      const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8F8AAAAASUVORK5CYII=';
+      final p = processor()
+        ..receive([
+          create('s', components: [
+            {'id': 'root', 'component': 'Image', 'url': 'data:image/png;base64,$pixel', 'variant': 'smallFeature'},
+          ]),
+        ]);
+      await tester.pumpWidget(app(A2uiSurfaceView(surface: p.surfaces['s']!)));
+      final image = tester.widget<Image>(find.byType(Image));
+      final ratio = MediaQuery.devicePixelRatioOf(tester.element(find.byType(Image)));
+      expect(image.height, 64);
+      expect(image.image, isA<ResizeImage>().having((image) => image.height, 'cache height', (64 * ratio).ceil()));
+    });
+
     testWidgets('typing in a field writes the data model, and a checkbox writes a boolean', (tester) async {
       final p = processor()
         ..receive([
@@ -372,7 +387,7 @@ void main() {
       expect(find.textContaining('Chart'), findsOneWidget);
       expect(find.text('https://example.test/chart.png'), findsOneWidget);
       expect(find.text('Details', findRichText: true), findsOneWidget);
-      expect(tester.widget<Image>(find.byType(Image)).image, isA<MemoryImage>());
+      expect(tester.widget<Image>(find.byType(Image)).image, isA<ResizeImage>().having((image) => image.width, 'cache width', greaterThan(0)));
     });
 
     testWidgets('an unreadable inline image without alt text shows a short message', (tester) async {
