@@ -101,6 +101,40 @@ final class _SecretText extends SecretWords {
   String get noType => _t('secret_card.no_type');
 
   @override
+  String get offersToShow => _t('secret_card.offers_to_show');
+
+  @override
+  String get beforeShowing => _t('secret_card.before_showing');
+
+  @override
+  String get waitingForValues => _t('secret_card.waiting_for_values');
+
+  @override
+  String get valuesShown => _t('secret_card.values_shown');
+
+  @override
+  String get valuesCleared => _t('secret_card.values_cleared');
+
+  @override
+  String get valuesUnverified => _t('secret_card.values_unverified');
+
+  @override
+  String get notGiven => _t('secret_card.not_given');
+
+  @override
+  String get copy => _t('secret_card.copy');
+
+  @override
+  String get copied => _t('secret_card.copied');
+
+  @override
+  String get done => _t('secret_card.done');
+
+  @override
+  String get close => _t('secret_card.close');
+
+
+  @override
   String moreAfter(int more) => _t('secret_card.more_after', {'more': '$more'});
 
   @override
@@ -734,6 +768,7 @@ class SessionSecretCard extends StatelessWidget {
         deliver: prompt.deliver,
         agent: session.agent,
         more: more,
+        words: secretWords(AppText.of(context)),
         onReady: (reply) => store.readySecretShow(session, prompt, reply),
         onDone: (shown) => store.finishSecretShow(session, prompt, shown),
       ),

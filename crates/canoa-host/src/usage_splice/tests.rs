@@ -705,6 +705,16 @@ fn a_private_agent_is_started_only_where_allowed_one_at_a_time_and_not_often() {
     // The program does not exist, so the attempt ends at once; and a second is refused for being too soon either way.
     wait.recv_timeout(PATIENCE)
         .expect("the attempt ends and says so");
+    let failed = quota.report(unix_now());
+    assert_eq!(
+        failed.read_failure.as_deref(),
+        Some("The usage reader could not read figures for this account.")
+    );
+    assert!(failed.revision > 0);
+    quota.apply(vec![Bucket::new("agy:model-a")]);
+    let recovered = quota.report(unix_now());
+    assert!(recovered.read_failure.is_none());
+    assert!(recovered.revision > failed.revision);
     assert!(!quota.read_privately(done));
     let _ = std::fs::remove_dir_all(&state);
 }

@@ -179,7 +179,7 @@ class AccountUsageView extends StatelessWidget {
     final sections = report == null ? const <(String?, List<UsageBucket>)>[] : usageSections(report!, at);
     if (sections.isEmpty && spent == null) {
       return Text(
-        context.t(report == null ? 'usage.none_heard' : 'usage.nothing_reported'),
+        report?.readFailure ?? context.t(report == null ? 'usage.none_heard' : 'usage.nothing_reported'),
         key: const Key('account-usage-empty'),
         style: small,
       );

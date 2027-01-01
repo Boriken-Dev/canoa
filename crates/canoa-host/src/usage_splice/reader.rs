@@ -17,7 +17,7 @@ use core::time::Duration;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::Instant;
 
@@ -359,13 +359,20 @@ impl core::fmt::Debug for Private {
 #[derive(Debug)]
 pub(crate) struct Quota {
     command: Launch,
-    tracker: Mutex<UsageTracker>,
-    read_at: Mutex<Option<Instant>>,
+    readings: Mutex<Readings>,
     private: Mutex<Private>,
     /// How long an open session with no turn waits before its first reading.
     settle: Duration,
     /// How many connections of this entry are opening a session.
     starting: AtomicUsize,
+}
+
+#[derive(Debug)]
+struct Readings {
+    tracker: UsageTracker,
+    read_at: Option<Instant>,
+    failure: Option<&'static str>,
+    failure_revision: u64,
 }
 
 impl Quota {
@@ -376,8 +383,12 @@ impl Quota {
         support.needs_session = true;
         Self {
             command,
-            tracker: Mutex::new(UsageTracker::new(support, None)),
-            read_at: Mutex::new(None),
+            readings: Mutex::new(Readings {
+                tracker: UsageTracker::new(support, None),
+                read_at: None,
+                failure: None,
+                failure_revision: 0,
+            }),
             private: Mutex::new(Private::default()),
             settle,
             starting: AtomicUsize::new(0),
@@ -391,30 +402,52 @@ impl Quota {
         self
     }
 
-    fn tracker(&self) -> MutexGuard<'_, UsageTracker> {
-        self.tracker.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
     /// The buckets read so far, as of `now`.
     pub(crate) fn report(&self, now: i64) -> UsageReport {
-        self.tracker().snapshot(None, now)
+        let readings = lock(&self.readings);
+        let mut report = readings.tracker.snapshot(None, now);
+        report.read_failure = readings.failure.map(ToOwned::to_owned);
+        report.revision += readings.failure_revision;
+        report
     }
 
-    /// How many times the buckets changed.
+    /// How many times the buckets or the reading's outcome changed.
     pub(crate) fn revision(&self) -> u64 {
-        self.tracker().snapshot(None, 0).revision
+        let readings = lock(&self.readings);
+        readings.tracker.snapshot(None, 0).revision + readings.failure_revision
     }
 
     /// Takes a complete reading.
     pub(crate) fn apply(&self, buckets: Vec<coqui_acp_api::usage::Bucket>) {
-        self.tracker()
+        let mut readings = lock(&self.readings);
+        readings
+            .tracker
             .replace(&self.command.reader.info.bucket_prefix, buckets, unix_now());
-        *lock(&self.read_at) = Some(Instant::now());
+        readings.read_at = Some(Instant::now());
+        if readings.failure.take().is_some() {
+            readings.failure_revision += 1;
+        }
+    }
+
+    fn record_failure(&self, retry: Retry) {
+        // Provider diagnostics can include addresses or response bodies. Only the outcome class goes on the wire.
+        let reason = match retry {
+            Retry::NotYet => "The agent has not made its usage figures available yet.",
+            Retry::NoAnswer => "The usage service did not answer.",
+            _ => "The usage reader could not read figures for this account.",
+        };
+        let mut readings = lock(&self.readings);
+        if readings.failure != Some(reason) {
+            readings.failure = Some(reason);
+            readings.failure_revision += 1;
+        }
     }
 
     /// Whether a reading is younger than the reader's cache time.
     pub(crate) fn fresh(&self) -> bool {
-        lock(&self.read_at).is_some_and(|at| at.elapsed() < self.command.reader.cache())
+        lock(&self.readings)
+            .read_at
+            .is_some_and(|at| at.elapsed() < self.command.reader.cache())
     }
 
     /// Reads with a private agent on a thread of its own and runs `done` after, unless that is not allowed now: no
@@ -475,12 +508,16 @@ impl Quota {
                 let read = if stored {
                     quota.stored_reading()
                 } else {
-                    quota.private_reading(&directory)
+                    quota
+                        .private_reading(&directory)
+                        .map_err(|why| ReadFailure::new(why, Retry::Never))
                 };
-                if let Err(why) = read {
+                if let Err(failure) = read {
+                    quota.record_failure(failure.retry);
                     tracing::debug!(
-                        "usage reader {}, private agent: {why}",
-                        quota.command.reader.id()
+                        "usage reader {}, private agent: {}",
+                        quota.command.reader.id(),
+                        failure.why
                     );
                 }
             });
@@ -500,22 +537,11 @@ impl Quota {
 
     /// Reads what the agent stores, with no process: the reader configured with the entry's `usage_settings` is asked with no
     /// agent's process, and a failure (no login, a service that did not answer) is the answer.
-    fn stored_reading(&self) -> Result<(), String> {
-        let opened = self
-            .command
-            .reader
-            .open_configured(&Value::Object(self.command.settings.clone()))?;
-        let read = opened
-            .reading
-            .read(0, false)
-            .map_err(|error| error.message().to_owned())?;
-        match read.failure {
-            None => {
-                self.apply(read.buckets);
-                Ok(())
-            }
-            Some(failure) => Err(failure.why),
-        }
+    fn stored_reading(&self) -> Result<(), ReadFailure> {
+        let opened = Opened::new(&self.command.reader, &self.command.settings)
+            .map_err(|why| ReadFailure::new(why, Retry::Never))?;
+        self.apply(opened.read(0, false)?);
+        Ok(())
     }
 
     /// Starts the entry's agent, opens an empty session in `directory`, reads, and ends the agent.
@@ -743,6 +769,7 @@ impl Reading {
         let reading = match Opened::new(&quota.command.reader, &quota.command.settings) {
             Ok(reading) => reading,
             Err(why) => {
+                quota.record_failure(Retry::Never);
                 tracing::debug!("usage reader {}: {why}", quota.command.reader.id());
                 return None;
             }
@@ -813,8 +840,16 @@ impl Reading {
 
     /// One reading of the agent's own processes.
     fn read_now(&self) -> Result<(), ReadFailure> {
-        self.quota.apply(self.reading.read(self.root, false)?);
-        Ok(())
+        match self.reading.read(self.root, false) {
+            Ok(buckets) => {
+                self.quota.apply(buckets);
+                Ok(())
+            }
+            Err(failure) => {
+                self.quota.record_failure(failure.retry);
+                Err(failure)
+            }
+        }
     }
 
     fn read_quietly(&self) {

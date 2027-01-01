@@ -786,12 +786,12 @@ void main() {
     final subscription = find.byKey(const Key('login-method subscription'));
     expect(tester.widget<RadioListTile<String>>(subscription).enabled, isFalse);
     expect(tester.widget<RadioListTile<String>>(find.byKey(const Key('login-method api-key'))).enabled, isTrue);
-    final more = find.byKey(const Key('account-more'));
-    await tester.ensureVisible(more);
-    await tester.tap(more);
-    await tester.pumpAndSettle();
-    final install = find.byKey(const Key('account-install'));
+    final name = find.byKey(const Key('account-name'));
+    await tester.enterText(name, 'personal name');
+    await tester.pump();
+    final install = find.byKey(const Key('account-install subscription'));
     expect(install, findsOneWidget);
+    expect(find.byKey(const Key('account-more')), findsNothing);
     await tester.ensureVisible(install);
     await tester.tap(install);
     final close = find.byKey(const Key('program-close'));
@@ -799,6 +799,7 @@ void main() {
     await tester.tap(close);
     await tester.pumpAndSettle();
     expect(tester.widget<RadioListTile<String>>(subscription).enabled, isTrue);
+    expect(tester.widget<TextField>(name).controller!.text, 'personal name');
     expect(store.calls, contains('store/apply one_store'));
     expect(host.signIns, isEmpty);
   });

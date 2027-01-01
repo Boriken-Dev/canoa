@@ -130,7 +130,7 @@ final class ControlAccountsHost implements AccountsHost {
         'logins': [
           for (final login in logins)
             if (login case {'missing_program': final String title})
-              {...login, 'unavailable':AppText.current('accounts.program_missing', {'name': title})}
+              {...login, 'unavailable': AppText.current('accounts.program_missing', {'name': title})}
             else
               login,
         ],
@@ -599,7 +599,7 @@ String _why(Map<String, Object?> row) {
   final outcome = row['outcome'];
   final error = outcome is Map ? outcome['error'] : null;
   final message = error is Map ? error['message'] : null;
-  return message is String && message.isNotEmpty ? message : 'the sign-in failed';
+  return message is String && message.isNotEmpty ? message : AppText.current('accounts.sign_in_failed');
 }
 
 String _refusal(ControlFailed error) {

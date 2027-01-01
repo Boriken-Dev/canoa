@@ -307,7 +307,7 @@ impl Inference {
         };
         report.account = account.map(ToOwned::to_owned);
         // Each part's count only grows, so the sum does.
-        report.revision = held.revision + quota.map_or(0, Quota::revision);
+        report.revision += held.revision;
         report
     }
 

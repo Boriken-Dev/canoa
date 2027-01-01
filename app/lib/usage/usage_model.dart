@@ -425,8 +425,11 @@ class UsageController extends ChangeNotifier {
                 final whos = _who[source.name] ??= {};
                 who == null ? whos.remove(account.id) : whos[account.id] = who;
                 // A key with no window shows what it spent, so a provider with nothing to say of it is no news.
+                final failure = heard.report.readFailure;
                 final note = heard.report.buckets.isNotEmpty || spent != null
                     ? null
+                    : failure != null
+                    ? ReadNote(ReadNoteKind.failed, failure)
                     : heard.report.supported
                     ? ReadNote(ReadNoteKind.notYet, AppText.current('usage.read_none_yet'))
                     : ReadNote(ReadNoteKind.notOffered, heard.report.unsupportedBecause ?? AppText.current('usage.read_not_offered'));

@@ -4,6 +4,7 @@ import 'dart:convert';
 
 import 'package:canoa/acp/secret_wire.dart' show secretLanguageMeta;
 import 'package:canoa/chat/session_views.dart' show secretWords;
+import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/l10n/app_text.dart';
 import 'package:canoa/session_store.dart';
 import 'package:coqui_acp/secret.dart';
@@ -201,6 +202,9 @@ void main() {
     host.ask(20, acpSecretShowOpenMethod, open.toJson());
     await settle(tester);
     expect(find.byType(SecretShowCard), findsOneWidget);
+    expect(tester.widget<SecretShowCard>(find.byType(SecretShowCard)).words.offersToShow, 'wants to show you a secret');
+    final spanish = secretWords(AppText(language: 'es'));
+    expect([spanish.offersToShow, spanish.show, spanish.copy, spanish.done], ['quiere mostrarte un secreto', 'Mostrar', 'Copiar', 'Listo']);
     expect(host.answerTo(20), isNull, reason: 'nothing is answered before the person says so');
     await tester.tap(find.text('Show'));
     await settle(tester);
@@ -244,5 +248,17 @@ void main() {
     await settle(tester);
     expect(host.answerTo(31)?['result'], {'action': 'decline'});
     expect(session.pendingSecrets, isEmpty);
+  });
+
+  testWidgets('a secret show uses the app’s Spanish words', (tester) async {
+    final config = CanoaConfig.parse('[appearance]\nlanguage = "es"');
+    final (host, _, _) = await shown(tester, config: config);
+    final open = AcpSecretShowOpen(context: AcpSecretContext(sessionId: 's1', requestId: 'w3', message: 'A key', schema: showSchema, values: '{"label":"ci"}'));
+    host.ask(31, acpSecretShowOpenMethod, open.toJson());
+    await settle(tester);
+    expect(find.text('Claude quiere mostrarte un secreto'), findsOneWidget);
+    await tester.tap(find.text('Rechazar'));
+    await settle(tester);
+    expect(host.answerTo(31)?['result'], {'action': 'decline'});
   });
 }

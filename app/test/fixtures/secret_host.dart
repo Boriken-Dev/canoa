@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:canoa/acp/client.dart';
+import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/main.dart';
 import 'package:canoa/session_store.dart';
 import 'package:coqui_acp/secret.dart';
@@ -88,7 +89,13 @@ Future<void> settle(WidgetTester tester) async {
   await tester.pump();
 }
 
-Future<(SecretHost, ChatSession, SessionStore)> shown(WidgetTester tester, {bool withIdentity = true, String? language, Size size = const Size(1100, 1800), UpdateRecorder? recorder}) async {
+Future<(SecretHost, ChatSession, SessionStore)> shown(WidgetTester tester, {
+  bool withIdentity = true,
+  String? language,
+  CanoaConfig config = const CanoaConfig(),
+  Size size = const Size(1100, 1800),
+  UpdateRecorder? recorder,
+}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -97,7 +104,7 @@ Future<(SecretHost, ChatSession, SessionStore)> shown(WidgetTester tester, {bool
   if (language != null) store.languageOf = () => language;
   final host = SecretHost();
   final (session, _) = await tester.runAsync(() => host.connect(store)) as (ChatSession, VerifiedAgent);
-  await tester.pumpWidget(CanoaApp(store: store));
+  await tester.pumpWidget(CanoaApp(store: store, config: config));
   await tester.pump();
   return (host, session, store);
 }

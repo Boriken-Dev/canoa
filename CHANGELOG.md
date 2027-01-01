@@ -804,6 +804,9 @@ The terminal chat prints plain lines when you pass `--plain`, when TERM is dumb,
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- A failed usage reading says why in the conversation and the account view.
+- The card that shows a secret uses the app's language, including its reveal and copy controls.
+- Install appears beside the sign-in method that needs it. After installation, the same dialog keeps the account name you typed.
 - The fields under Add a source have the same inset as the other settings cards.
 - Model choices read during sign-in or sign-out no longer carry over to the new login.
 - A served page reads installed overlays only if its key allows it, so pages such as the Office pane can open without an overlay error covering the composer.

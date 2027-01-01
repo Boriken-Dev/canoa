@@ -29,8 +29,7 @@ Future<String?> showCanoaAccountDialog(
   final spanish = Localizations.maybeLocaleOf(context)?.languageCode == 'es';
   final host = _DialogSignIns(accounts, signIn);
   String groupOf(AccountProviderInfo each) => accounts.providerNamed(each.id)?.groupId ?? each.id;
-  String? installedFor;
-  final account = await showAccountDialog(
+  return showAccountDialog(
     context,
     host: host,
     away: !accounts.hostIsHere,
@@ -44,13 +43,12 @@ Future<String?> showCanoaAccountDialog(
       suggestName: (each) => groupOf(each).toLowerCase().replaceAll('_accounts', ''),
       taken: (name) => accounts.named(name) != null,
       inputs: (_, method, onChanged) => _MethodInputs(key: ObjectKey(method), method: method, onChanged: onChanged),
-      more: programs == null ? null : (dialog, draft) {
-        final provider = accounts.providerNamed(draft.provider.id);
+      unavailableAction: programs == null ? null : (dialog, offered, method, reload) {
+        final provider = accounts.providerNamed(offered.id);
         final harness = provider?.agent;
-        final catalog = accounts.catalogIfKnown(draft.provider.id);
-        if (provider == null || harness == null || catalog?.logins.any((method) => method.unavailable != null) != true) return null;
+        if (provider == null || harness == null) return null;
         return TextButton(
-          key: const Key('account-install'),
+          key: Key('account-install ${method.id}'),
           child: Text(text('store.install_program', {'program': provider.label})),
           onPressed: () async {
             await programs.ensure();
@@ -61,19 +59,12 @@ Future<String?> showCanoaAccountDialog(
               return;
             }
             if (status.copy == null && !await runProgramAction(dialog, programs, status, 'install')) return;
-            if (!dialog.mounted) return;
-            installedFor = provider.id;
-            Navigator.pop(dialog);
+            await reload();
           },
         );
       },
     ),
   );
-  final installed = installedFor;
-  if (installed != null && context.mounted) {
-    return showCanoaAccountDialog(context, accounts, provider: installed, programs: programs);
-  }
-  return account;
 }
 
 /// Tracks whether this dialog's sign-in has presented its first page or question.

@@ -104,6 +104,13 @@ void main() {
     expect(find.byKey(const Key('account-usage-empty')), findsOneWidget);
   });
 
+  testWidgets('an account with a failed usage reading shows the reason', (tester) async {
+    const reason = 'The usage service did not answer.';
+    final report = UsageReport.parse({'supported': true, 'read_failure': reason});
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: AccountUsageView(report: report))));
+    expect(find.text(reason), findsOneWidget);
+  });
+
   // Antigravity's three groups as `agy` lists them: each a set of models with its own weekly and five-hour window, one of which
   // does not apply while the weekly one is used up.
   UsageBucket window(String id, String group, String label, List<String> names, {int? left, bool disabled = false, int days = 0, int hours = 0}) => UsageBucket(
