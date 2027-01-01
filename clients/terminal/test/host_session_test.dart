@@ -68,17 +68,39 @@ void main() {
 
   test('lines typed before the conversation opens are answered', () async {
     await _withHost(host!, (env, work, binary, config) async {
+      await config.writeAsString('''
+
+[shortcuts]
+palette = "Mod+K"
+show_changes = "F8"
+
+[terminal_shortcuts]
+enter = "F5"
+editor = "Cmd+E"
+steer = "F6"
+unqueue = "F6"
+typo = "F10"
+''', mode: FileMode.append);
       final ran = await Process.start(
         Platform.resolvedExecutable,
         ['bin/canoa_tui.dart', '--host', binary, '--plain'],
         environment: env,
         includeParentEnvironment: false,
       );
-      ran.stdin.write('Say hello\nSay goodbye\n');
+      ran.stdin.write('/keys\nSay hello\n/keys\nSay goodbye\n');
       await ran.stdin.close();
       final said = await ran.stdout.transform(utf8.decoder).join();
       expect(await ran.exitCode, 0);
       expect(said, startsWith(tr('opened')));
+      expect(said, contains('F8  ${tr('key.show_changes')}'));
+      expect(said, contains('F5  ${tr('key.enter')}'));
+      final warning = tr('keys_rejected', {
+        'ids': 'typo, editor, steer, unqueue',
+      });
+      expect(
+        said.split('\n').where((line) => line.trim() == warning),
+        hasLength(1),
+      );
       expect(said, contains('› Say hello\n'));
       expect(said, contains('› Say goodbye\n'));
       expect(said, matches(RegExp(r'^hello$[^]*^goodbye$', multiLine: true)));

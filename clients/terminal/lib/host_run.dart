@@ -14,6 +14,7 @@ import 'args.dart';
 import 'chat.dart';
 import 'files.dart';
 import 'host_session.dart';
+import 'keys.dart';
 import 'piped_input.dart';
 
 /// A numbered list. Plain mode prints it once. Null means the person left.
@@ -22,7 +23,9 @@ Future<int?> pickLines({
   required String title,
   required List<String> labels,
   TerminalDrive? drive,
+  TerminalKeys? keys,
 }) async {
+  final bindings = keys ?? defaultKeys;
   final linesOnce = terminalIsPlain(plain, drive);
   if (labels.isEmpty) return null;
   final choice = Choice(labels.map(disclose).toList());
@@ -48,22 +51,32 @@ Future<int?> pickLines({
           for (final span in line) Span(disclose(span.text), span.style),
         ],
       ),
-      [Span(tr(choice.selected == null ? 'choose' : 'confirm'))],
+      [
+        Span(
+          tr(
+            choice.selected == null ? 'choose' : 'confirm',
+            const {},
+            bindings,
+          ),
+        ),
+      ],
     ];
 
     screen.draw(const [], rows);
   }
 
   void press(Stroke stroke) {
-    final id = keyTable.idOf(stroke);
+    final id = bindings.idOf(stroke, plain: linesOnce);
     if (id == 'exit' || id == 'interrupt' || id == 'stop_turn_esc') {
       quit = true;
       program.leave(0);
       return;
     }
+    final pieceStroke = bindings.forPiece(stroke, id);
+    if (pieceStroke == null) return;
     final answer = linesOnce
-        ? numbered.press(stroke)?.value
-        : choice.press(stroke);
+        ? numbered.press(pieceStroke)?.value
+        : choice.press(pieceStroke);
     if (answer != null) {
       picked = answer;
       program.leave(0);
@@ -111,6 +124,12 @@ Future<int> runHost(
       stderr.writeln(tr('unknown_agent', {'name': args.agent}));
       return 1;
     }
+    final config = await opened.control.call('config/get', {
+      'sections': ['shortcuts', 'terminal_shortcuts'],
+    });
+    final keys = TerminalKeys.fromSections(
+      config is Map ? config['sections'] : null,
+    );
     bool offered(ListedSession session) =>
         agents.any((agent) => agent.name == session.entry);
     ListedSession? earlier;
@@ -122,7 +141,7 @@ Future<int> runHost(
         cwd,
         enough: id == null ? null : (session) => session.named(id),
       );
-      final chosen = await _resume(args, sessions, args.plain);
+      final chosen = await _resume(args, sessions, args.plain, keys);
       if (chosen.quit) return 0;
       final resumed = chosen.session;
       if (resumed == null) return 1;
@@ -143,6 +162,7 @@ Future<int> runHost(
           plain: args.plain,
           title: tr('agents'),
           labels: [for (final one in agents) one.title],
+          keys: keys,
         );
         if (index == null) return 0;
         agent = agents[index];
@@ -155,6 +175,7 @@ Future<int> runHost(
       drive: drive,
       cwd: cwd,
       control: opened.control,
+      keys: keys,
       entry: entry,
       resumeId: earlier?.sessionId,
       title: earlier?.title ?? '',
@@ -215,6 +236,7 @@ Future<({ListedSession? session, bool quit})> _resume(
   TuiArgs args,
   List<ListedSession> sessions,
   bool plain,
+  TerminalKeys keys,
 ) async {
   final id = args.resumeId;
   if (id != null) {
@@ -230,6 +252,7 @@ Future<({ListedSession? session, bool quit})> _resume(
     plain: plain,
     title: tr('sessions'),
     labels: [for (final session in sessions) sessionLabel(session)],
+    keys: keys,
   );
   if (index == null) return (session: null, quit: true);
   return (session: sessions[index], quit: false);
@@ -242,6 +265,7 @@ Future<int> _conversation({
   required bool quiet,
   required String cwd,
   required ControlClient control,
+  required TerminalKeys keys,
   required String entry,
   required Future<LinkedChat> Function({
     String? resumeId,
@@ -261,6 +285,7 @@ Future<int> _conversation({
   var ending = 0;
   final early = <Stroke>[];
   var ready = false;
+  final linesOnce = terminalIsPlain(plain, drive);
   late final TerminalProgram program;
 
   void quit(int code) {
@@ -296,7 +321,7 @@ Future<int> _conversation({
   }
 
   Future<void> press(Stroke stroke) async {
-    final id = keyTable.idOf(stroke);
+    final id = keys.idOf(stroke, plain: linesOnce);
     final current = conversation;
     if ((current == null || current.exits(stroke)) &&
         (id == 'exit' || id == 'interrupt')) {
@@ -374,14 +399,17 @@ Future<int> _conversation({
 
   Future<void> show(LinkedChat opened, String banner) async {
     chat = opened;
-    final shown = Conversation(opened.session)
-      ..plain = terminalIsPlain(plain, drive)
+    final shown = Conversation(opened.session, keys: keys)
+      ..plain = linesOnce
       ..handTerminal = program.suspend
       ..takesImages = opened.connection.client.takesImages
       ..quiet = quiet
       ..inFront = conversation?.inFront
       ..osc = program.osc;
     shown.note(banner);
+    if (conversation == null && keys.rejected.isNotEmpty) {
+      shown.note(tr('keys_rejected', {'ids': keys.rejected.join(', ')}));
+    }
     final folder = opened.session.cwd ?? cwd;
     Future<List<String>>? mentions;
     shown.completeFiles = (prefix) async {

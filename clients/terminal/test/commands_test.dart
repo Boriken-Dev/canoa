@@ -10,6 +10,7 @@ import 'package:canoa_terminal/args.dart';
 import 'package:canoa_terminal/chat.dart';
 import 'package:canoa_terminal/host_run.dart';
 import 'package:canoa_terminal/host_session.dart';
+import 'package:canoa_terminal/keys.dart';
 import 'package:caney_core/chords.dart';
 import 'package:caney_tui/caney_tui.dart';
 import 'package:coqui_acp/coqui_acp.dart';
@@ -83,6 +84,41 @@ void main() {
     expect(plainOut.toString(), contains('1  Ask'));
     expect(plainOut.toString(), contains('2  Edits'));
     expect('1  Ask'.allMatches(plainOut.toString()), hasLength(1));
+  });
+
+  test('overrides drive the composer, list and key hints', () async {
+    final session = ChatSession(id: 's');
+    _options(session, 's');
+    final keys = TerminalKeys.fromSections({
+      'shortcuts': {'stop_turn_esc': 'F8'},
+      'terminal_shortcuts': {'enter': 'F6', 'next_prompt': 'F7', 'left': 'F2'},
+    });
+    final chat = Conversation(session, keys: keys)
+      ..size = (columns: 90, rows: 40);
+    const send = Stroke.chord(Chord('F6'));
+    final lines = <String>[];
+    chat.render((fixed, live) {
+      lines.addAll(
+        [...fixed, ...live].map((line) => line.map((s) => s.text).join()),
+      );
+    });
+    expect(lines.join('\n'), contains('F6 send'));
+
+    await chat.press(const Stroke.typed('/keys'));
+    await chat.press(_enter);
+    expect(chat.input.text, '/keys');
+    await chat.press(const Stroke.chord(Chord('F2')));
+    expect(chat.input.after, 's');
+    await chat.press(send);
+    expect(lines.join('\n'), contains('F6  ${tr('key.enter')}  [enter]'));
+    expect(lines.join('\n'), contains('F8  ${tr('key.stop_turn_esc')}'));
+
+    await chat.press(const Stroke.typed('/mode'));
+    await chat.press(send);
+    await chat.press(_down);
+    await chat.press(const Stroke.chord(Chord('F7')));
+    await chat.press(send);
+    expect(session.pendingChoices['mode']?.value, 'edits');
   });
 
   final host = Platform.environment['CANOA_TEST_HOST'];

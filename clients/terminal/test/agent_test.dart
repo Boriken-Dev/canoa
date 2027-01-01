@@ -46,6 +46,8 @@ void main() {
     () async {
       final tmp = await Directory.current.createTemp('terminal-test-');
       addTearDown(() => tmp.delete(recursive: true));
+      final config = File('${tmp.path}/terminal.cfg');
+      await config.writeAsString('[terminal_shortcuts]\nenter = "F5"\n');
       final binary = Platform.environment['CANOA_TEST_TUI'];
       final p = await Process.start(
         binary ?? Platform.resolvedExecutable,
@@ -55,7 +57,11 @@ void main() {
           '--scripted',
           '--state=${tmp.path}/state',
         ],
-        environment: {'NO_COLOR': '1'},
+        environment: {
+          'NO_COLOR': '1',
+          'CANOA_CONFIG': config.path,
+          'AGENTIC_PEER_HOME': tmp.path,
+        },
       );
       addTearDown(() async {
         if (p.kill()) await p.exitCode;
@@ -79,6 +85,8 @@ void main() {
       }
 
       await until(tr('ready'));
+      await send('/keys');
+      await until('Enter  ${tr('key.enter')}  [enter]');
       await send('Say **hello**');
       await until('\nhello\n');
       expect(out.toString().split('\n').where((line) => line == 'hello'), [

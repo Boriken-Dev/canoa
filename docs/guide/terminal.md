@@ -28,6 +28,23 @@ Drop a PNG, JPEG, GIF or WebP file into the terminal, or use Alt+V to paste an i
 
 Alt+E opens the draft in `VISUAL` or `EDITOR`, including arguments such as `code --wait`. The terminal returns to the conversation when the editor exits.
 
+## Keyboard shortcuts
+
+Type `/keys` to see the current bindings and the IDs you can set in `{{ config_file }}`. Reopen the terminal after editing the file. Put `stop_turn_esc` and `show_changes` in `[shortcuts]` to share them with the desktop. Put the other terminal IDs in `[terminal_shortcuts]`. That includes `recall_prompt` and `paste_file`, which have fixed gestures on the desktop.
+
+```toml
+[shortcuts]
+show_changes = "F6"
+
+[terminal_shortcuts]
+editor = "Alt+G"
+unqueue = "none"
+```
+
+Use `none` to unbind a shortcut. A single startup line names unknown IDs, chords the terminal cannot send, and bindings that claim the same chord. Those shortcuts keep their defaults. Starting the client with an agent command uses the default bindings. In plain mode, Enter still submits each input line.
+
+## Notices and changes
+
 When the terminal reports that its window is in the background, a finished turn or a new question sends a terminal notice. A plain terminal that reports focus writes a line instead. Use `--quiet` to turn off notices.
 
 Tool updates and permission questions show the lines an edit removes and adds. When the preview is truncated, press F4 to write the whole available change into the transcript. One that another window answered first closes here, with a line that says so.

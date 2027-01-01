@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:canoa_terminal/chat.dart';
+import 'package:canoa_terminal/keys.dart';
 import 'package:caney_tui/caney_tui.dart';
 import 'package:test/test.dart';
 
@@ -26,13 +27,48 @@ void main() {
     expect(tr('working'), contains('Esc'));
     expect(tr('ready'), contains('Ctrl+C'));
     expect(
-      keyTable.specs.map((spec) => spec.id).toSet(),
-      hasLength(keyTable.specs.length),
+      defaultKeys.specs.map((spec) => spec.id).toSet(),
+      hasLength(defaultKeys.specs.length),
     );
-    for (final spec in keyTable.specs) {
+    for (final spec in defaultKeys.specs) {
       expect(spec.what, isNotEmpty);
-      expect(keyTable.keys(spec.id), isNotEmpty);
+      expect(defaultKeys.keys(spec.id), isNotEmpty);
     }
+  });
+  test('key collisions and unreachable chords keep defaults', () {
+    final keys = TerminalKeys.fromSections({
+      'shortcuts': {
+        'palette': 'Mod+K',
+        'show_changes': 'Cmd+D',
+        'stop_turn_esc': 'F9',
+        'unknown': 'F7',
+      },
+      'terminal_shortcuts': {
+        'editor': 'F9',
+        'exit': 'alt + e',
+        'unqueue': 'Ctrl+A',
+        'erase': 1,
+        'steer': 'none',
+        'paste_file': 'F6',
+      },
+    });
+    expect(
+      keys.rejected,
+      unorderedEquals([
+        'show_changes',
+        'stop_turn_esc',
+        'unknown',
+        'editor',
+        'exit',
+        'unqueue',
+        'erase',
+      ]),
+    );
+    for (final id in keys.rejected) {
+      expect(keys.keys(id), defaultKeys.keys(id));
+    }
+    expect(keys.keys('steer'), isEmpty);
+    expect(keys.keys('paste_file'), 'F6');
   });
   test('Markdown styles headings, lists, code and emphasis', () {
     final rows = markdown(

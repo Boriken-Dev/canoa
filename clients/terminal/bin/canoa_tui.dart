@@ -6,6 +6,7 @@ import 'package:canoa_terminal/args.dart';
 import 'package:canoa_terminal/chat.dart';
 import 'package:canoa_terminal/files.dart';
 import 'package:canoa_terminal/host_run.dart';
+import 'package:canoa_terminal/keys.dart';
 import 'package:canoa_terminal/piped_input.dart';
 import 'package:caney_tui/caney_tui.dart';
 import 'package:coqui_acp/coqui_acp.dart';
@@ -122,7 +123,7 @@ Future<int> run(
       if (chat.session.status == ChatStatus.disconnected) unawaited(fail(null));
     },
     press: (stroke) async {
-      final id = keyTable.idOf(stroke);
+      final id = defaultKeys.idOf(stroke, plain: terminalIsPlain(plain));
       final chat = conversation;
       if ((chat == null || chat.exits(stroke)) &&
           (id == 'exit' || id == 'interrupt')) {

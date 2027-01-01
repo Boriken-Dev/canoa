@@ -5,6 +5,7 @@ import 'package:canoa_client/acp/local_agent.dart';
 import 'package:canoa_client/chat/attachments.dart';
 
 import 'editor.dart';
+import 'keys.dart';
 import 'pictures.dart';
 
 import 'package:canoa_client/brand.dart';
@@ -161,43 +162,6 @@ AcpPermissionRequest visibleRequest(AcpPermissionRequest q) =>
       options: q.options,
     );
 
-/// The keys the hints name. [Choice] and [InputLine] read the stroke themselves.
-final keyTable = KeyTable(const [
-  KeySpec(id: 'enter', what: 'Send or confirm', keys: 'Enter'),
-  KeySpec(id: 'newline', what: 'Insert a line break', keys: 'Alt+Enter'),
-  KeySpec(
-    id: 'shift_newline',
-    what: 'Insert a line break',
-    keys: 'Shift+Enter',
-  ),
-  KeySpec(id: 'stop_turn_esc', what: 'Stop the turn', keys: 'Esc'),
-  KeySpec(id: 'interrupt', what: 'Stop, clear or exit', keys: 'Ctrl+C'),
-  KeySpec(id: 'exit', what: 'Exit with an empty message', keys: 'Ctrl+D'),
-  KeySpec(
-    id: 'recall_prompt',
-    what: 'Recall a message or select an option',
-    keys: 'Up',
-  ),
-  KeySpec(id: 'next_prompt', what: 'Next message or option', keys: 'Down'),
-  KeySpec(id: 'left', what: 'Move left', keys: 'Left'),
-  KeySpec(id: 'right', what: 'Move right', keys: 'Right'),
-  KeySpec(id: 'home', what: 'Start of message', keys: 'Home'),
-  KeySpec(id: 'end', what: 'End of message', keys: 'End'),
-  KeySpec(id: 'word_left', what: 'Previous word', keys: 'Ctrl+Left'),
-  KeySpec(id: 'word_right', what: 'Next word', keys: 'Ctrl+Right'),
-  KeySpec(id: 'erase', what: 'Erase the previous character', keys: 'Backspace'),
-  KeySpec(id: 'delete', what: 'Erase the next character', keys: 'Delete'),
-  KeySpec(id: 'steer', what: 'Send now into the running turn', keys: 'Alt+S'),
-  KeySpec(
-    id: 'unqueue',
-    what: 'Take the last waiting message back',
-    keys: 'Alt+U',
-  ),
-  KeySpec(id: 'show_changes', what: 'Show the whole change', keys: 'F4'),
-  KeySpec(id: 'paste_file', what: 'Paste a clipboard image', keys: 'Alt+V'),
-  KeySpec(id: 'editor', what: 'Edit in an editor', keys: 'Alt+E'),
-]);
-
 bool terminalIsPlain(bool plain, [TerminalDrive? drive]) =>
     plain ||
     (drive == null
@@ -209,15 +173,23 @@ String terminalLanguage() =>
     Platform.localeName.toLowerCase().startsWith('es') ? 'es' : 'en';
 
 /// The sentence [key] names (`ready`, or `terminal.ready`), with this build's names and the keys filled in.
-String tr(String key, [Map<String, Object?> args = const {}]) {
+String tr(
+  String key, [
+  Map<String, Object?> args = const {},
+  TerminalKeys? bindings,
+]) {
   final full = key.startsWith('terminal.') ? key : 'terminal.$key';
   final text = AppWords(terminalLanguage(), app: canoaWords, brand: canoaBrand)(
     full,
     args,
   );
+  if (args.isNotEmpty) return text;
+  final table = bindings ?? defaultKeys;
   return text.replaceAllMapped(RegExp(r'\{(\w+)\}'), (match) {
-    final keys = keyTable.keys(match[1]!);
-    return keys.isEmpty ? match[0]! : keys;
+    final id = match[1]!;
+    if (!table.configurable(id)) return match[0]!;
+    final keys = table.keys(id);
+    return keys.isEmpty ? tr('key_unbound') : keys;
   });
 }
 
@@ -292,7 +264,11 @@ final class _Own {
 }
 
 class Conversation {
-  Conversation(this.session);
+  Conversation(this.session, {TerminalKeys? keys}) : keys = keys ?? defaultKeys;
+
+  final TerminalKeys keys;
+
+  String _hint(String key) => tr(key, const {}, plain ? defaultKeys : keys);
   final ChatSession session;
 
   /// The screen's size for this frame. The program sets it before [render].
@@ -554,7 +530,7 @@ class Conversation {
     return true;
   }
 
-  Line _diffHint() => [Span(tr('show_changes'))];
+  Line _diffHint() => [Span(_hint('show_changes'))];
   Choice _choice = Choice(const []);
   final _offers = CompletionList<String>();
   final _numberedOffers = NumberedList<String>(const [], again: '');
@@ -614,7 +590,7 @@ class Conversation {
   Iterable<Line> _prompt(PermissionQuestion q) sync* {
     yield [Span(oneRow(disclose(q.title), size.columns), Style.bold)];
     yield* _choice.lines();
-    yield [Span(tr(_choice.selected == null ? 'choose' : 'confirm'))];
+    yield [Span(_hint(_choice.selected == null ? 'choose' : 'confirm'))];
   }
 
   // A fence takes its contents with it. A list ends at a blank line
@@ -792,16 +768,16 @@ class Conversation {
       if (_fits) {
         live.addAll(rows);
       } else {
-        live.add([Span(oneRow(tr('small'), size.columns))]);
+        live.add([Span(oneRow(_hint('small'), size.columns))]);
       }
     } else if (session.pendingQuestions.isNotEmpty) {
-      live.add([Span(tr('question'))]);
+      live.add([Span(_hint('question'))]);
     } else if (_picking != null) {
       _addPick(fixed, live);
     } else {
       live.add([
         Span(
-          tr(
+          _hint(
             active == null
                 ? 'ready'
                 : active == _stopping
@@ -843,7 +819,9 @@ class Conversation {
     final prefix = token.substring(1).toLowerCase();
     final agent = [
       for (final command in session.commands)
-        if (command.name.toLowerCase().startsWith(prefix)) command,
+        if (command.name.toLowerCase() != 'keys' &&
+            command.name.toLowerCase().startsWith(prefix))
+          command,
     ];
     final own = [
       for (final command in _owns())
@@ -874,13 +852,15 @@ class Conversation {
     ]);
   }
 
-  bool _agentOwns(String name) => session.commands.any(
-    (command) => command.name.toLowerCase() == name.toLowerCase(),
-  );
+  bool _agentOwns(String name) =>
+      name != 'keys' &&
+      session.commands.any(
+        (command) => command.name.toLowerCase() == name.toLowerCase(),
+      );
 
   List<_Own> _owns() {
     final owns = <_Own>[];
-    final seen = <String>{};
+    final seen = <String>{'keys'};
     void add(ConfigOption? option, String name, String words) {
       if (option == null) return;
       if (name.toLowerCase() == 'agent' || option.id.toLowerCase() == 'agent') {
@@ -901,6 +881,7 @@ class Conversation {
     }
     owns
       ..add(const _Own('help', 'cmd_help'))
+      ..add(const _Own('keys', 'cmd_keys'))
       ..add(const _Own('new', 'cmd_new'))
       ..add(const _Own('resume', 'cmd_resume'));
     return owns;
@@ -982,6 +963,8 @@ class Conversation {
     switch (command.name) {
       case 'help':
         _help();
+      case 'keys':
+        _listKeys();
       case 'new':
         final open = onNew;
         if (open == null) {
@@ -1030,12 +1013,17 @@ class Conversation {
     ], open);
   }
 
-  void _help() {
-    for (final spec in keyTable.specs) {
-      final keys = keyTable.keys(spec.id);
-      if (keys.isEmpty) continue;
-      note('$keys  ${tr('key.${spec.id}')}');
+  void _listKeys() {
+    if (plain) note(tr('keys_plain'));
+    for (final spec in keys.specs) {
+      final chord = keys.keys(spec.id);
+      final id = keys.configurable(spec.id) ? '  [${spec.id}]' : '';
+      note('${chord.isEmpty ? tr('key_unbound') : chord}  ${tr(spec.what)}$id');
     }
+  }
+
+  void _help() {
+    _listKeys();
     for (final command in _owns()) {
       if (_agentOwns(command.name)) continue;
       note('/${command.name}  ${tr(command.words)}');
@@ -1353,7 +1341,7 @@ class Conversation {
 
   /// Whether [stroke] ends the program: with nothing written, or with Ctrl+C again where the agent did not stop. A held key is not again.
   bool exits(Stroke stroke) {
-    final id = keyTable.idOf(stroke);
+    final id = keys.idOf(stroke, plain: plain);
     final turn = session.currentTurn;
     if (id == 'interrupt' && turn != null) {
       return turn == _stopping && _asked.elapsedMilliseconds >= 500;
@@ -1370,12 +1358,15 @@ class Conversation {
     while (_draftWork != null) {
       await _draftWork;
     }
-    if (!plain &&
+    final id = keys.idOf(stroke, plain: plain);
+    final pieceStroke = keys.forPiece(stroke, id);
+    if (pieceStroke != null &&
+        !plain &&
         _picking == null &&
         _question == null &&
         session.pendingQuestions.isEmpty) {
       _syncOffers();
-      final (:used, :accepted) = _offers.press(stroke);
+      final (:used, :accepted) = _offers.press(pieceStroke);
       final match = _completion.firstMatch(input.before);
       if (accepted != null && match != null) {
         input.replaceFrom(match.end - match.group(1)!.length, accepted.value);
@@ -1387,7 +1378,6 @@ class Conversation {
         return;
       }
     }
-    final id = keyTable.idOf(stroke);
     if (id == 'show_changes' && _showChanges()) return;
     if (_picking != null) {
       if (id == 'stop_turn_esc' || id == 'interrupt') {
@@ -1395,7 +1385,7 @@ class Conversation {
         _repaint();
         return;
       }
-      await _pressPick(stroke);
+      if (pieceStroke != null) await _pressPick(pieceStroke);
       return;
     }
     if (id == 'stop_turn_esc' || id == 'interrupt') {
@@ -1420,11 +1410,11 @@ class Conversation {
       if (_quiet.elapsedMilliseconds < 700) {
         _quiet.reset();
         // Enter would send. The draft keeps it as a new line until the question takes keys.
-        input.press(stroke, confirm: false);
+        if (pieceStroke != null) input.press(pieceStroke, confirm: false);
         _repaint();
         return;
       }
-      final answer = _choice.press(stroke);
+      final answer = pieceStroke == null ? null : _choice.press(pieceStroke);
       if (answer != null &&
           identical(q, session.pendingPermissions.firstOrNull)) {
         session.choosePermission(q.options[answer]);
@@ -1466,8 +1456,9 @@ class Conversation {
         _repaint();
         return;
       }
+      if (pieceStroke == null) return;
       _pruneImages();
-      final prompt = input.press(stroke);
+      final prompt = input.press(pieceStroke);
       _recallAt = null;
       if (_paste != null && input.text != _paste) _paste = null;
       if (prompt != null) {

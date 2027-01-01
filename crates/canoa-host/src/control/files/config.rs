@@ -126,7 +126,7 @@ impl Files {
 
     /// `config/get`: one named section of the person's own canoa.cfg, as JSON, or null when it has none.
     pub(crate) fn config_get(&self, params: &Value) -> Outcome {
-        let section = section_of(params)?;
+        let section = text_param(params, "section")?.ok_or_else(|| bad("section is needed"))?;
         Ok(reply(&SectionRow {
             section: section.to_owned(),
             value: self.section_value(section)?,
@@ -138,12 +138,7 @@ impl Files {
     /// the whole configuration at its start asks once instead of once for each table.
     pub(crate) fn config_get_several(&self, asked: &Several) -> Outcome {
         for section in &asked.sections {
-            if !SECTIONS.contains(&section.as_str()) {
-                return Err((
-                    super::super::DENIED,
-                    format!("{section} is not a section a page may edit"),
-                ));
-            }
+            readable_section(section)?;
         }
         let table = self.own_tables()?;
         let sections = asked
@@ -166,7 +161,7 @@ impl Files {
     /// One named section of the person's own canoa.cfg, as JSON, or none when it has none. The tree is the person's own writing and
     /// is carried as it is.
     pub(crate) fn section_value(&self, section: &str) -> Result<Option<Value>, (i32, String)> {
-        let section = checked_section(section)?;
+        let section = readable_section(section)?;
         let table = self.own_tables()?;
         Ok(table
             .get(section)
@@ -662,6 +657,14 @@ fn check_connections(value: &Value) -> Result<(), (i32, String)> {
 fn section_of(params: &Value) -> Result<&str, (i32, String)> {
     let section = text_param(params, "section")?.ok_or_else(|| bad("section is needed"))?;
     checked_section(section)
+}
+
+fn readable_section(section: &str) -> Result<&str, (i32, String)> {
+    if matches!(section, "shortcuts" | "terminal_shortcuts") {
+        Ok(section)
+    } else {
+        checked_section(section)
+    }
 }
 
 /// What `config/get` answers: the section's tree, null when the file has none.

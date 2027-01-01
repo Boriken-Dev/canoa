@@ -331,16 +331,28 @@ keep = 12
 
 [store]
 folder = \"x\"
+
+[shortcuts]
+stop_turn_esc = \"F6\"
+
+[terminal_shortcuts]
+exit = \"F8\"
 ",
     );
     let both = ask(
         &control,
         &who,
         "config/get",
-        json!({"sections": ["sessions", "appearance", "store"]}),
+        json!({"sections": ["sessions", "appearance", "store", "shortcuts", "terminal_shortcuts"]}),
     );
     assert_eq!(both["result"]["restart"], false, "{both}");
-    for section in ["sessions", "appearance", "store"] {
+    for section in [
+        "sessions",
+        "appearance",
+        "store",
+        "shortcuts",
+        "terminal_shortcuts",
+    ] {
         let alone = ask(&control, &who, "config/get", json!({"section": section}));
         assert_eq!(
             both["result"]["sections"][section], alone["result"]["value"],
@@ -353,6 +365,14 @@ folder = \"x\"
         "{both}"
     );
     assert_eq!(both["result"]["sections"]["appearance"], Value::Null);
+    assert_eq!(
+        both["result"]["sections"]["shortcuts"]["stop_turn_esc"],
+        "F6"
+    );
+    assert_eq!(
+        both["result"]["sections"]["terminal_shortcuts"]["exit"],
+        "F8"
+    );
     // One section a page may not read refuses the whole call, and so does a key with no grant to read.
     for refused in [
         json!(["sessions", "host"]),

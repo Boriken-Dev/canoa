@@ -43,6 +43,11 @@ settles it there.
   sends, stops or chooses. `exits(Stroke)` is whether that key ends the program. `Choice`
   is the question and `InputLine` is the prompt. `visibleRequest` spells hidden characters
   before the chat session prepares a permission. `markdown` and `tr` are the text.
+- `lib/keys.dart` resolves a launch's effective key table and translates strokes for the shared pieces.
+  The host's `config/get` supplies `[shortcuts]` for `stop_turn_esc` and `show_changes` and
+  `[terminal_shortcuts]` for the other configurable IDs. The direct agent uses defaults.
+  Bad overrides keep their defaults and appear together in one startup line. Plain input
+  still submits each line with Enter.
 - `lib/pictures.dart` recognizes one dropped picture path or file URI and reads the clipboard
   with PowerShell, `wl-paste` or `xclip`, or `osascript`. Images use the shared ACP attachment
   type and limits. The draft marker controls what is attached, including after recall or unqueue.
@@ -72,7 +77,8 @@ change as a whole. A status change alone stays on the checklist. Plain mode, whi
 redraw, also writes the first look.
 `/model`, `/mode` and each other session option except an agent open a numbered list of what
 the session offers, and the choice goes through the session. An agent command of the same name
-is the one listed. `/help` lists the keys and these commands. `/new` and `/resume` open another
+is the one listed. `/help` lists the keys and these commands. `/keys` always lists the active
+bindings and their configurable IDs. `/new` and `/resume` open another
 conversation on the same host link; without the host they say so. Each conversation starts with
 a finished line, so plain mode shows the change. Esc closes that list and does not stop the turn.
 `CompletionList`, `statusLine` and `NumberedList` are the shared terminal pieces.
