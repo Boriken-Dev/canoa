@@ -375,7 +375,7 @@ pub trait HostReach: Send + Sync {
     /// One request whose body goes out as it is written and whose reply is read as it comes.
     fn begin(&self, request: HttpRequest) -> Result<Object<dyn ReachExchange>, ProviderError>;
 
-    /// The egress `id`, to send requests by that route alone ([`crate::egress`]); `""` is the one the call's scope uses. The host
+    /// The egress `id`, to send requests by that route alone ([`batey_net::egress`]); `""` is the one the call's scope uses. The host
     /// decides which ones the scope may have: an id it may not have answers as one the host does not have, `not_found: no egress ID`.
     fn egress(&self, id: &str) -> Result<Object<dyn Egress>, ProviderError>;
 

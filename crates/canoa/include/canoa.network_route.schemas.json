@@ -40,7 +40,7 @@
         "items": {
           "type": "string"
         },
-        "description": "The settings whose value is the id of a secret of the host's store (a password's), by key. The host reads each secret and hands it over in [`OpenRequest::variables`] under the id; a page asks for the id, and canoa.cfg never holds the password.",
+        "description": "The settings whose value is the id of a secret of the host's store (a password's), by key. The host reads each secret and hands it over in [`OpenRequest::variables`] under the id; a page asks for the id, and its configuration never holds the password.",
         "default": []
       },
       "unlock": {
@@ -147,7 +147,7 @@
           "string",
           "null"
         ],
-        "description": "The folder a relative path in the settings is made from (the folder of canoa.cfg), when the configuration has one."
+        "description": "The folder a relative path in the settings is made from (the folder of the host's configuration), when the configuration has one."
       },
       "unlock": {
         "type": [

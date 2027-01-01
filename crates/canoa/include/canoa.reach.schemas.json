@@ -458,7 +458,7 @@
         ],
         "minimum": 0,
         "maximum": 18446744073709551615,
-        "description": "The most [`HostReach::fetch`] holds of a reply; [`MAX_REPLY_BYTES`] when not set. [`HostReach::begin`] has no such limit."
+        "description": "The most [`Egress::fetch`](crate::egress::Egress::fetch) holds of a reply; [`MAX_REPLY_BYTES`] when not set. [`Egress::begin`](crate::egress::Egress::begin) has no such limit."
       },
       "decode": {
         "type": "boolean",

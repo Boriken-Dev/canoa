@@ -426,7 +426,7 @@
             "type": "object",
             "kind": "egress"
           },
-          "doc": "The egress `id`, to send requests by that route alone ([`crate::egress`]); `\"\"` is the one the call's scope uses. The host\ndecides which ones the scope may have: an id it may not have answers as one the host does not have, `not_found: no egress ID`."
+          "doc": "The egress `id`, to send requests by that route alone ([`batey_net::egress`]); `\"\"` is the one the call's scope uses. The host\ndecides which ones the scope may have: an id it may not have answers as one the host does not have, `not_found: no egress ID`."
         },
         {
           "name": "secret",
@@ -489,7 +489,7 @@
       "name": "reach_exchange",
       "floor_hash": 3310920596,
       "object": true,
-      "doc": "One HTTP request in flight, from [`HostReach::begin`].",
+      "doc": "One HTTP request in flight, from [`Egress::begin`](crate::egress::Egress::begin).",
       "slots": [
         {
           "name": "write",
@@ -548,7 +548,7 @@
       "name": "egress",
       "floor_hash": 2744307408,
       "object": true,
-      "doc": "One route requests leave by. Handed out by [`HostReach::egress`](crate::reach::HostReach::egress) for the length of one call.",
+      "doc": "One route requests leave by.",
       "slots": [
         {
           "name": "describe",

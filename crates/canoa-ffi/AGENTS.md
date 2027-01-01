@@ -12,6 +12,8 @@ The only consumer is the app's plugin, `app/native`, whose `lib/canoa_native.dar
 
 ## The C ABI (`canoa_ffi::exports`)
 
+Starting the host through the ABI marks the process with `canoa::network::run_as_program()`. The host uses `batey-net` networks internally.
+
 ```c
 uint32_t canoa_ffi_abi(void);                                                      // ABI_VERSION, 5; refuse any other
 int32_t  canoa_ffi_job_start(const uint8_t *request, size_t len, uint64_t *out_job);

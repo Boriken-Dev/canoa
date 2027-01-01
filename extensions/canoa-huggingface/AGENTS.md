@@ -12,6 +12,8 @@ pub fn library(host: guatiao::library::Host) -> Option<LibraryParts>;
 
 Listings use the Hub tree API and keep the resolved commit across pages. Files report the published SHA-256 from `lfs.oid` or the Git blob id for a regular file. `open` returns a commit-specific HTTPS locator so the host can download through its network settings.
 
+Hub metadata requests use the `batey_net::network::Network` from `canoa::network::current()`.
+
 ## Spanish
 
 `pub const SPANISH: &[(&str, &str)]` holds the `(English, Spanish)` pairs of the texts a person reads in what this crate describes (titles, help, field titles and descriptions, enum labels). `canoa-host` merges it with the other crates' tables (`canoa::texts`) and answers in Spanish where the application asks for it; a text with no word stays English, and a test of `canoa-host` fails for one a description says that no table has.

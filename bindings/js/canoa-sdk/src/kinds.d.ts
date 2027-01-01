@@ -902,7 +902,7 @@ export interface HostReach {
   /** One request whose body goes out as it is written and whose reply is read as it comes. */
   begin(request: g.Ref): ReachExchange | k.ObjectHandle<typeof ReachExchange>;
   /**
-   * The egress `id`, to send requests by that route alone ([`crate::egress`]); `""` is the one the call's scope uses. The host
+   * The egress `id`, to send requests by that route alone ([`batey_net::egress`]); `""` is the one the call's scope uses. The host
    * decides which ones the scope may have: an id it may not have answers as one the host does not have, `not_found: no egress ID`.
    */
   egress(id: string): Egress | k.ObjectHandle<typeof Egress>;
@@ -975,7 +975,7 @@ export interface HostReachRemote extends k.RemoteBase<typeof HostReach> {
   /** One request whose body goes out as it is written and whose reply is read as it comes. */
   begin(request: unknown): k.ObjectHandle<typeof ReachExchange>;
   /**
-   * The egress `id`, to send requests by that route alone ([`crate::egress`]); `""` is the one the call's scope uses. The host
+   * The egress `id`, to send requests by that route alone ([`batey_net::egress`]); `""` is the one the call's scope uses. The host
    * decides which ones the scope may have: an id it may not have answers as one the host does not have, `not_found: no egress ID`.
    */
   egress(id: string): k.ObjectHandle<typeof Egress>;
@@ -1015,7 +1015,7 @@ export interface HostReachRemote extends k.RemoteBase<typeof HostReach> {
 export declare const HostReach: k.DescribedKind<HostReach, HostReachRemote, true>;
 
 /**
- * One HTTP request in flight, from [`HostReach::begin`].
+ * One HTTP request in flight, from [`Egress::begin`](crate::egress::Egress::begin).
  *
  * The `reach_exchange` kind: what an object of it implements.
  */
@@ -1054,11 +1054,11 @@ export interface ReachExchangeRemote extends k.RemoteBase<typeof ReachExchange> 
   cancel(): void;
 }
 
-/** One HTTP request in flight, from [`HostReach::begin`]. */
+/** One HTTP request in flight, from [`Egress::begin`](crate::egress::Egress::begin). */
 export declare const ReachExchange: k.DescribedKind<ReachExchange, ReachExchangeRemote, true>;
 
 /**
- * One route requests leave by. Handed out by [`HostReach::egress`](crate::reach::HostReach::egress) for the length of one call.
+ * One route requests leave by.
  *
  * The `egress` kind: what an object of it implements.
  */
@@ -1081,7 +1081,7 @@ export interface EgressRemote extends k.RemoteBase<typeof Egress> {
   begin(request: unknown): k.ObjectHandle<typeof ReachExchange>;
 }
 
-/** One route requests leave by. Handed out by [`HostReach::egress`](crate::reach::HostReach::egress) for the length of one call. */
+/** One route requests leave by. */
 export declare const Egress: k.DescribedKind<Egress, EgressRemote, true>;
 
 /**

@@ -24,7 +24,7 @@ Everything through `canoa::connection_layer::knowledge::KnowledgeHost` (`LayerHo
 - `config()`: the typed `[host.kb]` table (`KbConfig`: `tools`, `chunk_bytes`, `overlap_bytes`, `retry_seconds`, `query_cache`, `provider_seconds`, `embedder`, `ranker`, `search`). `tools = false` turns the layer off.
 - `state_dir()`: where indexes are kept (`<state>/kb/<overlay>/<tree digest>/<words | m-MODEL>/`). With none the layer is off.
 - `providers()`: the `kb_provider`s the host loaded (`KnowledgeProviders`: `list`, `search`, `read`), which a search fans out to.
-- `models()`: the models that embed (`Embed`), order passages (`Rerank`) and answer a chat (`Complete`), asked through the connection's network; `[host.kb.embedder]` and `[host.kb.ranker]` name a backend and a model, and the host chooses nothing for them.
+- `models()`: the models that embed (`Embed`), order passages (`Rerank`) and answer a chat (`Complete`), asked through the connection's `batey_net::network::Network`. `[host.kb.embedder]` and `[host.kb.ranker]` name a backend and a model, and the host chooses nothing for them.
 - `connection(id)`: what the host knows of a connection once its profile is applied (`Knowledge`: the overlays it applies as `KnowledgeSource`s with their tree, digest, `served` flag and option values, who its templates see as `KnowledgeCaller`, and the network its profile chose). The host puts it there before the agent starts.
 - `mcp_entry(...)`: the `mcpServers` entry that gives a session the server, over HTTP or through the host's stdio bridge.
 

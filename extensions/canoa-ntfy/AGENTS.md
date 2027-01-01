@@ -2,7 +2,7 @@
 
 Header-file-style reference for `canoa-ntfy`: Canoa's phone push notifier, a `notifier` Guatiao provider that posts each notice to a [ntfy](https://ntfy.sh)-style server and takes the person's answer to an approval back, so it can be used without reading its source. It ships inside the package and is self-contained. Development documentation lives with the source at <https://github.com/Boriken-Dev/canoa>.
 
-MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published (`publish = false`). `#![forbid(unsafe_code)]`. Depends on `canoa` (features `notifier`, `network`), `coqui-acp-api`, `guatiao`, `guatiao-intake`, `serde_json`, `ureq` and `url`; the `standin` feature adds `httparse`.
+MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published (`publish = false`). `#![forbid(unsafe_code)]`. Depends on `canoa` (features `notifier`, `network`), `batey-net`, `coqui-acp-api`, `guatiao`, `guatiao-intake`, `serde_json`, `ureq` and `url`. The `standin` feature adds `httparse`.
 
 What a host loads is `library` (below). It is off until a `[notifications.notifiers.NAME]` entry names the provider, and it is stateless: every call is handed the entry's settings, so the host keeps the token as a secret.
 

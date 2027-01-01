@@ -799,7 +799,7 @@ class HostFile(KindProtocol, Protocol, kind="host_file", floor_hash=316669372, i
 
 
 class ReachExchange(KindProtocol, Protocol, kind="reach_exchange", floor_hash=3310920596, is_object=True):
-    """One HTTP request in flight, from [`HostReach::begin`]."""
+    """One HTTP request in flight, from [`Egress::begin`](crate::egress::Egress::begin)."""
 
     @required
     @fallible
@@ -831,7 +831,7 @@ class ReachExchange(KindProtocol, Protocol, kind="reach_exchange", floor_hash=33
 
 
 class Egress(KindProtocol, Protocol, kind="egress", floor_hash=2744307408, is_object=True):
-    """One route requests leave by. Handed out by [`HostReach::egress`](crate::reach::HostReach::egress) for the length of one call."""
+    """One route requests leave by."""
 
     @required
     @fallible
@@ -977,7 +977,7 @@ class HostReach(KindProtocol, Protocol, kind="host_reach", floor_hash=1862970698
     @required
     @fallible
     def egress(self, id: str) -> Egress:
-        """The egress `id`, to send requests by that route alone ([`crate::egress`]); `""` is the one the call's scope uses. The host
+        """The egress `id`, to send requests by that route alone ([`batey_net::egress`]); `""` is the one the call's scope uses. The host
         decides which ones the scope may have: an id it may not have answers as one the host does not have, `not_found: no egress ID`.
         """
         ...
