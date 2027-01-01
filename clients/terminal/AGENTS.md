@@ -30,7 +30,8 @@ goes into history. Its options take keys after 700 ms of quiet; earlier input st
 draft, and Enter in that quiet time becomes a new line. A paste never answers a question.
 If the options do not fit, enlarge the window. Pick a number or use the arrows, then press
 Enter. Esc stops the turn. An edit shows the lines it removes and adds, with a few lines
-around them; the rest are counted. A change too long to compare says so. A permission
+around them; the rest are counted. F4 writes a truncated preview's whole available
+change to the transcript. A change too long to compare says so. A permission
 another window answered first closes here, with a line that says so. Answering it here
 settles it there.
 

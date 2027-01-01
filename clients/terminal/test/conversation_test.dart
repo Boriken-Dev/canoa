@@ -143,7 +143,7 @@ void main() {
         '│ - line 10',
         '│ + changed<U+200B>',
         '│   line 13',
-        '13 more lines.',
+        '6 unchanged lines',
         '│ - two',
         '│ + three',
       ]),
@@ -157,7 +157,12 @@ void main() {
           title: 'Edit',
           toolCall: {
             'content': [
-              {'type': 'diff', 'path': 'big.txt', 'oldText': '', 'newText': List.filled(6000, 'x').join('\n')},
+              {
+                'type': 'diff',
+                'path': 'big.txt',
+                'oldText': '',
+                'newText': List.filled(6000, 'x').join('\n'),
+              },
             ],
           },
           options: const [
@@ -169,6 +174,33 @@ void main() {
     draw();
     expect(screen.lines, contains('The change is too long to show.'));
   });
+  test('F4 expands a truncated permission diff', () async {
+    final added = '${'x' * 800}end';
+    session.askPermission(
+      visibleRequest(
+        AcpPermissionRequest(
+          sessionId: 's',
+          toolCallId: 't',
+          title: 'Edit',
+          toolCall: {
+            'content': [
+              {'type': 'diff', 'path': 'a.txt', 'newText': added},
+            ],
+          },
+          options: const [
+            AcpPermissionOption(optionId: 'a', name: 'yes', kind: 'allow_once'),
+          ],
+        ),
+      ),
+    );
+    draw();
+    expect(screen.lines, contains(tr('show_changes')));
+    expect(screen.lines.any((line) => line.endsWith('end')), isFalse);
+    await key(const Stroke.chord(Chord('F4')));
+    expect(screen.lines.any((line) => line.endsWith('end')), isTrue);
+    expect(session.pendingPermissions, hasLength(1));
+  });
+
   test('a break the agent did not write as one is spelled out', () {
     session.askPermission(
       visibleRequest(

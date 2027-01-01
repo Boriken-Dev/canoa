@@ -28,4 +28,4 @@ Alt+E opens the draft in `VISUAL` or `EDITOR`, including arguments such as `code
 
 When the terminal reports that its window is in the background, a finished turn or a new question sends a terminal notice. A plain terminal that reports focus writes a line instead. Use `--quiet` to turn off notices.
 
-A permission shows the lines an edit removes and adds. One that another window answered first closes here, with a line that says so.
+Tool updates and permission questions show the lines an edit removes and adds. When the preview is truncated, press F4 to write the whole available change into the transcript. One that another window answered first closes here, with a line that says so.

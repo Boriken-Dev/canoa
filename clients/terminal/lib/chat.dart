@@ -27,74 +27,113 @@ Iterable<Line> _barred(String text) => text
     .split(RegExp('[\n$_break]'))
     .map((line) => [Span('│ ${disclose(line)}')]);
 
-/// How many unchanged lines stay beside a change, and how many lines a question shows.
-const _around = 3;
-const _mostLines = 40;
-
 /// How many files an `@` shows. The rest are counted.
 const _mostFiles = 20;
 
 /// The `/` or `@` token at the end of the text before the cursor.
 final _completion = RegExp(r'(?:^|\s)([/@][^\s]*)$');
 
-/// The change an edit would make: removed and added lines, with a few lines around them.
-Iterable<Line> _changeLines(ToolChange change) sync* {
-  switch (change) {
-    case ToolDiff(:final path, :final oldText, :final newText):
-      if (path.isNotEmpty) yield* _barred(path);
-      yield* _diffLines(compareTexts(oldText ?? '', newText));
-    case ToolPatch(:final text, :final paths):
-      for (final path in paths) {
-        if (path.isNotEmpty) yield* _barred(path);
-      }
-      if (text.isNotEmpty) yield* _diffLines(readDiff(text));
-  }
+class _DiffWords extends DiffWords {
+  const _DiffWords();
+
+  @override
+  String get none => tr('diff.none');
+  @override
+  String folded(int count) => tr('diff.folded', {'count': count});
+  @override
+  String skipped(int count) => tr('diff.skipped', {'count': count});
+  @override
+  String more(int count, int changed) =>
+      tr('diff.more', {'count': count, 'changed': changed});
+  @override
+  String moreCharacters(int count) => tr('diff.characters', {'count': count});
+  @override
+  String get tooLarge => tr('diff.large');
+  @override
+  String get rough => tr('diff.rough');
+  @override
+  String get cut => tr('diff.cut');
+  @override
+  String get onlySpaces => tr('diff.spaces');
+  @override
+  String onlyLineEnd(String from, String to) =>
+      tr('diff.only_end', {'from': from, 'to': to});
+  @override
+  String lineEndChanged(String from, String to) =>
+      tr('diff.end_changed', {'from': from, 'to': to});
+  @override
+  String lineEndIs(String ending) => tr('diff.end_is', {'ending': ending});
+  @override
+  String get noLineEnd => tr('diff.no_end');
+  @override
+  String get noNewline => tr('diff.no_newline');
+  @override
+  String get uncounted => tr('diff.uncounted');
+  @override
+  String get newFile => tr('diff.new');
+  @override
+  String get deletedFile => tr('diff.deleted');
+  @override
+  String renamed(String from, String to) =>
+      tr('diff.renamed', {'from': from, 'to': to});
+  @override
+  String copied(String from, String to) =>
+      tr('diff.copied', {'from': from, 'to': to});
 }
 
-Iterable<Line> _diffLines(TextDiff diff) sync* {
-  if (diff.limit == DiffLimit.tooLarge) {
-    yield [Span(tr('too_long'))];
-    return;
-  }
-  final lines = [
-    for (final line in diff.lines)
-      if (line.kind == DiffKind.kept ||
-          line.kind == DiffKind.added ||
-          line.kind == DiffKind.removed)
-        line,
-  ];
-  final show = List<bool>.filled(lines.length, false);
-  for (var i = 0; i < lines.length; i++) {
-    if (lines[i].kind == DiffKind.kept) continue;
-    final from = i < _around ? 0 : i - _around;
-    final last = lines.length - 1;
-    final to = i + _around > last ? last : i + _around;
-    for (var j = from; j <= to; j++) {
-      show[j] = true;
+class _Changes {
+  _Changes(Iterable<ToolChange> changes)
+    : _files = [
+        for (final change in changes)
+          switch (change) {
+            ToolDiff(:final path, :final oldText, :final newText) => (
+              paths: [path],
+              diff: compareTexts(oldText ?? '', newText),
+            ),
+            ToolPatch(:final text, :final paths) => (
+              paths: paths,
+              diff: text.isEmpty ? null : readDiff(text),
+            ),
+          },
+      ];
+
+  final List<({List<String> paths, TextDiff? diff})> _files;
+  int? _columns;
+  late ({List<Line> lines, bool whole}) _preview;
+
+  ({List<Line> lines, bool whole}) preview(int columns) {
+    if (_columns != columns) {
+      _preview = _draw(columns, rows: 40);
+      _columns = columns;
     }
+    return _preview;
   }
-  var shown = 0;
-  var hidden = 0;
-  for (var i = 0; i < lines.length; i++) {
-    if (!show[i] || shown >= _mostLines) {
-      hidden++;
-      continue;
+
+  List<Line> whole(int columns) => _draw(columns).lines;
+
+  ({List<Line> lines, bool whole}) _draw(int columns, {int? rows}) {
+    final lines = <Line>[];
+    var whole = true;
+    for (final (:paths, :diff) in _files) {
+      if (diff == null) {
+        for (final path in paths.where((path) => path.isNotEmpty)) {
+          lines.addAll(_barred(path));
+        }
+        continue;
+      }
+      final change = diffLines(
+        diff,
+        path: paths.singleOrNull,
+        columns: columns,
+        rows: rows,
+        around: rows == null ? null : 3,
+        words: const _DiffWords(),
+      );
+      lines.addAll(change.lines);
+      whole = whole && change.whole;
     }
-    final mark = switch (lines[i].kind) {
-      DiffKind.added => '+ ',
-      DiffKind.removed => '- ',
-      _ => '  ',
-    };
-    yield* _barred('$mark${lines[i].text}');
-    shown++;
+    return (lines: lines, whole: whole);
   }
-  if (diff.limit == DiffLimit.rough || diff.limit == DiffLimit.cut) {
-    yield [Span(tr('too_long'))];
-  }
-  if (hidden > 0)
-    yield [
-      Span(tr('more_lines', {'count': hidden})),
-    ];
 }
 
 AcpPermissionRequest visibleRequest(AcpPermissionRequest q) =>
@@ -148,6 +187,7 @@ final keyTable = KeyTable(const [
     what: 'Take the last waiting message back',
     keys: 'Alt+U',
   ),
+  KeySpec(id: 'show_changes', what: 'Show the whole change', keys: 'F4'),
   KeySpec(id: 'editor', what: 'Edit in an editor', keys: 'Alt+E'),
 ]);
 
@@ -163,7 +203,7 @@ String terminalLanguage() =>
 
 /// The sentence [key] names (`ready`, or `terminal.ready`), with this build's names and the keys filled in.
 String tr(String key, [Map<String, Object?> args = const {}]) {
-  final full = key.contains('.') ? key : 'terminal.$key';
+  final full = key.startsWith('terminal.') ? key : 'terminal.$key';
   final text = AppWords(terminalLanguage(), app: canoaWords, brand: canoaBrand)(
     full,
     args,
@@ -331,6 +371,20 @@ class Conversation {
   int? _recallAt;
   String _recallDraft = '';
   PermissionQuestion? _question;
+  _Changes? _permissionChanges;
+  _Changes? _lastToolChanges;
+  bool _permissionDiffWritten = false;
+
+  bool _showChanges() {
+    final change = _question == null ? _lastToolChanges : _permissionChanges;
+    if (change == null) return false;
+    if (_question != null && change.preview(size.columns).whole) return false;
+    _said.addAll(change.whole(size.columns));
+    _repaint();
+    return true;
+  }
+
+  Line _diffHint() => [Span(tr('show_changes'))];
   Choice _choice = Choice(const []);
   final _offers = CompletionList<String>();
   final _numberedOffers = NumberedList<String>(const [], again: '');
@@ -473,6 +527,18 @@ class Conversation {
         _committed = 0;
       } else {
         fixed.addAll(_message(m));
+        if (m.tool case final tool?) {
+          final edits = tool.blocks.whereType<ToolChange>();
+          if (edits.isNotEmpty) {
+            final changes = _Changes(edits);
+            final preview = changes.preview(size.columns);
+            fixed.addAll(preview.lines);
+            if (!preview.whole) {
+              _lastToolChanges = changes;
+              fixed.add(_diffHint());
+            }
+          }
+        }
       }
       _last = m;
     }
@@ -496,6 +562,19 @@ class Conversation {
     }
     final pending = session.pendingPermissions.firstOrNull;
     if (_question != pending) {
+      final changes = _permissionChanges;
+      if (!_permissionDiffWritten && changes != null) {
+        fixed.addAll(changes.preview(size.columns).lines);
+        if (_question!.changesLeftOut > 0) {
+          fixed.add([
+            Span(tr('left_out', {'count': _question!.changesLeftOut})),
+          ]);
+        }
+      }
+      _permissionDiffWritten = false;
+      _permissionChanges = pending == null || pending.changes.isEmpty
+          ? null
+          : _Changes(pending.changes);
       _choice = Choice(
         pending == null
             ? const []
@@ -513,21 +592,32 @@ class Conversation {
         if (pending.detail case final detail?) {
           fixed.addAll(_barred(detail));
         }
-        for (final change in pending.changes) {
-          fixed.addAll(_changeLines(change));
-        }
-        if (pending.changesLeftOut > 0) {
-          fixed.add([
-            Span(tr('left_out', {'count': pending.changesLeftOut})),
-          ]);
-        }
         if (pending.reason case final reason?) {
           fixed.addAll(_barred(reason));
         }
       }
     }
     if (pending != null) {
-      final rows = _prompt(pending).toList();
+      final preview = _permissionChanges?.preview(size.columns);
+      final rows = [
+        ..._prompt(pending),
+        if (preview != null && !preview.whole) _diffHint(),
+      ];
+      final diff = [
+        ...?preview?.lines,
+        if (pending.changesLeftOut > 0)
+          [
+            Span(tr('left_out', {'count': pending.changesLeftOut})),
+          ],
+      ];
+      if (!_permissionDiffWritten) {
+        if (plain || rowsOf([...diff, ...rows], size.columns) > size.rows) {
+          fixed.addAll(diff);
+          _permissionDiffWritten = true;
+        } else {
+          live.addAll(diff);
+        }
+      }
       _fits = rowsOf(rows, size.columns) <= size.rows;
       if (_fits) {
         live.addAll(rows);
@@ -1095,6 +1185,7 @@ class Conversation {
       }
     }
     final id = keyTable.idOf(stroke);
+    if (id == 'show_changes' && _showChanges()) return;
     if (_picking != null) {
       if (id == 'stop_turn_esc' || id == 'interrupt') {
         _closePick();
