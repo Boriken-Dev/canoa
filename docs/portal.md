@@ -126,7 +126,17 @@ authenticators = [
   ]
   ```
 
-  A rule with `local` and no `domain` stops the portal from starting. A UPN or email with more than one `@` makes no candidate for
+  When the account name is only the end of a claim, `last:<c>` takes what follows the last `<c>`, and the rule lists the
+  issuers it believes, each written as the certificate's `issuer.dn`:
+
+  ```toml
+  # CN=Staff/alice, issued by Example CA, signs in as alice.
+  matcher = [
+    { by = "name", template = "{subject.cn|last:/}", issuer = ["CN=Example CA"] },
+  ]
+  ```
+
+  A rule with `local` and no `domain`, or with `last` and no `issuer`, stops the portal from starting. A UPN or email with more than one `@` makes no candidate for
   a rule that strips or takes the realm (the matcher's own rule, for every rule): the realm is the part after the last, and
   what remains of two would be a name that holds an `@`. The matcher looks the account up among the operating system's
   accounts, which answer `name`, `email` and `id` lookups, and the portal then admits that account under `min_uid` and `groups`.

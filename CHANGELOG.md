@@ -13,6 +13,7 @@ The terminal chat prints plain lines when you pass `--plain`, when TERM is dumb,
 
 ### Added
 
+- **A certificate rule of the portal can name the issuers it believes.** `issuer` in a `matcher` rule lists them, and with it a rule may take the last part of a claim (`last:<c>`) as the account's name.
 - **About lists the licences of everything the app is built with.** Licences in Settings, About shows the texts of the Dart packages, the host's own parts and the fonts.
 - **Open chat from the command line.** The host with no command opens terminal chat in the current folder, and the `ui` command opens the installed desktop app.
 - **The terminal's input walks this conversation, and a paste stays one piece.** Up and Down on the first and last row walk what you sent. A paste of many lines shows as one line that says how many, and is sent whole.

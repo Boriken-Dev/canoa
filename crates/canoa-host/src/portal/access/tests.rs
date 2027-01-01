@@ -950,6 +950,40 @@ fn an_administrators_listing_names_who_has_a_code_and_never_shows_a_secret() {
 }
 
 #[test]
+fn a_rule_may_take_the_last_part_of_a_claim_only_when_it_names_the_issuers() {
+    let rule = |issuers: Option<&[&str]>| {
+        let mut rule = crate::portal::MatcherRule::new("name", "{subject.cn|last:/}", None);
+        rule.issuer = issuers.map(|names| names.iter().map(|name| (*name).to_owned()).collect());
+        vec![rule]
+    };
+    let dir = scratch("issuers");
+    let file = dir.join("accounts.toml");
+    seed_password(&file, &my_name(), "x");
+    for refused in [None, Some(&[][..])] {
+        let mut bare = settings(vec![password_entry(&file)]);
+        bare.matcher = Some(rule(refused));
+        assert!(Access::new(&bare).is_err(), "{refused:?} does not start");
+    }
+    let (access, _) = matching(|own| own.matcher = Some(rule(Some(&["CN=Example CA"]))));
+    let me = my_name();
+    let held = format!("Staff/{me}");
+    admits(
+        access.match_claims(
+            "cert",
+            &claims(&[("subject.cn", &held), ("issuer.dn", "CN=Example CA")]),
+        ),
+        &me,
+        "cert",
+    );
+    for other in [
+        claims(&[("subject.cn", &held), ("issuer.dn", "CN=Another CA")]),
+        claims(&[("subject.cn", &held)]),
+    ] {
+        assert_eq!(access.match_claims("cert", &other), SignIn::NoAccount);
+    }
+}
+
+#[test]
 fn a_value_with_two_ats_finds_no_account() {
     let (access, _) = matching(|own| {
         own.matcher = Some(vec![crate::portal::MatcherRule::new(

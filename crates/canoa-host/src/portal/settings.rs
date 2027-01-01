@@ -66,6 +66,9 @@ pub struct MatcherRule {
     pub domain: Option<String>,
     /// The name of a pin source the account must hold the certificate in. The portal gives none yet.
     pub pins: Option<String>,
+    /// The issuers the rule believes, each as its `issuer.dn` text compared exactly. A rule with `last:<c>`, which takes
+    /// the end of a value, names this or `pins`.
+    pub issuer: Option<Vec<String>>,
 }
 
 impl MatcherRule {
@@ -77,6 +80,7 @@ impl MatcherRule {
             template: template.to_owned(),
             domain: domain.map(str::to_owned),
             pins: None,
+            issuer: None,
         }
     }
 }

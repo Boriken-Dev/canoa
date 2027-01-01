@@ -43,6 +43,9 @@ pub(super) fn build_matcher(settings: &Settings) -> Result<Matcher, String> {
             if let Some(pins) = &rule.pins {
                 built = built.pins(pins.clone());
             }
+            if let Some(issuers) = &rule.issuer {
+                built = built.issuer(issuers.clone());
+            }
             built
         })
         .collect();
