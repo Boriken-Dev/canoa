@@ -198,6 +198,13 @@ The descriptions the host answers (a provider's form, a Store type's source, an 
 
 ## Command line
 
+The executable with no command starts the brand's `-tui` client beside it or on PATH, in the current
+folder and with its own path as `--host`. The terminal options `--resume [ID]`, `--agent NAME` and
+`--plain` are forwarded. With redirected input or output, only `--plain` starts chat, and otherwise
+clap prints the command help and returns 2. The `ui` command launches the desktop app detached.
+It looks beside the executable, in the installed directory, at the desktop path recorded for native
+messaging, then on PATH. Linux requires `DISPLAY` or `WAYLAND_DISPLAY`.
+
 ```text
 canoa serve [--config FILE] [--until-stdin-closes] [--allow-empty] [--local-sources] [--method noise|webcrypto] [--key-limit BYTES] [--no-rekey]
                  [--web [DIR]] [--web-listen ADDRESS] [--portal DIR --portal-user USER (--portal-group GROUP... | --portal-admit any) [--portal-min-uid UID] [--portal-idle SECONDS] [--portal-namespace [--portal-link tcp:[ADDRESS:]PORT [--portal-link-key FILE]]]] [--supervised]

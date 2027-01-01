@@ -4,6 +4,12 @@ Standalone Dart application. Run `dart run bin/canoa_tui.dart [--plain] PROGRAM 
 The executable and its arguments are the person's choice. The process inherits the
 current directory and environment. Its standard streams carry one local ACP conversation.
 
+Build the standalone `-tui` executable with `python app/tool/build.py terminal` from the repository root.
+The target uses the pinned Dart SDK and resolves this package's lockfile offline by default.
+Place the executable beside the host or on PATH. The host with no command starts this client when both
+streams are terminals, or with `--plain` on pipes. It passes its own path as `--host` and forwards
+`--agent NAME` and `--resume [ID]`. Run the host with `ui` for the desktop app.
+
 Drawing, keys and the run of the program are `caney_tui`. `TerminalProgram` owns the
 terminal: raw mode, bracketed paste, resize, and putting the modes back however it ends.
 `TERM=dumb`, an output that is not a terminal, and `--plain` print plain lines and do not

@@ -17,6 +17,18 @@ WebSocket of its own, on loopback unless its `listen` says otherwise (or on a [p
 
 The API and every setting are in the crate's [API header](https://github.com/Boriken-Dev/canoa/blob/main/crates/canoa-host/AGENTS.md).
 
+## Open a chat
+
+Run `{{ program }}` with input and output connected to a terminal to start a chat in the current folder.
+`--agent NAME` chooses an agent, `--resume` lists earlier sessions, and `--resume ID` opens one directly.
+`--plain` works with pipes. With redirected input or output, calling the program without `--plain` shows command help.
+The launcher finds `{{ program }}-tui` beside itself or on PATH. Build the terminal client with
+`python app/tool/build.py terminal` and place it beside the host or on PATH.
+
+`{{ program }} ui` opens the installed desktop app and returns immediately. It looks beside the host first,
+then in the installed directory and the desktop path recorded for native messaging, then on PATH.
+On Linux it needs a graphical session.
+
 ## Configuration
 
 ```toml

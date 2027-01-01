@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 The terminal chat prints plain lines when you pass `--plain`, when TERM is dumb, or when its output is not a terminal.
 
 ### Added
+
+- **Open chat from the command line.** The host with no command opens terminal chat in the current folder, and the `ui` command opens the installed desktop app.
 - **The terminal's input walks this conversation, and a paste stays one piece.** Up and Down on the first and last row walk what you sent. A paste of many lines shows as one line that says how many, and is sent whole.
 - **The terminal's own commands sit with the agent's.** `/model`, `/mode` and the session's other options, except an agent, open a list of what the session offers. An agent command of the same name is the one listed. `/help` lists the keys and these commands. `/new` and `/resume` open another conversation without leaving the program, when the host is the way in.
 - **You can write while the terminal's agent works.** Enter queues the message and shows what waits. Alt+S sends it now into the running turn, or says when that turn cannot take it. Alt+U takes the last waiting message back. Esc stops the turn and keeps what waits.
