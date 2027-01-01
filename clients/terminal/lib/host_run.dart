@@ -22,20 +22,26 @@ Future<int?> pickLines({
   required List<String> labels,
   TerminalDrive? drive,
 }) async {
-  final linesOnce =
-      plain ||
-      drive?.term == 'dumb' ||
-      (drive == null &&
-          (!stdout.hasTerminal || Platform.environment['TERM'] == 'dumb'));
+  final linesOnce = terminalIsPlain(plain, drive);
   if (labels.isEmpty) return null;
-  final choice = Choice(labels);
+  final choice = Choice(labels.map(disclose).toList());
+  final numbered = NumberedList([
+    for (final (index, label) in labels.indexed)
+      PickItem(index, label: disclose(label)),
+  ], again: tr('pick_again'));
   int? picked;
   var quit = false;
-  var printed = false;
+  final heading = [Span(disclose(title), Style.bold)];
+  final intro = <Line>[heading];
   late final TerminalProgram program;
   void draw(ProgramScreen screen) {
+    if (linesOnce) {
+      screen.draw([...intro, ...numbered.unwritten()], const []);
+      intro.clear();
+      return;
+    }
     final rows = <Line>[
-      [Span(disclose(title), Style.bold)],
+      heading,
       ...choice.lines().map(
         (line) => [
           for (final span in line) Span(disclose(span.text), span.style),
@@ -43,12 +49,7 @@ Future<int?> pickLines({
       ),
       [Span(tr(choice.selected == null ? 'choose' : 'confirm'))],
     ];
-    if (linesOnce) {
-      if (printed) return;
-      printed = true;
-      screen.draw(rows, const []);
-      return;
-    }
+
     screen.draw(const [], rows);
   }
 
@@ -59,7 +60,9 @@ Future<int?> pickLines({
       program.leave(0);
       return;
     }
-    final answer = choice.press(stroke);
+    final answer = linesOnce
+        ? numbered.press(stroke)?.value
+        : choice.press(stroke);
     if (answer != null) {
       picked = answer;
       program.leave(0);
@@ -384,7 +387,7 @@ Future<int> _conversation({
   Future<void> show(LinkedChat opened, String banner) async {
     chat = opened;
     final shown = Conversation(opened.session)
-      ..plain = plain
+      ..plain = terminalIsPlain(plain, drive)
       ..handTerminal = program.suspend
       ..quiet = quiet
       ..inFront = conversation?.inFront

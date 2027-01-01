@@ -213,7 +213,7 @@ Future<int> run(
               ..applyOpened(opened)
               ..attach(connection);
         conversation = Conversation(session)
-          ..plain = plain
+          ..plain = terminalIsPlain(plain)
           ..handTerminal = program.suspend
           ..quiet = quiet
           ..osc = program.osc

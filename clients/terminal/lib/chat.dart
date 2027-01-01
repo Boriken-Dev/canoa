@@ -151,6 +151,12 @@ final keyTable = KeyTable(const [
   KeySpec(id: 'editor', what: 'Edit in an editor', keys: 'Alt+E'),
 ]);
 
+bool terminalIsPlain(bool plain, [TerminalDrive? drive]) =>
+    plain ||
+    (drive == null
+        ? !stdout.hasTerminal || Platform.environment['TERM'] == 'dumb'
+        : !drive.terminal || drive.term == 'dumb');
+
 /// `en`, or `es` when this program's locale is Spanish.
 String terminalLanguage() =>
     Platform.localeName.toLowerCase().startsWith('es') ? 'es' : 'en';
@@ -326,18 +332,13 @@ class Conversation {
   String _recallDraft = '';
   PermissionQuestion? _question;
   Choice _choice = Choice(const []);
-  Choice _offer = Choice(const []);
+  final _offers = CompletionList<String>();
+  final _numberedOffers = NumberedList<String>(const [], again: '');
   PickList<String>? _picking;
-  Choice _plainPick = Choice(const []);
-  List<String> _pickValues = const [];
+  NumberedList<String>? _numberedPick;
   Future<void> Function(String value)? _picked;
-  var _pickPrinted = false;
   String _pickTitle = '';
-  String? _offerToken;
-  List<String> _labels = const [];
-  List<String> _inserts = const [];
-  var _hidden = 0;
-  var _printed = false;
+  String? _fileToken;
   var _fileGen = 0;
   bool _fits = false;
   final _quiet = Stopwatch();
@@ -550,9 +551,13 @@ class Conversation {
         ),
       ]);
       _syncOffers();
-      _addOffers(fixed, live);
+      if (plain) {
+        fixed.addAll(_numberedOffers.unwritten());
+      } else {
+        live.addAll(_offers.lines(columns: size.columns));
+      }
       live.addAll(_inputLines());
-      if (_statusLine() case final status?) live.add([Span(status)]);
+      live.addAll(statusLine(_statusParts(), columns: size.columns));
     }
     _watch(fixed);
     paint(fixed, live);
@@ -563,13 +568,12 @@ class Conversation {
   void _syncOffers() {
     final token = _tokenText();
     if (token == null) {
-      if (_labels.isNotEmpty || _offerToken != null) _clearOffers();
-      return;
-    }
-    if (token.startsWith('/')) {
-      _takeCommands();
-    } else if (_offerToken != null && !_offerToken!.startsWith('@')) {
       _clearOffers();
+    } else if (token.startsWith('/')) {
+      _fileToken = null;
+      _takeCommands();
+    } else if (_fileToken != token) {
+      _setOffers(token, const []);
     }
   }
 
@@ -587,36 +591,27 @@ class Conversation {
             command.name.toLowerCase().startsWith(prefix))
           command,
     ];
-    _setOffers(
-      token: token,
-      labels: [
-        for (final command in agent) _commandLabel(command),
-        for (final command in own) _ownLabel(command),
-      ],
-      inserts: [
-        for (final command in agent) '/${command.name} ',
-        for (final command in own) '/${command.name} ',
-      ],
-      hidden: 0,
-    );
-  }
-
-  String _commandLabel(AgentCommandInfo command) {
-    final name = '/${disclose(command.name)}';
-    final extra = [
-      if (command.hint != null && command.hint!.trim().isNotEmpty)
-        disclose(command.hint!.trim()),
-      if (command.description.trim().isNotEmpty)
-        disclose(command.description.trim()),
-    ].join(' · ');
-    return extra.isEmpty ? name : '$name  $extra';
-  }
-
-  String _ownLabel(_Own command) {
-    final extra = command.option == null
-        ? tr(command.words)
-        : disclose(command.option!.label);
-    return '/${command.name}  $extra';
+    _setOffers(token, [
+      for (final command in agent)
+        PickItem(
+          '/${command.name} ',
+          label: '/${disclose(command.name)}',
+          detail: [
+            if (command.hint case final hint? when hint.trim().isNotEmpty)
+              disclose(hint.trim()),
+            if (command.description.trim().isNotEmpty)
+              disclose(command.description.trim()),
+          ].join(' · '),
+        ),
+      for (final command in own)
+        PickItem(
+          '/${command.name} ',
+          label: '/${command.name}',
+          detail: command.option == null
+              ? tr(command.words)
+              : disclose(command.option!.label),
+        ),
+    ]);
   }
 
   bool _agentOwns(String name) => session.commands.any(
@@ -653,10 +648,7 @@ class Conversation {
 
   void _addPick(List<Line> fixed, List<Line> live) {
     if (plain) {
-      if (_pickPrinted) return;
-      _pickPrinted = true;
-      fixed.add([Span(_pickTitle, Style.bold)]);
-      fixed.addAll(_plainPick.lines());
+      fixed.addAll(_numberedPick!.unwritten());
       return;
     }
     final rows = size.rows > 4 ? size.rows - 2 : 3;
@@ -671,12 +663,8 @@ class Conversation {
   ) {
     _pickTitle = title;
     _picking = PickList(items);
-    _plainPick = Choice([
-      for (final item in items)
-        item.detail.isEmpty ? item.label : '${item.label}  ${item.detail}',
-    ]);
-    _pickValues = [for (final item in items) item.value];
-    _pickPrinted = false;
+    _numberedPick = NumberedList(items, again: tr('pick_again'));
+    if (plain) note(title);
     _picked = onPick;
     input.clear();
     _clearOffers();
@@ -684,23 +672,14 @@ class Conversation {
 
   void _closePick() {
     _picking = null;
-    _plainPick = Choice(const []);
-    _pickValues = const [];
+    _numberedPick = null;
     _picked = null;
-    _pickPrinted = false;
     _pickTitle = '';
   }
 
   Future<void> _pressPick(Stroke stroke) async {
-    String? value;
-    if (plain) {
-      final answer = _plainPick.press(stroke);
-      if (answer != null && answer < _pickValues.length) {
-        value = _pickValues[answer];
-      }
-    } else {
-      value = _picking?.press(stroke)?.value;
-    }
+    final value =
+        (plain ? _numberedPick?.press(stroke) : _picking?.press(stroke))?.value;
     if (value == null) {
       _repaint();
       return;
@@ -805,7 +784,7 @@ class Conversation {
       _syncOffers();
       return;
     }
-    if (_offerToken != null && !_offerToken!.startsWith('@')) _clearOffers();
+    _syncOffers();
     final prefix = token.substring(1);
     final gen = ++_fileGen;
     final files = completeFiles;
@@ -821,89 +800,40 @@ class Conversation {
     }
     if (gen != _fileGen || _tokenText() != token) return;
     final shown = found.take(_mostFiles).toList();
-    _setOffers(
-      token: token,
-      labels: [for (final path in shown) disclose(path)],
-      inserts: [
-        for (final path in shown) path.endsWith('/') ? '@$path' : '@$path ',
-      ],
-      hidden: found.length - shown.length,
-    );
+    _fileToken = token;
+    _setOffers(token, [
+      for (final path in shown)
+        PickItem(
+          path.endsWith('/') ? '@$path' : '@$path ',
+          label: disclose(path),
+        ),
+    ], found.length - shown.length);
   }
 
-  void _setOffers({
-    required String token,
-    required List<String> labels,
-    required List<String> inserts,
-    required int hidden,
-  }) {
-    final keep = _offerToken == token ? _offer.selected : null;
-    final same =
-        _offerToken == token && _hidden == hidden && _sameText(_labels, labels);
-    _offerToken = token;
-    _labels = labels;
-    _inserts = inserts;
-    _hidden = hidden;
-    if (same) return;
-    _offer = Choice(labels);
-    if (keep != null && keep < labels.length) _offer.selected = keep;
-    _printed = false;
+  void _setOffers(String? token, List<PickItem<String>> items, [int more = 0]) {
+    if (plain) {
+      _numberedOffers.items = items;
+    } else {
+      _offers.offer(token, items, more);
+    }
   }
 
   void _clearOffers() {
     _fileGen++;
-    _offerToken = null;
-    _labels = const [];
-    _inserts = const [];
-    _hidden = 0;
-    _offer = Choice(const []);
-    _printed = false;
+    _fileToken = null;
+    _setOffers(null, const []);
   }
 
-  void _accept() {
-    if (_inserts.isEmpty) return;
-    final match = _completion.firstMatch(input.before);
-    if (match == null) return;
-    final text = match.group(1)!;
-    final index = _offer.selected ?? 0;
-    if (index < 0 || index >= _inserts.length) return;
-    input.before = input.before.replaceRange(
-      match.end - text.length,
-      match.end,
-      _inserts[index],
-    );
-    _clearOffers();
-  }
-
-  void _addOffers(List<Line> fixed, List<Line> live) {
-    if (_labels.isEmpty) return;
-    final rows = <Line>[
-      ...(plain ? Choice(_labels).lines() : _offer.lines()),
-      if (_hidden > 0)
-        [
-          Span(tr('more_files', {'count': _hidden})),
-        ],
-    ];
-    if (!plain) {
-      live.addAll(rows);
-      return;
-    }
-    if (_printed) return;
-    _printed = true;
-    fixed.addAll(rows);
-  }
-
-  String? _statusLine() {
-    final parts = <String>[];
+  Iterable<StatusPart> _statusParts() sync* {
     final model = optionIn(session.options, OptionRole.model);
     final mode = optionIn(session.options, OptionRole.mode);
-    if (model != null)
-      parts.add(disclose(_currentLabel(OptionRole.model, model)));
-    if (mode != null) parts.add(disclose(_currentLabel(OptionRole.mode, mode)));
-    final left = _left();
-    if (left != null) parts.add(left);
-    if (parts.isEmpty) return null;
-    return parts.join(' · ');
+    if (model != null) {
+      yield StatusPart(disclose(_currentLabel(OptionRole.model, model)));
+    }
+    if (mode != null) {
+      yield StatusPart(disclose(_currentLabel(OptionRole.mode, mode)));
+    }
+    if (_left() case final left?) yield StatusPart(left);
   }
 
   String _currentLabel(OptionRole role, ConfigOption option) {
@@ -1147,6 +1077,23 @@ class Conversation {
       _repaint();
       return;
     }
+    if (!plain &&
+        _picking == null &&
+        _question == null &&
+        session.pendingQuestions.isEmpty) {
+      _syncOffers();
+      final (:used, :accepted) = _offers.press(stroke);
+      final match = _completion.firstMatch(input.before);
+      if (accepted != null && match != null) {
+        input.replaceFrom(match.end - match.group(1)!.length, accepted.value);
+        _clearOffers();
+        await _followInput();
+      }
+      if (used) {
+        _repaint();
+        return;
+      }
+    }
     final id = keyTable.idOf(stroke);
     if (_picking != null) {
       if (id == 'stop_turn_esc' || id == 'interrupt') {
@@ -1212,20 +1159,10 @@ class Conversation {
         _repaint();
         return;
       }
-      final chord = stroke.chord;
-      if (_inserts.isNotEmpty &&
-          (chord == const Chord('Up') || chord == const Chord('Down'))) {
-        _offer.press(stroke);
-        _repaint();
-        return;
-      }
-      if (_inserts.isNotEmpty && chord == const Chord('Tab')) {
-        _accept();
-        _repaint();
-        return;
-      }
+
       if (id == 'recall_prompt' || id == 'next_prompt') {
         _walk(id == 'next_prompt');
+        await _followInput();
         _repaint();
         return;
       }
@@ -1241,14 +1178,6 @@ class Conversation {
       await _followInput();
       _repaint();
     }
-  }
-
-  bool _sameText(List<String> a, List<String> b) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
   }
 
   /// The running turn, until it ends. A piped line stays until its answer is on the screen.

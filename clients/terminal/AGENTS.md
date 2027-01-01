@@ -69,7 +69,7 @@ the session offers, and the choice goes through the session. An agent command of
 is the one listed. `/help` lists the keys and these commands. `/new` and `/resume` open another
 conversation on the same host link; without the host they say so. Each conversation starts with
 a finished line, so plain mode shows the change. Esc closes that list and does not stop the turn.
-`Choice` is the list. caney_tui has no completion popup, diff view or status line.
+`CompletionList`, `statusLine` and `NumberedList` are the shared terminal pieces.
 
 `lib/args.dart` reads the flags. `lib/host_session.dart` opens the link, the agents and the
 sessions. `lib/host_run.dart` is the list and the conversation.

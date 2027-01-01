@@ -45,8 +45,8 @@ void main() {
     });
     await key(const Stroke.typed('/'));
     final listed = screen.lines.join('\n');
-    expect(listed, contains('  1  /review  Look'));
-    expect(listed, contains('  2  /other  Else'));
+    expect(listed, contains('/review  Look'));
+    expect(listed, contains('/other  Else'));
     await key(const Stroke.typed('2'));
     expect(chat.input.text, '/2');
     chat.input.clear();
@@ -71,9 +71,8 @@ void main() {
     ].where((path) => path.startsWith(prefix)).toList();
     await key(const Stroke.typed('@s'));
     final files = screen.lines.join('\n');
-    expect(files, contains('  1  src/f0.dart'));
-    expect(files, contains('  20  src/f19.dart'));
-    expect(files, contains(tr('more_files', {'count': 2})));
+    expect(files, contains('src/f0.dart'));
+    expect(files, contains('/ 22'));
     await key(const Stroke.chord(Chord('Up')));
     await key(const Stroke.chord(Chord('Tab')));
     expect(chat.input.text, '@src/f19.dart ');
@@ -166,8 +165,8 @@ void main() {
     show();
     await key(const Stroke.typed('/'));
     final once = plainText.toString();
-    expect(once, contains('  1  /review  Look'));
-    expect(once, contains('  2  /other  Else'));
+    expect(once, contains('/review  Look'));
+    expect(once, contains('/other  Else'));
     expect(once, isNot(contains('\x1b')));
     final written = plainText.length;
     await key(const Stroke.chord(Chord('Down')));

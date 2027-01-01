@@ -71,7 +71,7 @@ const Map<String, String> terminalEnglish = {
   'terminal.unknown_agent': 'This host does not offer {name}.',
   'terminal.elsewhere': 'Answered in another window.',
   'terminal.more_lines': '{count} more lines.',
-  'terminal.more_files': '{count} more files.',
+  'terminal.pick_again': 'Enter a number from the list.'
   'terminal.too_long': 'The change is too long to show.',
   'terminal.left': '{n}% of the allowance left',
   'terminal.context': '{n}% of the context left',
@@ -153,7 +153,7 @@ const Map<String, String> terminalSpanish = {
   'terminal.unknown_agent': 'Este host no ofrece {name}.',
   'terminal.elsewhere': 'Respondido en otra ventana.',
   'terminal.more_lines': '{count} líneas más.',
-  'terminal.more_files': '{count} archivos más.',
+  'terminal.pick_again': 'Introduce un número de la lista.'
   'terminal.too_long': 'El cambio es demasiado largo para mostrarlo.',
   'terminal.left': 'Queda el {n}% del cupo',
   'terminal.context': 'Queda el {n}% del contexto',
