@@ -208,14 +208,21 @@ impl Runs {
             .step(2, Step::add_column(RUNS, "depth"))
             .step(2, Step::add_column(RUNS, "config"))
             .build()?;
-        let mut store = Store::open(Location::file(&file), &schema, Settings::default())?;
         // The seats and the usage readings live beside the runs, each its own schema, so one write can take a seat and change a
         // run's row.
-        store.attach(coqui_acp_seats::Seats::new().schema())?;
+        let seats = coqui_acp_seats::Seats::new();
         let readings = super::readings::Readings::new()?;
-        store.attach(readings.schema())?;
-        store.attach(readings.limits_schema())?;
-        store.attach(readings.failures_schema())?;
+        let store = Store::open_schemas(
+            Location::file(&file),
+            &[
+                &schema,
+                seats.schema(),
+                readings.schema(),
+                readings.limits_schema(),
+                readings.failures_schema(),
+            ],
+            Settings::default(),
+        )?;
         Ok(Self { store, table })
     }
 
