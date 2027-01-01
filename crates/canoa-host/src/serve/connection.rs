@@ -346,10 +346,6 @@ pub(super) fn serve_proven<C: Channel>(
     context: Option<&delegate::ChildContext>,
     (reach, carrier): (Reach, &Arc<dyn Channel>),
 ) {
-    let Some(_running) = served.running.enter() else {
-        tracing::info!(entry = served.name, %peer, "turned away: max_peers are running");
-        return;
-    };
     let _attached = match reach {
         // The host's own connection to an entry: what it does there for a person is held by the turn or the task it is.
         Reach::InProcess => shared
@@ -386,8 +382,21 @@ pub(super) fn serve_proven<C: Channel>(
             first = sealed.receive(Some(FIRST_MESSAGE));
         }
     }
+    let Ok(Some(first)) = first else {
+        return;
+    };
+    // Taken only now: a connection that asked about worktrees and never opens a conversation uses none of the entry's places.
+    let Some(_running) = served.running.enter() else {
+        turn_away(
+            sealed,
+            &first,
+            (&served.name, peer),
+            "this entry serves as many connections as its max_peers allows".to_owned(),
+        );
+        return;
+    };
     match first {
-        Ok(Some(first)) if mux::starts_mux(&first) => {
+        first if mux::starts_mux(&first) => {
             match shared.delegation.as_ref().filter(|_| served.delegable) {
                 Some(delegation) => {
                     tracing::info!(entry = served.name, %peer, "a link of streams");
@@ -398,7 +407,7 @@ pub(super) fn serve_proven<C: Channel>(
                 }
             }
         }
-        Ok(Some(first)) => {
+        first => {
             tracing::info!(entry = served.name, %peer, "proven");
             let copy = first.clone();
             let closing = ClosesOnRevoked(sealed);
@@ -410,7 +419,6 @@ pub(super) fn serve_proven<C: Channel>(
                 (context, reach, carrier),
             );
         }
-        Ok(None) | Err(_) => {}
     }
 }
 

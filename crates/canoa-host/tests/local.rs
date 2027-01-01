@@ -97,16 +97,36 @@ fn entries_with_max_peers_take_no_more_links_than_they_allow() {
         .local
         .open("fixture")
         .expect("opens, then is turned away");
-    // Under load the host may close the second link before the request is sent:
-    // a failed send is the same refusal.
-    let sent = try_send(
+    try_send(
         &second,
         &json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": 1}}),
+    )
+    .expect("taken");
+    let refused = next(&second).expect("an answer");
+    assert!(
+        refused["error"]["message"]
+            .as_str()
+            .is_some_and(|why| why.contains("max_peers")),
+        "{refused}"
     );
-    if sent.is_ok() {
-        assert!(next(&second).is_err(), "the second is closed");
-    }
+    assert!(next(&second).is_err(), "the second is closed");
     drop(first);
+    host.stop();
+}
+
+#[test]
+fn a_link_that_only_asked_about_worktrees_takes_no_place() {
+    let host = Hosted::start(&entry("fixture", "max_peers = 1"));
+    let asking = host.local.open("fixture").expect("a link");
+    try_send(
+        &asking,
+        &json!({"jsonrpc": "2.0", "id": 1, "method": "_canoa/worktree/status", "params": {"path": "x"}}),
+    )
+    .expect("sent");
+    next(&asking).expect("an answer");
+    let chat = host.local.open("fixture").expect("a link");
+    open_session(&chat, &cwd(&host.scratch));
+    drop((asking, chat));
     host.stop();
 }
 

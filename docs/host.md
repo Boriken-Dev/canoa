@@ -411,7 +411,7 @@ log_bytes = 67108864 # serialized bytes a log keeps for replay; unset takes the 
   with nobody attached, then ended by the host.
 - **A source that runs in an environment** is served as before: a shared session's agent runs on this computer.
 - **What is replayed** is the log, so a log trimmed by `log_entries` or `log_bytes` shows only what it still holds.
-- Each source keeps at most `max_peers` conversations at once, as a shared entry does.
+- Each source keeps at most `max_peers` conversations at once (64 when the entry does not say), as a shared entry does.
 
 ## Accounts
 

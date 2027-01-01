@@ -24,7 +24,7 @@ pub const DEFAULT_DAEMON_WAIT_SECONDS: u64 = 30;
 /// How long a host `canoa link` started goes on with nothing using it, when `[host] link_idle_seconds` does not say.
 pub const DEFAULT_LINK_IDLE_SECONDS: u64 = 600;
 /// Connections an entry serves at once when the file does not say.
-pub const DEFAULT_MAX_PEERS: usize = 4;
+pub const DEFAULT_MAX_PEERS: usize = 64;
 /// Sessions one connection to a provider may hold when the file does not say.
 pub const DEFAULT_MAX_SESSIONS: usize = 8;
 /// The longest entry name, which appears in logs and in what `serve` prints.

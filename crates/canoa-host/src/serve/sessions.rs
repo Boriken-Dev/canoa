@@ -1687,7 +1687,7 @@ fn open<C: Channel>(
         if let Some(request) = request {
             let _ = channel.send(&error_to(
                 &request,
-                "this entry keeps as many sessions as it may",
+                "this entry keeps as many sessions as its max_peers allows",
             ));
         }
         return;

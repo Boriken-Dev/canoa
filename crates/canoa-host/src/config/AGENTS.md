@@ -152,7 +152,7 @@ working_roots = ["/home/me/src"]      # absolute, no . or ..; a session's cwd mu
                                       # a Windows share (\\server\share\src) is a root and a cwd like any path; \\?\UNC\ is compared and forwarded plain; a device path is refused
 worktrees = true                      # agents and tools: a git worktree per session inside working_roots; see "Worktrees"
 peers = ["sha256:…"]                  # paired keys that may use it; default every paired key
-max_peers = 4                         # connections at once
+max_peers = 64                        # connections at once; this is the default
 
 [host]
 daemon_wait_seconds = 30              # the longest the host waits, before it serves, for the daemons extensions declare `required` to be ready (`canoa::host_daemon`); one not ready by then comes up while the host serves, one stopped by an unmet need is not waited for; 0 serves at once; `Config::daemon_wait_seconds`, default `DEFAULT_DAEMON_WAIT_SECONDS`
