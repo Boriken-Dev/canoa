@@ -7,12 +7,14 @@
 
 use std::collections::BTreeSet;
 
-use coqui_acp_api::guatiao::{FromValue, Schema};
+use coqui_acp_api::guatiao::{FromValue, Schema, ToValue};
 use coqui_acp_api::mcp::{ToolCall, ToolInfo, ToolList, ToolResult};
-use serde_json::{Map, Value, json};
+use serde_json::Value;
 
 use super::{Access, Backend, Installed};
 use crate::control::Grant;
+use crate::control::params::reply;
+use crate::control::typed_wire::Typed;
 
 /// Results one `store_search` returns; the answer says how many there were.
 const MAX_RESULTS: usize = 25;
@@ -102,10 +104,12 @@ pub(super) fn call(backend: &dyn Backend, access: &Access, call: &ToolCall) -> T
     let answer = match name {
         "store_search" => call
             .arguments::<Search>()
-            .and_then(|args| search(backend, access, &args)),
+            .and_then(|args| search(backend, access, &args))
+            .map(|answer| reply(&Typed(answer))),
         "store_inspect" => call
             .arguments::<Inspect>()
-            .and_then(|args| inspect(backend, access, &args)),
+            .and_then(|args| inspect(backend, access, &args))
+            .map(|answer| reply(&Typed(answer))),
         change if super::change::is_change_tool(change) => {
             super::change::run(backend, access, call)
         }
@@ -146,40 +150,64 @@ fn strings(value: Option<&Value>) -> Vec<String> {
         .collect()
 }
 
-fn entry_text(entry: &Value, key: &str, max: usize) -> Value {
+fn entry_text(entry: &Value, key: &str, max: usize) -> Option<String> {
     entry
         .get(key)
         .and_then(Value::as_str)
-        .map_or(Value::Null, |text| json!(inert(text, max)))
+        .map(|text| inert(text, max))
 }
 
-fn installed_of(entry: &Value, installed: &Installed) -> Value {
+fn installed_of(entry: &Value, installed: &Installed) -> Option<bool> {
     let name = entry
         .get("name")
         .and_then(Value::as_str)
         .unwrap_or_default();
     match entry.get("kind").and_then(Value::as_str) {
-        Some("overlay") => json!(installed.overlays.contains(name)),
-        Some("skill") => json!(installed.skills.contains(name)),
+        Some("overlay") => Some(installed.overlays.contains(name)),
+        Some("skill") => Some(installed.skills.contains(name)),
         // What copies of a program this host holds is not read here: that asks the program.
-        _ => Value::Null,
+        _ => None,
     }
 }
 
 /// The entry as an agent sees it in a list.
-fn brief(entry: &Value, installed: &Installed) -> Value {
-    json!({
-        "id": entry_text(entry, "id", MAX_NAME),
-        "kind": entry_text(entry, "kind", MAX_NAME),
-        "name": entry_text(entry, "name", MAX_NAME),
-        "summary": entry_text(entry, "summary", MAX_TEXT),
-        "catalog": entry_text(entry, "catalog", MAX_NAME),
-        "source": entry_text(entry, "source", MAX_TEXT),
-        "version": entry_text(entry, "version", MAX_NAME),
-        "pin": entry_text(entry, "pin", MAX_NAME),
-        "tags": strings(entry.get("tags")),
-        "installed": installed_of(entry, installed),
-    })
+#[derive(ToValue)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct Brief {
+    #[map(none = null)]
+    id: Option<String>,
+    #[map(none = null)]
+    kind: Option<String>,
+    #[map(none = null)]
+    name: Option<String>,
+    #[map(none = null)]
+    summary: Option<String>,
+    #[map(none = null)]
+    catalog: Option<String>,
+    #[map(none = null)]
+    source: Option<String>,
+    #[map(none = null)]
+    version: Option<String>,
+    #[map(none = null)]
+    pin: Option<String>,
+    tags: Vec<String>,
+    #[map(none = null)]
+    installed: Option<bool>,
+}
+
+fn brief(entry: &Value, installed: &Installed) -> Brief {
+    Brief {
+        id: entry_text(entry, "id", MAX_NAME),
+        kind: entry_text(entry, "kind", MAX_NAME),
+        name: entry_text(entry, "name", MAX_NAME),
+        summary: entry_text(entry, "summary", MAX_TEXT),
+        catalog: entry_text(entry, "catalog", MAX_NAME),
+        source: entry_text(entry, "source", MAX_TEXT),
+        version: entry_text(entry, "version", MAX_NAME),
+        pin: entry_text(entry, "pin", MAX_NAME),
+        tags: strings(entry.get("tags")),
+        installed: installed_of(entry, installed),
+    }
 }
 
 fn words(query: &str) -> Vec<String> {
@@ -214,23 +242,44 @@ fn entries_of(answer: &Value) -> Vec<&Value> {
         .collect()
 }
 
-fn sources_of(answer: &Value) -> Vec<Value> {
+#[derive(ToValue)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct SearchSource {
+    #[map(none = null)]
+    id: Option<String>,
+    stale: bool,
+    #[map(none = null)]
+    problem: Option<String>,
+}
+
+fn sources_of(answer: &Value) -> Vec<SearchSource> {
     answer
         .get("sources")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .map(|source| {
-            json!({
-                "id": entry_text(source, "id", MAX_NAME),
-                "stale": source.get("stale").and_then(Value::as_bool).unwrap_or(false),
-                "problem": entry_text(source, "problem", MAX_TEXT),
-            })
+        .map(|source| SearchSource {
+            id: entry_text(source, "id", MAX_NAME),
+            stale: source
+                .get("stale")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            problem: entry_text(source, "problem", MAX_TEXT),
         })
         .collect()
 }
 
-fn search(backend: &dyn Backend, access: &Access, args: &Search) -> Result<Value, String> {
+#[derive(ToValue)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct SearchResults {
+    results: Vec<Brief>,
+    total: usize,
+    truncated: bool,
+    sources: Vec<SearchSource>,
+    note: &'static str,
+}
+
+fn search(backend: &dyn Backend, access: &Access, args: &Search) -> Result<SearchResults, String> {
     let query = args.query.as_deref().unwrap_or_default();
     if query.chars().count() > MAX_QUERY {
         return Err(format!("query is at most {MAX_QUERY} characters"));
@@ -250,20 +299,19 @@ fn search(backend: &dyn Backend, access: &Access, args: &Search) -> Result<Value
             let hay = haystack(entry);
             wanted.iter().all(|word| hay.contains(word.as_str()))
         })
-        .filter(|entry| !only_installed || installed_of(entry, &installed) == json!(true))
+        .filter(|entry| !only_installed || installed_of(entry, &installed) == Some(true))
         .collect();
-    let shown: Vec<Value> = found
-        .iter()
-        .take(MAX_RESULTS)
-        .map(|entry| brief(entry, &installed))
-        .collect();
-    Ok(json!({
-        "results": shown,
-        "total": found.len(),
-        "truncated": found.len() > MAX_RESULTS,
-        "sources": sources_of(&answer),
-        "note": NOTE,
-    }))
+    Ok(SearchResults {
+        results: found
+            .iter()
+            .take(MAX_RESULTS)
+            .map(|entry| brief(entry, &installed))
+            .collect(),
+        total: found.len(),
+        truncated: found.len() > MAX_RESULTS,
+        sources: sources_of(&answer),
+        note: NOTE,
+    })
 }
 
 /// The one entry of the index that is a `kind` and has this id, or else this name (in `source`'s catalog when it is given).
@@ -301,12 +349,7 @@ pub(super) fn find_entry<'a>(
         several => {
             let labels: BTreeSet<String> = several
                 .iter()
-                .map(|entry| {
-                    entry_text(entry, "catalog", MAX_NAME)
-                        .as_str()
-                        .unwrap_or_default()
-                        .to_owned()
-                })
+                .map(|entry| entry_text(entry, "catalog", MAX_NAME).unwrap_or_default())
                 .collect();
             Err(format!(
                 "{} entries have that name, in {}: give source",
@@ -317,7 +360,33 @@ pub(super) fn find_entry<'a>(
     }
 }
 
-fn inspect(backend: &dyn Backend, access: &Access, args: &Inspect) -> Result<Value, String> {
+#[derive(ToValue)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct Inspection {
+    entry: FullEntry,
+    plan: InstallPlan,
+    note: &'static str,
+}
+
+#[derive(ToValue)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct FullEntry {
+    #[map(flatten)]
+    brief: Brief,
+    #[map(none = null)]
+    homepage: Option<String>,
+    #[map(none = null)]
+    repository: Option<String>,
+    #[map(none = null)]
+    license: Option<String>,
+    authors: Vec<String>,
+    requirements: Requirements,
+    #[map(none = null)]
+    origin: Option<EntryOrigin>,
+    problem: Option<String>,
+}
+
+fn inspect(backend: &dyn Backend, access: &Access, args: &Inspect) -> Result<Inspection, String> {
     let kind = args.kind.as_str();
     let id = args.id.as_str();
     let source = args.source.as_deref();
@@ -325,46 +394,96 @@ fn inspect(backend: &dyn Backend, access: &Access, args: &Inspect) -> Result<Val
     let answer = backend.index(&access.grants, false)?;
     let installed = backend.installed();
     let entry = find_entry(&answer, kind, id, source)?;
-    let mut full = brief(entry, &installed);
-    if let Some(object) = full.as_object_mut() {
-        for key in ["homepage", "repository", "license"] {
-            object.insert(key.to_owned(), entry_text(entry, key, MAX_TEXT));
-        }
-        object.insert("authors".to_owned(), json!(strings(entry.get("authors"))));
-        object.insert("requirements".to_owned(), requirements(entry));
-        object.insert("origin".to_owned(), origin(entry));
-        if let Some(problem) = entry.get("problem").and_then(Value::as_str) {
-            object.insert("problem".to_owned(), json!(inert(problem, MAX_TEXT)));
-        }
-    }
-    let plan = plan(backend, access, entry, &full, version);
-    Ok(json!({"entry": full, "plan": plan, "note": NOTE}))
+    let shown = brief(entry, &installed);
+    let plan = plan(backend, access, entry, &shown, version);
+    Ok(Inspection {
+        entry: FullEntry {
+            brief: shown,
+            homepage: entry_text(entry, "homepage", MAX_TEXT),
+            repository: entry_text(entry, "repository", MAX_TEXT),
+            license: entry_text(entry, "license", MAX_TEXT),
+            authors: strings(entry.get("authors")),
+            requirements: requirements(entry),
+            origin: origin(entry),
+            problem: entry_text(entry, "problem", MAX_TEXT),
+        },
+        plan,
+        note: NOTE,
+    })
 }
 
-fn requirements(entry: &Value) -> Value {
+#[derive(ToValue)]
+#[map(crate = ::coqui_acp_api::guatiao, untagged)]
+enum Requirements {
+    Names(Vec<String>),
+    ByKind(std::collections::BTreeMap<String, Vec<String>>),
+}
+
+fn requirements(entry: &Value) -> Requirements {
     match entry.get("requirements") {
-        Some(Value::Array(_)) => json!(strings(entry.get("requirements"))),
-        Some(Value::Object(object)) => {
-            let mut out = Map::new();
-            for (key, value) in object {
-                out.insert(inert(key, MAX_NAME), json!(strings(Some(value))));
-            }
-            Value::Object(out)
-        }
-        _ => json!([]),
+        Some(values @ Value::Array(_)) => Requirements::Names(strings(Some(values))),
+        Some(Value::Object(object)) => Requirements::ByKind(
+            object
+                .iter()
+                .map(|(key, value)| (inert(key, MAX_NAME), strings(Some(value))))
+                .collect(),
+        ),
+        _ => Requirements::Names(Vec::new()),
     }
 }
 
-fn origin(entry: &Value) -> Value {
-    match entry.get("origin") {
-        Some(origin @ Value::Object(_)) => json!({
-            "kind": entry_text(origin, "kind", MAX_NAME),
-            "location": entry_text(origin, "location", MAX_TEXT),
-            "ref": entry_text(origin, "ref", MAX_NAME),
-            "path": entry_text(origin, "path", MAX_TEXT),
-        }),
-        _ => Value::Null,
-    }
+#[derive(ToValue)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct EntryOrigin {
+    #[map(none = null)]
+    kind: Option<String>,
+    #[map(none = null)]
+    location: Option<String>,
+    #[map(rename = "ref", none = null)]
+    reference: Option<String>,
+    #[map(none = null)]
+    path: Option<String>,
+}
+
+fn origin(entry: &Value) -> Option<EntryOrigin> {
+    let origin = entry.get("origin").filter(|origin| origin.is_object())?;
+    Some(EntryOrigin {
+        kind: entry_text(origin, "kind", MAX_NAME),
+        location: entry_text(origin, "location", MAX_TEXT),
+        reference: entry_text(origin, "ref", MAX_NAME),
+        path: entry_text(origin, "path", MAX_TEXT),
+    })
+}
+
+#[derive(ToValue)]
+#[map(crate = ::coqui_acp_api::guatiao, untagged)]
+enum InstallPlan {
+    Catalog(CatalogPlan),
+    Program(ProgramPlan),
+}
+
+#[derive(ToValue)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct ProgramPlan {
+    action: &'static str,
+    plan: Option<guatiao::Value>,
+    unavailable: Option<String>,
+}
+
+#[derive(ToValue)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct CatalogPlan {
+    action: &'static str,
+    fetched: bool,
+    #[map(none = null)]
+    source: Option<String>,
+    #[map(none = null)]
+    pin: Option<String>,
+    note: &'static str,
+    #[map(none = null)]
+    adds: Option<crate::control::index_rows::Carries>,
+    stays_off: Option<&'static str>,
+    unknown: Option<&'static str>,
 }
 
 /// What installing the entry would add, as a dry run: for a catalog entry from the index alone, for a program from the
@@ -373,58 +492,59 @@ fn plan(
     backend: &dyn Backend,
     access: &Access,
     entry: &Value,
-    shown: &Value,
+    shown: &Brief,
     version: Option<&str>,
-) -> Value {
+) -> InstallPlan {
     if entry.get("kind").and_then(Value::as_str) == Some("program") {
-        if !access.grants.contains(&Grant::StoreRead) {
-            return json!({"action": "install", "unavailable": "this key has no store.read grant, which a program's plan needs"});
-        }
+        let action = "install";
         let provider = entry
             .get("provider")
             .and_then(Value::as_str)
             .unwrap_or_default();
-        let action = "install";
-        return match backend.plan(provider, action, version) {
-            Ok(plan) => json!({"action": action, "plan": clip(&plan)}),
-            Err(why) => json!({"action": action, "unavailable": inert(&why, MAX_TEXT)}),
+        let answer = if access.grants.contains(&Grant::StoreRead) {
+            backend
+                .plan(provider, action, version)
+                .map(|plan| canoa::config_store::value_of(&clip(&plan)))
+                .map_err(|why| inert(&why, MAX_TEXT))
+        } else {
+            Err("this key has no store.read grant, which a program's plan needs".to_owned())
         };
+        let (plan, unavailable) = match answer {
+            Ok(plan) => (Some(plan), None),
+            Err(why) => (None, Some(why)),
+        };
+        return InstallPlan::Program(ProgramPlan {
+            action,
+            plan,
+            unavailable,
+        });
     }
-    let already = shown.get("installed") == Some(&json!(true));
-    let mut plan = json!({
-        "action": if already { "already installed" } else { "install" },
-        "fetched": false,
-        "source": shown["source"],
-        "pin": shown["pin"],
-        "note": "A dry run from the index: nothing was fetched or changed. The Store checks the files against the pin when the person installs.",
-    });
-    match entry.get("contents") {
-        Some(contents @ Value::Object(_)) => {
-            plan["adds"] = json!({
-                "skills": strings(contents.get("skills")),
-                "mcp_servers": strings(contents.get("mcp_servers")),
-                "hooks": strings(contents.get("hooks")),
-                "env_scripts": strings(contents.get("env_scripts")),
-            });
-            plan["stays_off"] = json!(
-                "MCP servers start only once the person allows them, and hooks and environment scripts stay off until the person \
-                 allows them at their digest."
-            );
-        }
-        _ => {
-            plan["adds"] = Value::Null;
-            plan["unknown"] = json!(
-                "The entry's files are outside the catalog's repository, so what it holds is unread until it is fetched."
-            );
-        }
-    }
-    plan
+    let adds = entry
+        .get("contents")
+        .filter(|contents| contents.is_object())
+        .map(|contents| crate::control::index_rows::Carries {
+            skills: strings(contents.get("skills")),
+            mcp_servers: strings(contents.get("mcp_servers")),
+            hooks: strings(contents.get("hooks")),
+            env_scripts: strings(contents.get("env_scripts")),
+        });
+    InstallPlan::Catalog(CatalogPlan {
+        action: if shown.installed == Some(true) { "already installed" } else { "install" },
+        fetched: false,
+        source: shown.source.clone(),
+        pin: shown.pin.clone(),
+        note: "A dry run from the index: nothing was fetched or changed. The Store checks the files against the pin when the person installs.",
+        stays_off: adds.as_ref().map(|_| "MCP servers start only once the person allows them, and hooks and environment scripts stay off until the person allows them at their digest."),
+        unknown: adds.is_none().then_some("The entry's files are outside the catalog's repository, so what it holds is unread until it is fetched."),
+        adds,
+    })
 }
 
 /// A program's plan with every string made inert and the lists cut.
+// typed-boundary: free-form a store provider's plan can carry arbitrary fields, which are kept and sanitized recursively
 fn clip(value: &Value) -> Value {
     match value {
-        Value::String(text) => json!(inert(text, MAX_TEXT)),
+        Value::String(text) => Value::String(inert(text, MAX_TEXT)),
         Value::Array(items) => Value::Array(items.iter().take(MAX_LISTED).map(clip).collect()),
         Value::Object(object) => Value::Object(
             object

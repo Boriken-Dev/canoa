@@ -366,9 +366,8 @@ crates/canoa-host/src/store/mcp/approve.rs value_sig 2
 crates/canoa-host/src/store/mcp/change.rs json_macro 4
 crates/canoa-host/src/store/mcp/change.rs value_sig 4
 crates/canoa-host/src/store/mcp/http.rs value_sig 1
-crates/canoa-host/src/store/mcp/tools.rs json_macro 23
-crates/canoa-host/src/store/mcp/tools.rs key_read 9
-crates/canoa-host/src/store/mcp/tools.rs value_sig 25
+crates/canoa-host/src/store/mcp/tools.rs key_read 7
+crates/canoa-host/src/store/mcp/tools.rs value_sig 13
 crates/canoa-host/src/store/shelf.rs json_macro 1
 crates/canoa-host/src/store/shelf.rs json_parse 2
 crates/canoa-host/src/store/tools.rs json_parse 1

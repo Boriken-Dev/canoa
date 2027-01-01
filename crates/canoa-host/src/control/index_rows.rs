@@ -31,7 +31,7 @@ pub(crate) struct Origin {
 }
 
 /// What an overlay's manifest says it carries, by name.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, guatiao::ToValue)]
 pub(crate) struct Carries {
     pub skills: Vec<String>,
     pub hooks: Vec<String>,
