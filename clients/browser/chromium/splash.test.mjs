@@ -112,7 +112,7 @@ test('caney starts the engine with the build\'s own files, and the page\'s reaso
   const config = { fontFallbackBaseUrl: 'assets/fonts/fallback/', canvasKitBaseUrl: 'canvaskit' };
   const plain = await load();
   assert.equal(plain.started.length, 1);
-  assert.deepEqual(Object.keys(plain.started[0]).sort(), ['config', 'viewsReason']);
+  assert.deepEqual(Object.keys(plain.started[0]).sort(), ['config', 'monospace', 'viewsReason']);
   assert.deepEqual({ ...plain.started[0].config }, config);
   assert.equal(plain.started[0].viewsReason(), null, 'the app itself: caney decides by the browser');
   const chat = await load({ search: '?mode=chat', bridge: true });
