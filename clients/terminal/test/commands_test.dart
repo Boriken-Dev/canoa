@@ -169,6 +169,17 @@ Future<void> _switch(String host) async {
   ]) {
     Directory('${root.path}/$name').createSync();
   }
+  final gone = agent.copySync(
+    '${root.path}/gone${Platform.isWindows ? '.exe' : ''}',
+  );
+  // The scripted agent numbers its sessions, so this one starts past the other's numbers.
+  final state = File('${root.path}/gone.json')
+    ..writeAsStringSync(
+      jsonEncode({
+        for (var i = 0; i < 20; i++)
+          'taken-$i': {'cwd': root.path, 'title': '', 'history': const []},
+      }),
+    );
   final config = File('${root.path}/${Brand.configFile}');
   await config.writeAsString('''
 [host]
@@ -179,6 +190,10 @@ program = ${jsonEncode(agent.path)}
 args = ["--scripted"]
 shared = true
 shared_idle_seconds = 60
+
+[host.agents.gone]
+program = ${jsonEncode(gone.path)}
+args = ${jsonEncode(['--scripted', '--state=${state.path}'])}
 ''');
   final input = StreamController<List<int>>();
   final out = StringBuffer();
@@ -231,12 +246,29 @@ shared_idle_seconds = 60
     expect(afterOpen, contains('\nfresh\n'));
     expect(afterOpen, isNot(contains('\nhello\n')));
     final listed = await readSessions(second.control, work.absolute.path);
-    await second.link.close();
     expect(listed, isNotEmpty);
+    final lost = await openEntry(
+      link: second.link,
+      control: second.control,
+      entry: 'gone',
+      cwd: work.absolute.path,
+    );
+    final lostId = lost.session.sessionId!;
+    await lost.connection.prompt(lostId, 'Say kept');
+    await lost.releaseSession();
+    await second.link.close();
     final earlier = listed.last.sessionId;
     final before = '\nhello\n'.allMatches(text).length;
     input.add(utf8.encode('/resume $earlier\n'));
     await _until(out, '\nhello\n', count: before + 1);
+
+    // A conversation that cannot open leaves the person in the one they had.
+    await _remove(gone);
+    input.add(utf8.encode('/resume $lostId\n'));
+    await _until(out, '${tr('error')} · ');
+    expect('\nhello\n'.allMatches(out.toString()).length, before + 2);
+    input.add(utf8.encode('Say again\n'));
+    await _until(out, '\nagain\n');
   } finally {
     await input.close();
     await running.timeout(const Duration(seconds: 20));
@@ -246,6 +278,18 @@ shared_idle_seconds = 60
       } on FileSystemException {
         // The host may still be writing its last line.
       }
+    }
+  }
+}
+
+/// Windows refuses to delete a program until its process has ended.
+Future<void> _remove(File program) async {
+  for (var left = 100; ; left--) {
+    try {
+      return program.deleteSync();
+    } on FileSystemException {
+      if (left == 0) rethrow;
+      await Future<void>.delayed(const Duration(milliseconds: 100));
     }
   }
 }

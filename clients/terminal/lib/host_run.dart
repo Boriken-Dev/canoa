@@ -381,7 +381,30 @@ Future<int> _conversation({
       program.redraw();
       await previous.releaseSession();
     }
-    final opened = await open(resumeId: resumeId, entry: entry, title: title);
+    final LinkedChat opened;
+    try {
+      opened = await open(resumeId: resumeId, entry: entry, title: title);
+    } catch (error) {
+      if (left) return;
+      final before = previous?.session;
+      if (before == null) return fail(error);
+      // A conversation with nothing said may not be kept, so it starts again instead.
+      final earlier = before.messages.isEmpty ? null : before.sessionId;
+      try {
+        final back = await open(
+          resumeId: earlier,
+          entry: before.agent,
+          title: before.title,
+        );
+        if (left) return await back.releaseSession();
+        await show(back, tr(earlier == null ? 'opened' : 'resumed'));
+        final why = error.toString().split('\n').first;
+        conversation?.note('${tr('error')} · ${oneRow(disclose(why), 320)}');
+      } catch (_) {
+        await fail(error);
+      }
+      return;
+    }
     if (left) {
       await opened.releaseSession();
       return;
