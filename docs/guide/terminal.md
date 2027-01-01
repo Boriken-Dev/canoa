@@ -20,4 +20,6 @@ While the agent works, its plan is a numbered checklist: done, in progress, to d
 
 Enter during that work queues what you wrote, and the lines that wait are shown. Alt+S sends it now into the running turn, when the agent can take it. Alt+U takes the last waiting line back into an empty draft. Esc stops the turn and keeps what waits.
 
+`/model`, `/mode` and the session's other options, except an agent, are listed with the agent's own commands. The agent's command wins when the name is the same. Each one opens a list of what the session offers. `/help` lists the keys and these commands. `/new` starts another conversation, and `/resume` opens an earlier one of this folder, without leaving the program. Both need the host. A line names the conversation as it opens.
+
 A permission shows the lines an edit removes and adds. One that another window answered first closes here, with a line that says so.

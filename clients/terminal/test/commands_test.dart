@@ -1,0 +1,300 @@
+@Timeout(Duration(minutes: 3))
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:canoa_client/brand.dart';
+import 'package:canoa_terminal/args.dart';
+import 'package:canoa_terminal/chat.dart';
+import 'package:canoa_terminal/host_run.dart';
+import 'package:canoa_terminal/host_session.dart';
+import 'package:caney_core/chords.dart';
+import 'package:caney_tui/caney_tui.dart';
+import 'package:coqui_acp/coqui_acp.dart';
+import 'package:coqui_acp_chat/coqui_acp_chat.dart';
+import 'package:test/test.dart';
+
+import 'screen.dart';
+
+const _enter = Stroke.chord(Chord('Enter'));
+const _down = Stroke.chord(Chord('Down'));
+
+void main() {
+  test('session options, help, and another conversation', () async {
+    final session = ChatSession(id: 's');
+    final screen = Screen((columns: 80, rows: 30));
+    final renderer = Renderer(screen.write, screen.size);
+    final chat = Conversation(session);
+    void draw() {
+      chat.size = renderer.size;
+      chat.render(renderer.draw);
+    }
+
+    _options(session, 's');
+    await chat.press(const Stroke.typed('/'));
+    draw();
+    final listed = screen.lines.join('\n');
+    expect(listed, contains('/review  Review the change'));
+    expect(listed, contains('/model  The agent model'));
+    expect(listed, isNot(contains('/model  Model')));
+    expect(listed, contains('/mode  Mode'));
+    expect(listed, contains('/effort  Effort'));
+    expect(listed, contains('/help'));
+    expect(listed, contains('/new'));
+    expect(listed, contains('/resume'));
+    expect(listed, isNot(contains('/agent')));
+
+    chat.input.clear();
+    await chat.press(const Stroke.typed('/mode'));
+    await chat.press(_enter);
+    draw();
+    expect(screen.lines.join('\n'), contains('Ask'));
+    expect(screen.lines.join('\n'), contains('Edits'));
+    await chat.press(_down);
+    await chat.press(_enter);
+    expect(session.pendingChoices['mode']?.value, 'edits');
+
+    await chat.press(const Stroke.typed('/help'));
+    await chat.press(_enter);
+    draw();
+    final help = screen.lines.join('\n');
+    expect(help, contains('Alt+S  ${tr('key.steer')}'));
+    expect(help, contains('/new  ${tr('cmd_new')}'));
+    await chat.press(const Stroke.typed('/new'));
+    await chat.press(_enter);
+    draw();
+    expect(screen.lines, contains(tr('host_only')));
+
+    final plainOut = StringBuffer();
+    final plainSession = ChatSession(id: 'p');
+    final plain = Conversation(plainSession)..plain = true;
+    final plainRenderer = Renderer.plain(
+      plainOut.write,
+      size: (columns: 80, rows: 24),
+    );
+    _options(plainSession, 'p');
+    await plain.press(const Stroke.typed('/mode'));
+    await plain.press(_enter);
+    plain.size = plainRenderer.size;
+    plain.render(plainRenderer.draw);
+    plain.render(plainRenderer.draw);
+    expect(plainOut.toString(), contains('1  Ask'));
+    expect(plainOut.toString(), contains('2  Edits'));
+    expect('1  Ask'.allMatches(plainOut.toString()), hasLength(1));
+
+    final host = Platform.environment['CANOA_TEST_HOST'];
+    if (host == null || !File(host).existsSync()) return;
+    await _switch(host);
+  });
+}
+
+void _options(ChatSession session, String id) {
+  session.apply(
+    AcpSessionUpdate(id, {
+      'sessionUpdate': 'config_option_update',
+      'configOptions': [
+        {
+          'id': 'mode',
+          'name': 'Mode',
+          'category': 'mode',
+          'currentValue': 'ask',
+          'options': [
+            {'value': 'ask', 'name': 'ask'},
+            {'value': 'edits', 'name': 'edits'},
+          ],
+        },
+        {
+          'id': 'model',
+          'name': 'Model',
+          'category': 'model',
+          'currentValue': 'default',
+          'options': [
+            {'value': 'default', 'name': 'Default model'},
+            {'value': 'fast', 'name': 'Fast'},
+          ],
+        },
+        {
+          'id': 'effort',
+          'name': 'Effort',
+          'category': 'thought_level',
+          'currentValue': 'low',
+          'options': [
+            {'value': 'low', 'name': 'low'},
+            {'value': 'high', 'name': 'high'},
+          ],
+        },
+        {
+          'id': 'agent',
+          'name': 'Agent',
+          'category': 'custom',
+          'currentValue': 'echo',
+          'options': [
+            {'value': 'echo', 'name': 'Echo'},
+          ],
+        },
+      ],
+    }),
+  );
+  session.apply(
+    AcpSessionUpdate(id, {
+      'sessionUpdate': 'available_commands_update',
+      'availableCommands': [
+        {'name': 'review', 'description': 'Review the change'},
+        {'name': 'model', 'description': 'The agent model'},
+      ],
+    }),
+  );
+}
+
+/// `/new` and `/resume` against the built host, in a folder this test owns.
+Future<void> _switch(String host) async {
+  final binary = File(host).absolute;
+  final agent = File(
+    '${binary.parent.uri.resolve('examples/').toFilePath()}${Platform.isWindows ? 'stdio_agent.exe' : 'stdio_agent'}',
+  );
+  expect(agent.existsSync(), isTrue, reason: agent.path);
+  final root = await Directory.systemTemp.createTemp('canoa-tui-cmd-');
+  final home = Directory('${root.path}/home')..createSync();
+  final work = Directory('${root.path}/work')..createSync();
+  for (final name in [
+    'config',
+    'data',
+    'cache',
+    't',
+    'claude',
+    'codex',
+    'system',
+  ]) {
+    Directory('${root.path}/$name').createSync();
+  }
+  final config = File('${root.path}/${Brand.configFile}');
+  await config.writeAsString('''
+[host]
+link_idle_seconds = 2
+
+[host.agents.echo]
+program = ${jsonEncode(agent.path)}
+args = ["--scripted"]
+shared = true
+shared_idle_seconds = 60
+''');
+  final input = StreamController<List<int>>();
+  final out = StringBuffer();
+  final drive = TerminalDrive(
+    bytes: input.stream,
+    write: out.write,
+    raw: () => () {},
+    measure: () => (columns: 80, rows: 24),
+    windows: false,
+    terminal: false,
+    term: 'dumb',
+    frame: Duration.zero,
+  );
+  final running = runHost(
+    TuiArgs(
+      plain: true,
+      host: binary.path,
+      agent: 'echo',
+      resume: false,
+      program: const [],
+    ),
+    drive: drive,
+    workingDirectory: work.path,
+    environment: _sandbox(root, home, config),
+    includeParentEnvironment: false,
+    arguments: ['link', '--config', config.path],
+  );
+  try {
+    await _until(out, tr('ready'));
+    input.add(utf8.encode('Say hello\n'));
+    // "Say hello" contains "hello". The agent's own line is the reply.
+    await _until(out, '\nhello\n');
+    input.add(utf8.encode('/new\n'));
+    // The ready line is live, and plain mode writes a live line only once.
+    await _until(out, tr('opened'), count: 2);
+    input.add(utf8.encode('Say fresh\n'));
+    await _until(out, '\nfresh\n');
+    final second = await openControl(
+      binary.path,
+      workingDirectory: work.path,
+      environment: _sandbox(root, home, config),
+      includeParentEnvironment: false,
+      arguments: ['link', '--config', config.path],
+      language: 'en',
+    );
+    final text = out.toString();
+    final openedAt = text.lastIndexOf(tr('opened'));
+    expect(openedAt, greaterThan(0));
+    final afterOpen = text.substring(openedAt);
+    expect(afterOpen, contains('\nfresh\n'));
+    expect(afterOpen, isNot(contains('\nhello\n')));
+    final listed = await readSessions(second.control, work.absolute.path);
+    await second.link.close();
+    expect(listed, isNotEmpty);
+    final earlier = listed.last.sessionId;
+    final before = '\nhello\n'.allMatches(text).length;
+    input.add(utf8.encode('/resume $earlier\n'));
+    await _until(out, '\nhello\n', count: before + 1);
+  } finally {
+    await input.close();
+    await running.timeout(const Duration(seconds: 20));
+    if (root.existsSync()) {
+      try {
+        root.deleteSync(recursive: true);
+      } on FileSystemException {
+        // The host may still be writing its last line.
+      }
+    }
+  }
+}
+
+Future<void> _until(StringBuffer out, String fragment, {int count = 1}) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 40));
+  while (fragment.allMatches(out.toString()).length < count) {
+    if (DateTime.now().isAfter(deadline)) {
+      fail('Waiting for $fragment ($count):\n$out');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+  }
+}
+
+Map<String, String> _sandbox(Directory root, Directory home, File config) {
+  final systemRoot = Platform.environment['SystemRoot'] ?? r'C:\Windows';
+  final path = Platform.isWindows
+      ? '$systemRoot\\System32;$systemRoot'
+      : '/usr/bin:/bin';
+  final env = <String, String>{};
+  for (final name in [
+    'SystemRoot',
+    'WINDIR',
+    'PATH',
+    'PATHEXT',
+    'COMSPEC',
+    'SystemDrive',
+  ]) {
+    final value = Platform.environment[name];
+    if (value != null && value.isNotEmpty) env[name] = value;
+  }
+  return {
+    ...env,
+    'PATH': path,
+    'HOME': home.path,
+    'USERPROFILE': home.path,
+    'APPDATA': '${root.path}/config',
+    'LOCALAPPDATA': '${root.path}/data',
+    'XDG_CONFIG_HOME': '${root.path}/config',
+    'XDG_DATA_HOME': '${root.path}/data',
+    'XDG_CACHE_HOME': '${root.path}/cache',
+    'TEMP': '${root.path}/t',
+    'TMP': '${root.path}/t',
+    'TMPDIR': '${root.path}/t',
+    'AGENTIC_PEER_HOME': home.path,
+    'CANOA_CONFIG': config.path,
+    'CLAUDE_CONFIG_DIR': '${root.path}/claude',
+    'CODEX_HOME': '${root.path}/codex',
+    'GUACARA_NO_REAL_STORE': '1',
+    if (Platform.isWindows) 'PROGRAMDATA': '${root.path}/system',
+  };
+}

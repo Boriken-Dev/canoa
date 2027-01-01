@@ -22,7 +22,11 @@ Future<int?> pickLines({
   required List<String> labels,
   TerminalDrive? drive,
 }) async {
-  final linesOnce = plain || drive?.term == 'dumb' || (drive == null && (!stdout.hasTerminal || Platform.environment['TERM'] == 'dumb'));
+  final linesOnce =
+      plain ||
+      drive?.term == 'dumb' ||
+      (drive == null &&
+          (!stdout.hasTerminal || Platform.environment['TERM'] == 'dumb'));
   if (labels.isEmpty) return null;
   final choice = Choice(labels);
   int? picked;
@@ -32,7 +36,11 @@ Future<int?> pickLines({
   void draw(ProgramScreen screen) {
     final rows = <Line>[
       [Span(disclose(title), Style.bold)],
-      ...choice.lines().map((line) => [for (final span in line) Span(disclose(span.text), span.style)]),
+      ...choice.lines().map(
+        (line) => [
+          for (final span in line) Span(disclose(span.text), span.style),
+        ],
+      ),
       [Span(tr(choice.selected == null ? 'choose' : 'confirm'))],
     ];
     if (linesOnce) {
@@ -66,10 +74,26 @@ Future<int?> pickLines({
 }
 
 /// Opens the host in the current folder and runs one of its sessions.
-Future<int> runHost(TuiArgs args) async {
-  final cwd = Directory.current.absolute.path;
+///
+/// [drive] stands in for the console. [environment] and [arguments] are how a test starts the host
+/// away from the person's own folders.
+Future<int> runHost(
+  TuiArgs args, {
+  TerminalDrive? drive,
+  String? workingDirectory,
+  Map<String, String>? environment,
+  bool includeParentEnvironment = true,
+  List<String> arguments = const ['link'],
+}) async {
+  final cwd = workingDirectory ?? Directory.current.absolute.path;
   final program = hostProgram(named: args.host);
-  final opened = await _control(program);
+  final opened = await _control(
+    program,
+    workingDirectory: cwd,
+    environment: environment,
+    includeParentEnvironment: includeParentEnvironment,
+    arguments: arguments,
+  );
   if (opened == null) return 1;
   final link = opened.link;
   try {
@@ -78,16 +102,22 @@ Future<int> runHost(TuiArgs args) async {
       stderr.writeln(tr('no_agent'));
       return 1;
     }
-    if (args.agent != null && !agents.any((agent) => agent.name == args.agent)) {
+    if (args.agent != null &&
+        !agents.any((agent) => agent.name == args.agent)) {
       stderr.writeln(tr('unknown_agent', {'name': args.agent}));
       return 1;
     }
-    bool offered(ListedSession session) => agents.any((agent) => agent.name == session.entry);
+    bool offered(ListedSession session) =>
+        agents.any((agent) => agent.name == session.entry);
     ListedSession? earlier;
     final String entry;
     if (args.resume) {
       final id = args.resumeId;
-      final sessions = await readSessions(opened.control, cwd, enough: id == null ? null : (session) => session.named(id));
+      final sessions = await readSessions(
+        opened.control,
+        cwd,
+        enough: id == null ? null : (session) => session.named(id),
+      );
       final chosen = await _resume(args, sessions, args.plain);
       if (chosen.quit) return 0;
       final resumed = chosen.session;
@@ -100,7 +130,10 @@ Future<int> runHost(TuiArgs args) async {
       entry = resumed.entry;
     } else {
       var agent = agentToOpen(agents, named: args.agent);
-      agent ??= rememberedAgent(agents, await readSessions(opened.control, cwd, enough: offered));
+      agent ??= rememberedAgent(
+        agents,
+        await readSessions(opened.control, cwd, enough: offered),
+      );
       if (agent == null) {
         final index = await pickLines(
           plain: args.plain,
@@ -114,14 +147,21 @@ Future<int> runHost(TuiArgs args) async {
     }
     return await _conversation(
       plain: args.plain,
-      open: () => openEntry(
-        link: link,
-        control: opened.control,
-        entry: entry,
-        cwd: cwd,
-        resumeId: earlier?.sessionId,
-        title: earlier?.title ?? '',
-      ),
+      drive: drive,
+      cwd: cwd,
+      control: opened.control,
+      entry: entry,
+      resumeId: earlier?.sessionId,
+      title: earlier?.title ?? '',
+      open: ({String? resumeId, required String entry, String title = ''}) =>
+          openEntry(
+            link: link,
+            control: opened.control,
+            entry: entry,
+            cwd: cwd,
+            resumeId: resumeId,
+            title: title,
+          ),
     );
   } on ProgramEnded catch (error) {
     stderr.writeln(error.message);
@@ -131,9 +171,22 @@ Future<int> runHost(TuiArgs args) async {
   }
 }
 
-Future<({ProgramLink link, ControlClient control})?> _control(String program) async {
+Future<({ProgramLink link, ControlClient control})?> _control(
+  String program, {
+  String? workingDirectory,
+  Map<String, String>? environment,
+  bool includeParentEnvironment = true,
+  List<String> arguments = const ['link'],
+}) async {
   try {
-    return await openControl(program, language: terminalLanguage());
+    return await openControl(
+      program,
+      workingDirectory: workingDirectory,
+      environment: environment,
+      includeParentEnvironment: includeParentEnvironment,
+      arguments: arguments,
+      language: terminalLanguage(),
+    );
   } on ProgramEnded catch (error) {
     stderr.writeln(error.message);
     return null;
@@ -141,7 +194,11 @@ Future<({ProgramLink link, ControlClient control})?> _control(String program) as
 }
 
 /// The session `--resume` names, or the one the person picks.
-Future<({ListedSession? session, bool quit})> _resume(TuiArgs args, List<ListedSession> sessions, bool plain) async {
+Future<({ListedSession? session, bool quit})> _resume(
+  TuiArgs args,
+  List<ListedSession> sessions,
+  bool plain,
+) async {
   final id = args.resumeId;
   if (id != null) {
     final found = sessions.where((session) => session.named(id)).firstOrNull;
@@ -161,8 +218,23 @@ Future<({ListedSession? session, bool quit})> _resume(TuiArgs args, List<ListedS
   return (session: sessions[index], quit: false);
 }
 
-/// The conversation [open] starts, drawn until the person leaves. The link stays the caller's.
-Future<int> _conversation({required bool plain, required Future<LinkedChat> Function() open}) async {
+/// The conversation [open] starts, drawn until the person leaves. `/new` and `/resume` open another
+/// on the same link. The link stays the caller's.
+Future<int> _conversation({
+  required bool plain,
+  required String cwd,
+  required ControlClient control,
+  required String entry,
+  required Future<LinkedChat> Function({
+    String? resumeId,
+    required String entry,
+    String title,
+  })
+  open,
+  String? resumeId,
+  String title = '',
+  TerminalDrive? drive,
+}) async {
   LinkedChat? chat;
   Conversation? conversation;
   StreamSubscription<HubEvent>? answers;
@@ -187,72 +259,155 @@ Future<int> _conversation({required bool plain, required Future<LinkedChat> Func
     return Future<void>.value();
   }
 
-  program = TerminalProgram(
-    plain: plain,
-    draw: (screen) {
-      final current = conversation;
-      if (current == null) {
-        screen.draw(const [], [
-          [Span(tr('connecting'))],
-        ]);
+  void draw(ProgramScreen screen) {
+    final current = conversation;
+    if (current == null) {
+      screen.draw(const [], [
+        [Span(tr('connecting'))],
+      ]);
+      return;
+    }
+    current.size = screen.size;
+    current.render(screen.draw);
+    if (current.session.status == ChatStatus.disconnected)
+      unawaited(fail(null));
+  }
+
+  Future<void> press(Stroke stroke) async {
+    final id = keyTable.idOf(stroke);
+    final current = conversation;
+    if ((current == null || current.exits(stroke)) &&
+        (id == 'exit' || id == 'interrupt')) {
+      quit(0);
+      return;
+    }
+    if (current == null || left) return;
+    if (current.exits(stroke)) {
+      quit(0);
+      return;
+    }
+    try {
+      await current.press(stroke);
+    } on StateError catch (error) {
+      if (error.message != 'No active connected ACP session') rethrow;
+    }
+  }
+
+  List<Line> farewell(Object? error) {
+    if (ending == 0 && error == null && failure == null) return const [];
+    final cause = failure ?? error;
+    final why = cause is ProgramEnded
+        ? cause.message
+        : cause?.toString().split('\n').first ?? tr('closed');
+    return [
+      [
+        Span(
+          '${tr(conversation == null ? 'error' : 'closed')} · ${oneRow(why, 320)}',
+        ),
+      ],
+    ];
+  }
+
+  program = drive == null
+      ? TerminalProgram(
+          plain: plain,
+          draw: draw,
+          press: press,
+          farewell: farewell,
+        )
+      : TerminalProgram.drive(
+          drive,
+          plain: plain,
+          draw: draw,
+          press: press,
+          farewell: farewell,
+        );
+
+  late Future<void> Function({
+    String? resumeId,
+    required String entry,
+    String title,
+  })
+  swap;
+
+  Future<void> show(LinkedChat opened, String banner) async {
+    chat = opened;
+    final shown = Conversation(opened.session)..plain = plain;
+    shown.note(banner);
+    final folder = opened.session.cwd ?? cwd;
+    Future<List<String>>? mentions;
+    shown.completeFiles = (prefix) async {
+      if (folder.isEmpty) return const [];
+      mentions ??= mentionPaths(opened.control, folder);
+      return matchingPaths(await mentions!, prefix);
+    };
+    shown.onNew = () => swap(entry: opened.session.agent);
+    shown.onResume = (id) async {
+      final sessions = await readSessions(control, cwd);
+      final found = sessions.where((session) => session.named(id)).firstOrNull;
+      if (found == null) {
+        shown.note(tr('resume_empty'));
         return;
       }
-      current.size = screen.size;
-      current.render(screen.draw);
-      if (current.session.status == ChatStatus.disconnected) unawaited(fail(null));
-    },
-    press: (stroke) async {
-      final id = keyTable.idOf(stroke);
-      final current = conversation;
-      if ((current == null || current.exits(stroke)) && (id == 'exit' || id == 'interrupt')) {
-        quit(0);
-        return;
-      }
-      if (current == null || left) return;
-      if (current.exits(stroke)) {
-        quit(0);
-        return;
-      }
-      try {
-        await current.press(stroke);
-      } on StateError catch (error) {
-        if (error.message != 'No active connected ACP session') rethrow;
-      }
-    },
-    farewell: (error) {
-      if (ending == 0 && error == null && failure == null) return const [];
-      final cause = failure ?? error;
-      final why = cause is ProgramEnded
-          ? cause.message
-          : cause?.toString().split('\n').first ?? tr('closed');
+      await swap(
+        resumeId: found.sessionId,
+        entry: found.entry,
+        title: found.title,
+      );
+    };
+    shown.listSessions = () async {
+      final sessions = await readSessions(control, cwd);
       return [
-        [Span('${tr(conversation == null ? 'error' : 'closed')} · ${oneRow(why, 320)}')],
+        for (final session in sessions)
+          (id: session.sessionId, label: sessionLabel(session)),
       ];
-    },
-  );
+    };
+    conversation = shown;
+    answers = watchAnswers(opened, shown.note);
+    opened.session.addListener(program.redraw);
+    program.redraw();
+  }
+
+  swap = ({String? resumeId, required String entry, String title = ''}) async {
+    // The host opens one stream for an entry. The one in use is closed before the next.
+    final previous = chat;
+    final previousAnswers = answers;
+    if (previous != null) {
+      previous.session.removeListener(program.redraw);
+      await previousAnswers?.cancel();
+      answers = null;
+      chat = null;
+      conversation = null;
+      program.redraw();
+      await previous.releaseSession();
+    }
+    final opened = await open(resumeId: resumeId, entry: entry, title: title);
+    if (left) {
+      await opened.releaseSession();
+      return;
+    }
+    final banner = resumeId == null
+        ? tr('opened')
+        : title.trim().isEmpty
+        ? tr('resumed')
+        : '${tr('resumed')}  ${oneRow(disclose(title), 200)}';
+    await show(opened, banner);
+  };
 
   final code = await program.run(
     start: () async {
       program.redraw();
       try {
-        final opened = await open();
+        final opened = await open(
+          resumeId: resumeId,
+          entry: entry,
+          title: title,
+        );
         if (left) {
-          await opened.close();
+          await opened.releaseSession();
           return;
         }
-        chat = opened;
-        final shown = Conversation(opened.session)..plain = plain;
-        final folder = opened.session.cwd ?? '';
-        Future<List<String>>? mentions;
-        shown.completeFiles = (prefix) async {
-          if (folder.isEmpty) return const [];
-          mentions ??= mentionPaths(opened.control, folder);
-          return matchingPaths(await mentions!, prefix);
-        };
-        conversation = shown;
-        answers = watchAnswers(opened, shown.note);
-        opened.session.addListener(program.redraw);
-        program.redraw();
+        await show(opened, resumeId == null ? tr('opened') : tr('resumed'));
       } catch (error) {
         await fail(error);
       }

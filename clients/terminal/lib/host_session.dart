@@ -51,7 +51,15 @@ final class ListedSession {
 
 /// A conversation on a link, and the control stream beside it.
 final class LinkedChat {
-  LinkedChat(this.link, this.control, this.store, this.session, this.connection, this.hub, this._entry);
+  LinkedChat(
+    this.link,
+    this.control,
+    this.store,
+    this.session,
+    this.connection,
+    this.hub,
+    this._entry,
+  );
 
   final ProgramLink link;
   final ControlClient control;
@@ -61,12 +69,17 @@ final class LinkedChat {
   final HubWire hub;
   final HostLink _entry;
 
-  Future<void> close() async {
+  /// Closes this conversation and leaves the control stream open for the next one.
+  Future<void> releaseSession() async {
     hub.close();
     await connection.close();
     await _entry.close();
-    await control.close();
     store.dispose();
+  }
+
+  Future<void> close() async {
+    await releaseSession();
+    await control.close();
   }
 }
 
@@ -84,7 +97,8 @@ String hostProgram({String? named, String? beside}) {
 bool sameFolder(String a, String b) {
   String plain(String path) {
     final absolute = Directory(path).absolute.path;
-    final trimmed = absolute.endsWith(Platform.pathSeparator) && absolute.length > 1
+    final trimmed =
+        absolute.endsWith(Platform.pathSeparator) && absolute.length > 1
         ? absolute.substring(0, absolute.length - 1)
         : absolute;
     return Platform.isWindows ? trimmed.toLowerCase() : trimmed;
@@ -97,7 +111,11 @@ bool sameFolder(String a, String b) {
 ///
 /// Null means the person chooses. A [named] agent that is not offered is also null: the caller tells them it is missing
 /// when [named] was set.
-HostAgent? agentToOpen(List<HostAgent> agents, {String? named, HostAgent? remembered}) {
+HostAgent? agentToOpen(
+  List<HostAgent> agents, {
+  String? named,
+  HostAgent? remembered,
+}) {
   if (named != null) {
     for (final agent in agents) {
       if (agent.name == named) return agent;
@@ -109,7 +127,10 @@ HostAgent? agentToOpen(List<HostAgent> agents, {String? named, HostAgent? rememb
 }
 
 /// The newest offered agent among [sessions], which are newest first.
-HostAgent? rememberedAgent(List<HostAgent> agents, List<ListedSession> sessions) {
+HostAgent? rememberedAgent(
+  List<HostAgent> agents,
+  List<ListedSession> sessions,
+) {
   for (final session in sessions) {
     for (final agent in agents) {
       if (agent.name == session.entry) return agent;
@@ -129,7 +150,10 @@ Future<List<HostAgent>> readAgents(ControlClient control) async {
   final listed = <HostAgent>[];
   for (final MapEntry(:key, :value) in agents.entries) {
     if (key is! String || key.isEmpty) continue;
-    final title = value is Map && value['title'] is String && (value['title'] as String).trim().isNotEmpty
+    final title =
+        value is Map &&
+            value['title'] is String &&
+            (value['title'] as String).trim().isNotEmpty
         ? (value['title'] as String).trim()
         : key;
     listed.add(HostAgent(key, title));
@@ -160,7 +184,11 @@ Future<List<ListedSession>> readSessions(
       final folder = row['cwd'];
       final sessionId = row['session'];
       final entry = row['entry'];
-      if (folder is! String || sessionId is! String || sessionId.isEmpty || entry is! String) continue;
+      if (folder is! String ||
+          sessionId is! String ||
+          sessionId.isEmpty ||
+          entry is! String)
+        continue;
       if (!sameFolder(folder, cwd)) continue;
       final updated = row['updated'];
       final title = row['title'];
@@ -170,7 +198,9 @@ Future<List<ListedSession>> readSessions(
           sessionId: sessionId,
           entry: entry,
           title: title is String ? title : '',
-          updated: DateTime.fromMillisecondsSinceEpoch(updated is int ? updated : 0),
+          updated: DateTime.fromMillisecondsSinceEpoch(
+            updated is int ? updated : 0,
+          ),
           cwd: folder,
         ),
       );
@@ -192,7 +222,9 @@ String shortWhen(DateTime time) {
 
 /// One line of a session in the list: its title and when it was updated.
 String sessionLabel(ListedSession session) {
-  final title = session.title.trim().isEmpty ? tr('untitled') : disclose(session.title);
+  final title = session.title.trim().isEmpty
+      ? tr('untitled')
+      : disclose(session.title);
   return '$title  ·  ${shortWhen(session.updated)}';
 }
 
@@ -215,7 +247,14 @@ Future<({ProgramLink link, ControlClient control})> openControl(
   );
   try {
     final stream = await link.open('@control');
-    return (link: link, control: ControlClient(stream, timeout: const Duration(seconds: 90), language: () => language ?? ''));
+    return (
+      link: link,
+      control: ControlClient(
+        stream,
+        timeout: const Duration(seconds: 90),
+        language: () => language ?? '',
+      ),
+    );
   } on Object {
     await link.close();
     rethrow;
@@ -282,14 +321,20 @@ Future<LinkedChat> _open(
     final heard = connection.client.updates.listen(pending.add);
     final opened = await connection.client.openSession(cwd: cwd);
     await heard.cancel();
-    session = store.add(title: title, agent: entry, sessionId: opened.id, cwd: cwd)
-      ..applyOpened(opened)
-      ..attach(connection);
+    session =
+        store.add(title: title, agent: entry, sessionId: opened.id, cwd: cwd)
+          ..applyOpened(opened)
+          ..attach(connection);
     for (final update in pending) {
       if (update.sessionId == opened.id) session.apply(update);
     }
   } else {
-    session = store.add(title: title, agent: entry, sessionId: resumeId, cwd: cwd)..attach(connection);
+    session = store.add(
+      title: title,
+      agent: entry,
+      sessionId: resumeId,
+      cwd: cwd,
+    )..attach(connection);
     await session.reopen(() async {
       // The host offers resume, so the client asks for that. The hub replays the conversation as
       // updates before the answer, which that request does not say. Asking to load replays from the start.
@@ -308,18 +353,27 @@ Future<LinkedChat> _open(
 /// The paths `fs/mentions` lists under [folder], relative, a folder ending in `/`. Empty when that is not a folder.
 Future<List<String>> mentionPaths(ControlClient control, String folder) async {
   try {
-    final result = await control.call('fs/mentions', {'path': folder, 'max_entries': 2000});
+    final result = await control.call('fs/mentions', {
+      'path': folder,
+      'max_entries': 2000,
+    });
     if (result is! Map) return const [];
     final entries = result['entries'];
     if (entries is! List) return const [];
-    return [for (final entry in entries) if (entry is String) entry];
+    return [
+      for (final entry in entries)
+        if (entry is String) entry,
+    ];
   } on ControlFailed {
     return const [];
   }
 }
 
 /// Closes a permission another window answered, and says so through [say]. One answered here is already settled, so it is not said again.
-StreamSubscription<HubEvent> watchAnswers(LinkedChat chat, void Function(String line) say) {
+StreamSubscription<HubEvent> watchAnswers(
+  LinkedChat chat,
+  void Function(String line) say,
+) {
   return chat.hub.events.listen((event) {
     final String? tool = switch (event) {
       HubClosed(:final toolCallId) => toolCallId,
@@ -339,7 +393,8 @@ StreamSubscription<HubEvent> watchAnswers(LinkedChat chat, void Function(String 
     } else if (pending.length == 1) {
       question = pending.single;
     }
-    if (question != null && chat.session.withdraw(question, Withdrawal.elsewhere)) {
+    if (question != null &&
+        chat.session.withdraw(question, Withdrawal.elsewhere)) {
       say(tr('elsewhere'));
     }
   });

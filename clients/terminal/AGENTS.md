@@ -54,6 +54,11 @@ The agent's plan is a numbered checklist (done, in progress, to do, cancelled) d
 while its steps change. It is written into the history once when the plan ends or the steps
 change as a whole. A status change alone stays on the checklist. Plain mode, which cannot
 redraw, also writes the first look.
+`/model`, `/mode` and each other session option except an agent open a numbered list of what
+the session offers, and the choice goes through the session. An agent command of the same name
+is the one listed. `/help` lists the keys and these commands. `/new` and `/resume` open another
+conversation on the same host link; without the host they say so. Each conversation starts with
+a finished line, so plain mode shows the change. Esc closes that list and does not stop the turn.
 `Choice` is the list. caney_tui has no completion popup, diff view or status line.
 
 `lib/args.dart` reads the flags. `lib/host_session.dart` opens the link, the agents and the

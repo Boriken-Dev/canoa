@@ -228,6 +228,13 @@ String _optionName(AcpPermissionOption option) => switch (option.kind) {
   _ => disclose(option.name),
 };
 
+final class _Own {
+  const _Own(this.name, this.words, {this.option});
+  final String name;
+  final String words;
+  final ConfigOption? option;
+}
+
 class Conversation {
   Conversation(this.session);
   final ChatSession session;
@@ -241,10 +248,25 @@ class Conversation {
   /// The files an `@` offers for the text after it. Null offers none.
   Future<List<String>> Function(String prefix)? completeFiles;
 
+  /// Opens another conversation. Null when the program, not the host, is the way in.
+  Future<void> Function()? onNew;
+
+  /// Opens the earlier conversation [id]. Null when the host is not the way in.
+  Future<void> Function(String id)? onResume;
+
+  /// The earlier conversations the host can open, newest first.
+  Future<List<({String id, String label})>> Function()? listSessions;
+
   final input = InputLine(prompt: '› ');
   PermissionQuestion? _question;
   Choice _choice = Choice(const []);
   Choice _offer = Choice(const []);
+  PickList<String>? _picking;
+  Choice _plainPick = Choice(const []);
+  List<String> _pickValues = const [];
+  Future<void> Function(String value)? _picked;
+  var _pickPrinted = false;
+  String _pickTitle = '';
   String? _offerToken;
   List<String> _labels = const [];
   List<String> _inserts = const [];
@@ -447,6 +469,8 @@ class Conversation {
       }
     } else if (session.pendingQuestions.isNotEmpty) {
       live.add([Span(tr('question'))]);
+    } else if (_picking != null) {
+      _addPick(fixed, live);
     } else {
       live.add([
         Span(
@@ -486,14 +510,26 @@ class Conversation {
     final token = _tokenText();
     if (token == null || !token.startsWith('/')) return;
     final prefix = token.substring(1).toLowerCase();
-    final matched = [
+    final agent = [
       for (final command in session.commands)
         if (command.name.toLowerCase().startsWith(prefix)) command,
     ];
+    final own = [
+      for (final command in _owns())
+        if (!_agentOwns(command.name) &&
+            command.name.toLowerCase().startsWith(prefix))
+          command,
+    ];
     _setOffers(
       token: token,
-      labels: [for (final command in matched) _commandLabel(command)],
-      inserts: [for (final command in matched) '/${command.name} '],
+      labels: [
+        for (final command in agent) _commandLabel(command),
+        for (final command in own) _ownLabel(command),
+      ],
+      inserts: [
+        for (final command in agent) '/${command.name} ',
+        for (final command in own) '/${command.name} ',
+      ],
       hidden: 0,
     );
   }
@@ -507,6 +543,192 @@ class Conversation {
         disclose(command.description.trim()),
     ].join(' · ');
     return extra.isEmpty ? name : '$name  $extra';
+  }
+
+  String _ownLabel(_Own command) {
+    final extra = command.option == null
+        ? tr(command.words)
+        : disclose(command.option!.label);
+    return '/${command.name}  $extra';
+  }
+
+  bool _agentOwns(String name) => session.commands.any(
+    (command) => command.name.toLowerCase() == name.toLowerCase(),
+  );
+
+  List<_Own> _owns() {
+    final owns = <_Own>[];
+    final seen = <String>{};
+    void add(ConfigOption? option, String name, String words) {
+      if (option == null) return;
+      if (name.toLowerCase() == 'agent' || option.id.toLowerCase() == 'agent') {
+        return;
+      }
+      if (!seen.add(name.toLowerCase())) return;
+      owns.add(_Own(name, words, option: option));
+    }
+
+    add(optionIn(session.options, OptionRole.model), 'model', 'cmd_model');
+    add(optionIn(session.options, OptionRole.mode), 'mode', 'cmd_mode');
+    final effort = optionIn(session.options, OptionRole.effort);
+    if (effort != null) add(effort, effort.id, 'cmd_effort');
+    for (final option in session.options) {
+      if (roleOf(option) == OptionRole.other) {
+        add(option, option.id, 'cmd_option');
+      }
+    }
+    owns
+      ..add(const _Own('help', 'cmd_help'))
+      ..add(const _Own('new', 'cmd_new'))
+      ..add(const _Own('resume', 'cmd_resume'));
+    return owns;
+  }
+
+  void _addPick(List<Line> fixed, List<Line> live) {
+    if (plain) {
+      if (_pickPrinted) return;
+      _pickPrinted = true;
+      fixed.add([Span(_pickTitle, Style.bold)]);
+      fixed.addAll(_plainPick.lines());
+      return;
+    }
+    final rows = size.rows > 4 ? size.rows - 2 : 3;
+    live.add([Span(_pickTitle, Style.bold)]);
+    live.addAll(_picking!.lines(columns: size.columns, rows: rows));
+  }
+
+  void _openPick(
+    String title,
+    List<PickItem<String>> items,
+    Future<void> Function(String value) onPick,
+  ) {
+    _pickTitle = title;
+    _picking = PickList(items);
+    _plainPick = Choice([
+      for (final item in items)
+        item.detail.isEmpty ? item.label : '${item.label}  ${item.detail}',
+    ]);
+    _pickValues = [for (final item in items) item.value];
+    _pickPrinted = false;
+    _picked = onPick;
+    input.clear();
+    _clearOffers();
+  }
+
+  void _closePick() {
+    _picking = null;
+    _plainPick = Choice(const []);
+    _pickValues = const [];
+    _picked = null;
+    _pickPrinted = false;
+    _pickTitle = '';
+  }
+
+  Future<void> _pressPick(Stroke stroke) async {
+    String? value;
+    if (plain) {
+      final answer = _plainPick.press(stroke);
+      if (answer != null && answer < _pickValues.length) {
+        value = _pickValues[answer];
+      }
+    } else {
+      value = _picking?.press(stroke)?.value;
+    }
+    if (value == null) {
+      _repaint();
+      return;
+    }
+    final done = _picked;
+    _closePick();
+    _repaint();
+    if (done != null) await done(value);
+    _repaint();
+  }
+
+  Future<void> _submit(String prompt) async {
+    final slash = _slash(prompt);
+    if (slash != null && !_agentOwns(slash.$1)) {
+      final own = _owns()
+          .where((command) => command.name.toLowerCase() == slash.$1)
+          .firstOrNull;
+      if (own != null) {
+        await _runOwn(own, slash.$2);
+        _repaint();
+        return;
+      }
+    }
+    await session.send(prompt);
+    await _untilSettled();
+  }
+
+  (String, String)? _slash(String text) {
+    final match = RegExp(r'^/(\S+)(?:\s+([\s\S]*))?$').firstMatch(text.trim());
+    if (match == null) return null;
+    return (match.group(1)!.toLowerCase(), (match.group(2) ?? '').trim());
+  }
+
+  Future<void> _runOwn(_Own command, String rest) async {
+    switch (command.name) {
+      case 'help':
+        _help();
+      case 'new':
+        final open = onNew;
+        if (open == null) {
+          note(tr('host_only'));
+          return;
+        }
+        await open();
+      case 'resume':
+        await _resume(rest);
+      default:
+        final option = command.option;
+        if (option == null) return;
+        _openPick(disclose(option.label), [
+          for (final choice in option.choices)
+            if (choice.selectable)
+              PickItem(
+                choice.value,
+                label: disclose(choiceLabel(roleOf(option), choice)),
+                detail: choice.description == null
+                    ? ''
+                    : disclose(choice.description!),
+              ),
+        ], (value) => session.choose(option, value));
+    }
+  }
+
+  Future<void> _resume(String rest) async {
+    final open = onResume;
+    final list = listSessions;
+    if (open == null || list == null) {
+      note(tr('host_only'));
+      return;
+    }
+    if (rest.isNotEmpty) {
+      await open(rest);
+      return;
+    }
+    final sessions = await list();
+    if (sessions.isEmpty) {
+      note(tr('resume_empty'));
+      return;
+    }
+    _openPick(tr('sessions'), [
+      for (final session in sessions)
+        PickItem(session.id, label: disclose(session.label)),
+    ], open);
+  }
+
+  void _help() {
+    for (final spec in keyTable.specs) {
+      final keys = keyTable.keys(spec.id);
+      if (keys.isEmpty) continue;
+      note('$keys  ${tr('key.${spec.id}')}');
+    }
+    for (final command in _owns()) {
+      if (_agentOwns(command.name)) continue;
+      note('/${command.name}  ${tr(command.words)}');
+    }
   }
 
   Future<void> _followInput() async {
@@ -767,6 +989,15 @@ class Conversation {
 
   Future<void> press(Stroke stroke) async {
     final id = keyTable.idOf(stroke);
+    if (_picking != null) {
+      if (id == 'stop_turn_esc' || id == 'interrupt') {
+        _closePick();
+        _repaint();
+        return;
+      }
+      await _pressPick(stroke);
+      return;
+    }
     if (id == 'stop_turn_esc' || id == 'interrupt') {
       if (session.currentTurn case final turn?) {
         if (turn != _stopping) {
@@ -824,8 +1055,7 @@ class Conversation {
       if (prompt != null) {
         _clearOffers();
         _repaint();
-        await session.send(prompt);
-        await _untilSettled();
+        await _submit(prompt);
         return;
       }
       await _followInput();

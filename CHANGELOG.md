@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 The terminal chat prints plain lines when you pass `--plain`, when TERM is dumb, or when its output is not a terminal.
 
 ### Added
+- **The terminal's own commands sit with the agent's.** `/model`, `/mode` and the session's other options, except an agent, open a list of what the session offers. An agent command of the same name is the one listed. `/help` lists the keys and these commands. `/new` and `/resume` open another conversation without leaving the program, when the host is the way in.
 - **You can write while the terminal's agent works.** Enter queues the message and shows what waits. Alt+S sends it now into the running turn, or says when that turn cannot take it. Alt+U takes the last waiting message back. Esc stops the turn and keeps what waits.
 - **The terminal shows the agent's plan as it changes.** The steps are numbered and marked done, in progress, to do, or cancelled. The finished text keeps one copy when the plan ends or its steps change as a whole.
 - **A sign-in goes on when the page that started it loses its connection.** Adding an account or signing in again answers at once and the host keeps the sign-in: leaving the page, or the browser ending that connection, no longer stops it. Opening Add account again, or reloading, shows the same sign-in, its page and its question. It is cancelled after five minutes with nobody watching, a question still waits four minutes, and a finished one stays to be read for ten minutes. Closing the dialog leaves it running.
