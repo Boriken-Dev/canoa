@@ -712,7 +712,7 @@ class _FilesPanelState extends State<FilesPanel> {
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
             child: Align(
               alignment: AlignmentDirectional.centerStart,
-              child: Text('Instructions', key: const ValueKey('files instructions'), style: muted.copyWith(fontWeight: FontWeight.w600)),
+              child: Text(context.t('files.instructions'), key: const ValueKey('files instructions'), style: muted.copyWith(fontWeight: FontWeight.w600)),
             ),
           ),
           ConstrainedBox(

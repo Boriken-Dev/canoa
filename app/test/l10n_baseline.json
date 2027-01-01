@@ -85,7 +85,7 @@
   "lib/store/store_overlays.dart": 14,
   "lib/store/store_section.dart": 5,
   "lib/store/store_skills.dart": 38,
-  "lib/surfaces/files_surface.dart": 7,
+  "lib/surfaces/files_surface.dart": 6,
   "lib/surfaces/markdown_section_viewer.dart": 3,
   "lib/surfaces/subagents_surface.dart": 11,
   "lib/surfaces/terminal_controller.dart": 2,
