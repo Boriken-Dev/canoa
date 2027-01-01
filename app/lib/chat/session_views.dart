@@ -133,7 +133,6 @@ final class _SecretText extends SecretWords {
   @override
   String get close => _t('secret_card.close');
 
-
   @override
   String moreAfter(int more) => _t('secret_card.more_after', {'more': '$more'});
 
