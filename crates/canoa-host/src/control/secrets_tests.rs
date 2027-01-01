@@ -6,8 +6,6 @@
     reason = "tests name what they use from std"
 )]
 
-use std::sync::atomic::AtomicBool;
-
 use cabuya::auth::{Identity, Method};
 use coqui_acp::secret::{
     DEFAULT_LIFETIME, LinkKey, LinkRole, Method as WireMethod, Prover, RequestParams, RequestReply,
@@ -389,7 +387,7 @@ fn set_through(
     params: &Value,
     answer: impl FnOnce(&Value) -> Option<Value>,
 ) -> (Value, Vec<String>) {
-    let (client, host) = crate::local::pair(1 << 20, Arc::new(AtomicBool::new(false)));
+    let (client, host) = crate::local::pair(1 << 20);
     let request = json!({"jsonrpc": "2.0", "id": 7, "method": "secrets/set", "params": params});
     let asker = rig.hub.asker_of(None);
     let mut sent = Vec::new();
@@ -535,7 +533,7 @@ fn a_form_declined_a_link_that_ends_or_a_name_that_is_none_sets_nothing() {
 #[test]
 fn a_set_with_nothing_to_seal_the_answer_with_is_refused_before_anything_is_asked() {
     let rig = rig("no_asker");
-    let (client, host) = crate::local::pair(1 << 20, Arc::new(AtomicBool::new(false)));
+    let (client, host) = crate::local::pair(1 << 20);
     let request = json!({"jsonrpc": "2.0", "id": 3, "method": "secrets/set", "params": {"provider": "form", "name": "x"}});
     let ended = rig
         .layers
@@ -779,7 +777,7 @@ fn unlock_through(
     provider: &str,
     answer: impl FnOnce(&Value) -> Option<Value>,
 ) -> (Value, Vec<String>) {
-    let (client, host) = crate::local::pair(1 << 20, Arc::new(AtomicBool::new(false)));
+    let (client, host) = crate::local::pair(1 << 20);
     let request = json!({"jsonrpc": "2.0", "id": 9, "method": "secrets/unlock", "params": {"provider": provider}});
     let asker = rig.hub.asker_of(None);
     let mut sent = Vec::new();
@@ -961,7 +959,7 @@ fn an_entry_that_cannot_be_locked_or_is_not_there_is_refused_and_nothing_is_aske
     assert_eq!(ghost["error"]["code"], NOT_FOUND, "{ghost}");
     assert!(sent.is_empty());
     let (nameless, _) = {
-        let (client, host) = crate::local::pair(1 << 20, Arc::new(AtomicBool::new(false)));
+        let (client, host) = crate::local::pair(1 << 20);
         let request = json!({"jsonrpc": "2.0", "id": 1, "method": "secrets/unlock", "params": {}});
         let ended =
             rig.layers
@@ -975,7 +973,7 @@ fn an_entry_that_cannot_be_locked_or_is_not_there_is_refused_and_nothing_is_aske
 #[test]
 fn an_unlock_with_nothing_to_seal_the_answer_with_is_refused_before_anything_is_asked() {
     let rig = rig_with_safe("lock_no_asker", &safe_entry("ctl_no_asker", ""));
-    let (_client, host) = crate::local::pair(1 << 20, Arc::new(AtomicBool::new(false)));
+    let (_client, host) = crate::local::pair(1 << 20);
     let request = json!({"jsonrpc": "2.0", "id": 3, "method": "secrets/unlock", "params": {"provider": "safe"}});
     let ended = rig
         .layers

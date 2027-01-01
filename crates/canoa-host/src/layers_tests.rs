@@ -10,7 +10,6 @@
 
 use canoa::reach::HostReach;
 use std::collections::HashMap;
-use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -324,7 +323,7 @@ fn a_layer_may_say_to_the_client_only_what_its_prefix_allows_and_the_answer_is_n
         .for_connection(&host.peer_id(), true, false)
         .expect("layers stand on it");
     let id = open.id_for_test();
-    let (client, wire) = crate::local::pair(1 << 20, Arc::new(AtomicBool::new(false)));
+    let (client, wire) = crate::local::pair(1 << 20);
     let raw = Raw::new(&wire, Some(&open));
     say_to_client(
         "near",

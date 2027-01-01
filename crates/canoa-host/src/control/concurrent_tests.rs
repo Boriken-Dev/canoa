@@ -146,8 +146,7 @@ fn a_request_that_waits_on_a_slow_source_does_not_hold_the_others_back() {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("home")).expect("a home");
     let control = control_over(&dir);
-    let stopped = Arc::new(AtomicBool::new(false));
-    let (client, host) = crate::local::pair(MAX_REQUEST, stopped);
+    let (client, host) = crate::local::pair(MAX_REQUEST);
     std::thread::scope(|scope| {
         scope.spawn(|| serve(&control, &Caller::Owner, &host));
         say(

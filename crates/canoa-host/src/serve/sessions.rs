@@ -1692,7 +1692,7 @@ fn open<C: Channel>(
         }
         return;
     }
-    let (driver, host) = local::pair(shared.max_line, Arc::clone(&shared.stopped));
+    let (driver, host) = local::pair(shared.max_line);
     let access: Arc<dyn Policy> = Arc::new(Access {
         shared: Arc::downgrade(shared),
         served: Arc::clone(served),
@@ -1772,6 +1772,7 @@ fn open<C: Channel>(
             .spawn(move || {
                 let host = Arc::new(host);
                 let raw: Arc<dyn Channel> = host.clone();
+                let _open = shared.closing.add(Arc::clone(&raw));
                 let prefilled = cabuya::link::Prefilled::new(&*host, first.clone());
                 super::connection::give_agent_flow(
                     &shared,
@@ -1951,7 +1952,7 @@ mod tests {
 
     /// A session whose agent has not opened it, and the agent's end of the link.
     fn session_with_agent(read_processes: fn(u32) -> TreeUse) -> (Arc<Session>, Link) {
-        let (driver, host) = local::pair(1024, Arc::new(AtomicBool::new(false)));
+        let (driver, host) = local::pair(1024);
         let who = Client::new("key".to_owned());
         let session = Arc::new(Session {
             site: None,

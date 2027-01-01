@@ -9,7 +9,7 @@
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -47,7 +47,7 @@ impl Host for Process {
     }
 
     fn open(&self, _source: &str, _context: ChildContext) -> Result<Link, LocalError> {
-        let (client, host) = pair(1 << 20, Arc::new(AtomicBool::new(false)));
+        let (client, host) = pair(1 << 20);
         let mut child = Command::new(&self.program)
             .args(&self.args)
             .stdin(Stdio::piped())

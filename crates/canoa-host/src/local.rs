@@ -10,7 +10,6 @@ use alloc::collections::VecDeque;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use canoa::brand::CONFIG_FILE;
-use core::sync::atomic::{AtomicBool, Ordering};
 use core::time::Duration;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
@@ -21,8 +20,6 @@ use coqui_transport::{Channel, Failure};
 const QUEUED: usize = 256;
 /// How long a sender waits on a full queue before the reader counts as gone.
 const SEND_LIMIT: Duration = Duration::from_secs(30);
-/// How often a waiting reader looks up to see whether the host stopped.
-const POLL: Duration = Duration::from_millis(50);
 /// The longest [`Link::end`] waits for the host's end: its agent's program is ended in far less.
 const END_WAIT: Duration = Duration::from_secs(20);
 
@@ -58,8 +55,6 @@ pub struct Link {
     inbox: Arc<Queue>,
     outbox: Arc<Queue>,
     max: usize,
-    /// On the host's end: set when the host stops, which closes the link.
-    stopped: Option<Arc<AtomicBool>>,
     /// On a served client link, closing waits until the host's connection has finished.
     wait_for_host: bool,
 }
@@ -70,22 +65,21 @@ impl core::fmt::Debug for Link {
     }
 }
 
-/// The two ends of a new connection: the first is the client's, the second the host's, which ends when `stopped` is set.
-pub(crate) fn pair(max_message: usize, stopped: Arc<AtomicBool>) -> (Link, Link) {
+/// The two ends of a new connection: the first is the client's, the second the host's. Neither looks for the host's
+/// stop: whoever serves the host's end has the stop close it.
+pub(crate) fn pair(max_message: usize) -> (Link, Link) {
     let [up, down] = [Arc::new(Queue::default()), Arc::new(Queue::default())];
     (
         Link {
             inbox: Arc::clone(&down),
             outbox: Arc::clone(&up),
             max: max_message,
-            stopped: None,
             wait_for_host: false,
         },
         Link {
             inbox: up,
             outbox: down,
             max: max_message,
-            stopped: Some(stopped),
             wait_for_host: false,
         },
     )
@@ -104,12 +98,6 @@ impl Link {
     pub(crate) fn waiting_for_host(mut self) -> Self {
         self.wait_for_host = true;
         self
-    }
-
-    fn host_stopped(&self) -> bool {
-        self.stopped
-            .as_ref()
-            .is_some_and(|stopped| stopped.load(Ordering::SeqCst))
     }
 }
 
@@ -237,7 +225,7 @@ impl Channel for Link {
         }
         let incoming_closed = incoming.closed;
         drop(incoming);
-        self.host_stopped() || incoming_closed || self.outbox.lock().closed
+        incoming_closed || self.outbox.lock().closed
     }
 }
 
@@ -266,7 +254,7 @@ impl Link {
             state = self
                 .outbox
                 .changed
-                .wait_timeout(state, left.min(POLL))
+                .wait_timeout(state, left)
                 .unwrap_or_else(PoisonError::into_inner)
                 .0;
         }
@@ -285,30 +273,23 @@ impl Link {
             if state.closed && (!self.wait_for_host || state.writer_finished) {
                 return Ok(None);
             }
-            if self.host_stopped() {
-                drop(state);
-                self.shut();
-                return Ok(None);
-            }
             if core::mem::take(&mut state.woken) {
                 return Err(Failure::Timeout);
             }
-            let slice = match until {
+            let changed = &self.inbox.changed;
+            state = match until {
                 Some(until) => {
                     let left = until.saturating_duration_since(Instant::now());
                     if left.is_zero() {
                         return Err(Failure::Timeout);
                     }
-                    left.min(POLL)
+                    changed
+                        .wait_timeout(state, left)
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .0
                 }
-                None => POLL,
+                None => changed.wait(state).unwrap_or_else(PoisonError::into_inner),
             };
-            state = self
-                .inbox
-                .changed
-                .wait_timeout(state, slice)
-                .unwrap_or_else(PoisonError::into_inner)
-                .0;
         }
     }
 
@@ -322,15 +303,13 @@ impl Link {
 mod tests {
     use super::*;
 
-    fn ends() -> (Link, Link, Arc<AtomicBool>) {
-        let stopped = Arc::new(AtomicBool::new(false));
-        let (client, host) = pair(16, Arc::clone(&stopped));
-        (client, host, stopped)
+    fn ends() -> (Link, Link) {
+        pair(16)
     }
 
     #[test]
     fn messages_arrive_whole_and_in_order_both_ways() {
-        let (client, host, _) = ends();
+        let (client, host) = ends();
         client.send(b"one").expect("sent");
         client.send(b"two").expect("sent");
         host.send(b"back").expect("sent");
@@ -341,7 +320,7 @@ mod tests {
 
     #[test]
     fn a_read_with_nothing_waiting_times_out_and_the_link_stays_usable() {
-        let (client, host, _) = ends();
+        let (client, host) = ends();
         assert_eq!(
             host.receive(Some(Duration::from_millis(20))),
             Err(LinkError::Timeout)
@@ -352,7 +331,7 @@ mod tests {
 
     #[test]
     fn a_woken_read_ends_early_and_the_link_stays_usable() {
-        let (client, host, _) = ends();
+        let (client, host) = ends();
         assert!(host.can_wake());
         host.wake();
         assert_eq!(host.receive(None), Err(LinkError::Timeout));
@@ -364,7 +343,7 @@ mod tests {
 
     #[test]
     fn closing_one_end_lets_the_other_read_what_was_sent_then_ends_it() {
-        let (client, host, _) = ends();
+        let (client, host) = ends();
         client.send(b"last").expect("sent");
         client.close();
         assert_eq!(host.receive(None), Ok(Some(b"last".to_vec())));
@@ -374,7 +353,7 @@ mod tests {
 
     #[test]
     fn a_served_clients_close_waits_for_the_host_to_finish() {
-        let (client, host, _) = ends();
+        let (client, host) = ends();
         let client = Arc::new(client.waiting_for_host());
         let closing = {
             let client = Arc::clone(&client);
@@ -395,7 +374,7 @@ mod tests {
 
     #[test]
     fn ending_a_link_waits_for_the_host_to_finish_with_it() {
-        let (client, host, _) = ends();
+        let (client, host) = ends();
         let ending = std::thread::spawn(move || client.end());
         assert_eq!(host.receive(None), Ok(None));
         std::thread::sleep(Duration::from_millis(100));
@@ -406,24 +385,29 @@ mod tests {
 
     #[test]
     fn a_message_over_the_limit_is_refused_and_ends_nothing() {
-        let (client, host, _) = ends();
+        let (client, host) = ends();
         assert_eq!(client.send(&[0; 17]), Err(LinkError::TooLong { limit: 16 }));
         client.send(&[0; 16]).expect("at the limit");
         assert_eq!(host.receive(None), Ok(Some(vec![0; 16])));
     }
 
     #[test]
-    fn the_hosts_end_closes_when_the_host_stops_and_the_clients_does_not_wait_for_it() {
-        let (client, host, stopped) = ends();
-        let reading = std::thread::spawn(move || host.receive(None));
-        stopped.store(true, Ordering::SeqCst);
+    fn closing_the_hosts_end_ends_a_read_waiting_on_it_and_the_clients() {
+        let (client, host) = ends();
+        let host = Arc::new(host);
+        let reading = {
+            let host = Arc::clone(&host);
+            std::thread::spawn(move || host.receive(None))
+        };
+        std::thread::sleep(Duration::from_millis(50));
+        host.close();
         assert_eq!(reading.join().expect("no panic"), Ok(None));
         assert_eq!(client.receive(None), Ok(None));
     }
 
     #[test]
     fn a_full_queue_makes_the_sender_wait_for_the_reader() {
-        let (client, host, _) = ends();
+        let (client, host) = ends();
         for _ in 0..QUEUED {
             client.send(b"m").expect("room");
         }

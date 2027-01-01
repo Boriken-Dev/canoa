@@ -331,8 +331,7 @@ fn the_ledger_is_kept_in_the_store_across_a_reopen() {
 #[test]
 fn a_connection_is_answered_until_it_closes() {
     let control = memory();
-    let stopped = alloc::sync::Arc::new(core::sync::atomic::AtomicBool::new(false));
-    let (client, host) = crate::local::pair(MAX_REQUEST, stopped);
+    let (client, host) = crate::local::pair(MAX_REQUEST);
     let serving = std::thread::scope(|scope| {
         scope.spawn(|| serve(&control, &Caller::Owner, &host));
         client
@@ -591,8 +590,7 @@ fn shell_list_names_the_shells_found_the_choice_and_what_each_agent_is_told() {
 
 /// Sends `requests` on a link served as `caller`, and the answer to each.
 fn over_a_link(control: &Control, caller: &Caller, requests: &[(&str, Value)]) -> Vec<Value> {
-    let stopped = alloc::sync::Arc::new(core::sync::atomic::AtomicBool::new(false));
-    let (client, host) = crate::local::pair(MAX_REQUEST, stopped);
+    let (client, host) = crate::local::pair(MAX_REQUEST);
     std::thread::scope(|scope| {
         scope.spawn(|| serve(control, caller, &host));
         let mut answers = Vec::new();

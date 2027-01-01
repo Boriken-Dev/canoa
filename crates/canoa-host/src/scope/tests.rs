@@ -563,9 +563,7 @@ fn scope_keeps_only_the_stamped_answer_record_on_a_permission_response() {
 
 #[test]
 fn a_provider_entrys_channel_screens_what_the_agent_sends_and_changes_nothing_else() {
-    use core::sync::atomic::AtomicBool;
-
-    let (client, host) = crate::local::pair(1 << 20, Arc::new(AtomicBool::new(false)));
+    let (client, host) = crate::local::pair(1 << 20);
     let screening = Screening::new(&host);
     let line = |value: &str| screening.send(value.as_bytes()).expect("sent");
     line(r#"{"jsonrpc":"2.0","method":"_canoa/delegate/event","params":{}}"#);

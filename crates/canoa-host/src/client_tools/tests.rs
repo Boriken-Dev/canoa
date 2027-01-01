@@ -26,8 +26,7 @@ fn connect(
     key: &str,
     grants: BTreeSet<Grant>,
 ) -> (local::Link, std::thread::JoinHandle<()>) {
-    let stopped = Arc::new(AtomicBool::new(false));
-    let (client, host) = local::pair(MAX_MESSAGE, stopped);
+    let (client, host) = local::pair(MAX_MESSAGE);
     let (hub, key) = (Arc::clone(hub), key.to_owned());
     let thread = std::thread::spawn(move || {
         hub.provide(&key, &grants, &host);

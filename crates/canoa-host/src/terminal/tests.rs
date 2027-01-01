@@ -1,5 +1,4 @@
 use alloc::sync::Arc;
-use core::sync::atomic::AtomicBool;
 use core::time::Duration;
 use std::time::Instant;
 
@@ -152,8 +151,7 @@ fn on_a_link<R>(
     caller: &Caller,
     page: impl FnOnce(&mut Client<'_>) -> R,
 ) -> (R, Duration) {
-    let stopped = Arc::new(AtomicBool::new(false));
-    let (client, host) = crate::local::pair(MAX_REQUEST, stopped);
+    let (client, host) = crate::local::pair(MAX_REQUEST);
     std::thread::scope(|scope| {
         let served = scope.spawn(|| serve(control, caller, &host));
         // A page that panics still closes the link, or the scope would wait for it for ever.

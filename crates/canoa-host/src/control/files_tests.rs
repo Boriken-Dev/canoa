@@ -738,7 +738,7 @@ fn a_restart_raises_the_flag_and_then_stops_the_host() {
     let flag = control.restart_flag();
     let a = key("sha256:aa", &[Grant::HostRestart]);
     assert!(!flag.load(Ordering::SeqCst));
-    let (client, host) = crate::local::pair(MAX_REQUEST, Arc::new(AtomicBool::new(false)));
+    let (client, host) = crate::local::pair(MAX_REQUEST);
     let answer = std::thread::scope(|scope| {
         let serving = scope.spawn(|| serve(&control, &a, &host));
         client

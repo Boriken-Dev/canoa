@@ -1,5 +1,4 @@
 use std::fs;
-use std::sync::atomic::AtomicBool;
 use std::time::UNIX_EPOCH;
 
 use serde_json::json;
@@ -27,7 +26,7 @@ fn session(store: &Arc<Store>, entry: &str, say: &str) {
 
 /// As [`session`], opened with `open` as the parameters of `session/new`.
 fn session_opened(store: &Arc<Store>, entry: &str, say: &str, open: Value) {
-    let (client, host) = local::pair(1 << 20, Arc::new(AtomicBool::new(false)));
+    let (client, host) = local::pair(1 << 20);
     let recording = Recording::new(&host, store, entry, "claude");
     let answer = |value: Value| recording.send(value.to_string().as_bytes()).expect("sent");
     send(
@@ -348,7 +347,7 @@ fn rfc3339_is_the_time_the_format_reads() {
 fn a_version_2_turn_is_kept_when_the_agent_says_it_is_idle_not_when_the_prompt_is_answered() {
     let dir = dir("v2");
     let store = Arc::new(Store::open(Some(dir.clone()), limits()));
-    let (client, host) = local::pair(1 << 20, Arc::new(AtomicBool::new(false)));
+    let (client, host) = local::pair(1 << 20);
     let recording = Recording::new(&host, &store, "Claude", "claude");
     let answer = |value: Value| recording.send(value.to_string().as_bytes()).expect("sent");
     send(
@@ -611,7 +610,7 @@ fn who_answered_is_kept_on_the_answers_line_and_told_to_the_client_and_again_on_
     let store = Arc::new(Store::open(Some(dir.clone()), limits()));
     let record = crate::answers::RECORD;
     {
-        let (client, host) = local::pair(1 << 20, Arc::new(AtomicBool::new(false)));
+        let (client, host) = local::pair(1 << 20);
         let stamped = crate::answers::Stamped::new(&host, Some("page"));
         let recording = Recording::new(&stamped, &store, "Claude", "claude");
         let answer = |value: Value| recording.send(value.to_string().as_bytes()).expect("sent");
@@ -677,7 +676,7 @@ fn who_answered_is_kept_on_the_answers_line_and_told_to_the_client_and_again_on_
         "Firefox"
     );
     // Another connection, as another client or a reload, opens the session again.
-    let (client, host) = local::pair(1 << 20, Arc::new(AtomicBool::new(false)));
+    let (client, host) = local::pair(1 << 20);
     let recording = Recording::new(&host, &store, "Claude", "claude");
     send(
         &client,
@@ -704,7 +703,7 @@ fn who_answered_reaches_the_history_through_the_clients_scope() {
     let store = Arc::new(Store::open(Some(dir.clone()), limits()));
     // With no working roots the scope takes any folder this system calls absolute.
     let scope = crate::scope::Scope::new(Vec::new());
-    let (client, host) = local::pair(1 << 20, Arc::new(AtomicBool::new(false)));
+    let (client, host) = local::pair(1 << 20);
     let stamped = crate::answers::Stamped::new(&host, Some("extension"));
     let scoped = crate::scope::Scoped::new(&stamped, &scope);
     let recording = Recording::new(&scoped, &store, "Claude", "claude");

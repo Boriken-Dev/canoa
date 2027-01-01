@@ -1177,7 +1177,7 @@ fn the_question_goes_to_the_client_on_its_own_stream_and_its_answer_goes_no_furt
     let hub = hub(&fake);
     let (link, url, token) = session_one(&hub);
     let stopped = Arc::new(AtomicBool::new(false));
-    let (client, host) = crate::local::pair(1 << 20, Arc::clone(&stopped));
+    let (client, host) = crate::local::pair(1 << 20);
     let peek = StorePeek::new(&host, Some(&link));
     let seen: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
     std::thread::scope(|scope| {

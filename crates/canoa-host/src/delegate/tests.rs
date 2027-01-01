@@ -1094,8 +1094,6 @@ mod roles {
 
 mod cut_off {
     use core::time::Duration;
-    use std::sync::Arc;
-    use std::sync::atomic::AtomicBool;
 
     use cabuya::mux::{Frame, Limits, Mux, Side};
     use coqui_transport::Channel as _;
@@ -1106,7 +1104,7 @@ mod cut_off {
     /// never the reply.
     #[test]
     fn a_message_the_other_side_finishes_in_the_middle_of_is_never_handed_over() {
-        let (near, far) = crate::local::pair(1 << 16, Arc::new(AtomicBool::new(false)));
+        let (near, far) = crate::local::pair(1 << 16);
         Mux::run(&near, Side::Dialed, Limits::default(), None, |mux| {
             let asked = mux.open("a2a/1").expect("a stream");
             let Some(Frame::Open { stream, .. }) =

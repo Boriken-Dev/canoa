@@ -333,7 +333,7 @@ impl Local {
         }
         let shared = self.serving_host()?;
         let served = self.entry(entry).ok_or(LocalError::Stopped)?;
-        let (client, host) = local::pair(shared.max_line, Arc::clone(&shared.stopped));
+        let (client, host) = local::pair(shared.max_line);
         let client = if context.is_none()
             && matches!(
                 served.run,
@@ -352,6 +352,7 @@ impl Local {
                 let peer = shared.method.peer_id();
                 let host = Arc::new(host);
                 let raw: Arc<dyn Channel> = host.clone();
+                let _open = shared.closing.add(Arc::clone(&raw));
                 serve_proven(
                     &shared,
                     &served,
@@ -376,14 +377,16 @@ impl Local {
     /// `@tools`, as this process: it offers its tools to the host's sessions.
     fn open_tools(&self) -> Result<Link, LocalError> {
         let shared = self.serving_host()?;
-        let (client, host) = local::pair(client_tools::MAX_MESSAGE, Arc::clone(&shared.stopped));
+        let (client, host) = local::pair(client_tools::MAX_MESSAGE);
         thread::Builder::new()
             .name("canoa-tools".to_owned())
             .spawn(move || {
+                let host = Arc::new(host);
+                let _open = shared.closing.add(host.clone());
                 let grants = control::Grant::all().into_iter().collect();
                 shared
                     .client_tools
-                    .provide(&shared.method.peer_id().to_string(), &grants, &host);
+                    .provide(&shared.method.peer_id().to_string(), &grants, &*host);
                 host.close();
             })
             .map_err(|_| LocalError::Thread)?;
@@ -393,12 +396,14 @@ impl Local {
     /// The control channel, as its owner.
     fn open_control(&self) -> Result<Link, LocalError> {
         let shared = self.serving_host()?;
-        let (client, host) = local::pair(control::MAX_REQUEST, Arc::clone(&shared.stopped));
+        let (client, host) = local::pair(control::MAX_REQUEST);
         thread::Builder::new()
             .name("canoa-control".to_owned())
             .spawn(move || {
                 // The whole host, so that its end waits for this thread.
-                control::serve(&shared.control, &control::Caller::Owner, &host);
+                let host = Arc::new(host);
+                let _open = shared.closing.add(host.clone());
+                control::serve(&shared.control, &control::Caller::Owner, &*host);
                 host.close();
             })
             .map_err(|_| LocalError::Thread)?;

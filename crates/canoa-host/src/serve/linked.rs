@@ -230,21 +230,17 @@ fn serve<C: Channel + Sync>(channel: &C, local: &Local) {
 
 /// One link: each message of the stream to the host's connection and back, until either ends.
 fn carry<C: Channel + Sync>(stream: &Stream<'_, C>, link: &Link, stopped: &AtomicBool) {
-    let done = AtomicBool::new(false);
     thread::scope(|scope| {
         let from_client = scope.spawn(|| {
-            while !done.load(Ordering::SeqCst) {
-                match stream.receive(Some(POLL)) {
-                    Ok(Some(message)) => match link.send(&message) {
-                        Ok(()) => {}
-                        Err(error @ LinkError::TooLong { .. }) => {
-                            stream.close_with(CloseReason::Broken, &error.to_string());
-                            break;
-                        }
-                        Err(_) => break,
-                    },
-                    Err(Failure::Timeout) => {}
-                    Ok(None) | Err(_) => break,
+            // Closing the stream, below, ends a wait here.
+            while let Ok(Some(message)) = stream.receive(None) {
+                match link.send(&message) {
+                    Ok(()) => {}
+                    Err(error @ LinkError::TooLong { .. }) => {
+                        stream.close_with(CloseReason::Broken, &error.to_string());
+                        break;
+                    }
+                    Err(_) => break,
                 }
             }
             // The client is done with it, or it is over: the host's connection ends with it.
@@ -252,19 +248,12 @@ fn carry<C: Channel + Sync>(stream: &Stream<'_, C>, link: &Link, stopped: &Atomi
         });
         // Set at the first send that finds the host stopping, for all that is still to be sent.
         let mut until = None;
-        loop {
-            match link.receive(Some(POLL)) {
-                Ok(Some(message)) if message.is_empty() => {}
-                Ok(Some(message)) => {
-                    if !hand_over(stream, &message, stopped, &mut until) {
-                        break;
-                    }
-                }
-                Err(LinkError::Timeout) if stream.life() != StreamLife::Gone => {}
-                Ok(None) | Err(_) => break,
+        // The client's going and the host's stop both close the link, which ends a wait here.
+        while let Ok(Some(message)) = link.receive(None) {
+            if !message.is_empty() && !hand_over(stream, &message, stopped, &mut until) {
+                break;
             }
         }
-        done.store(true, Ordering::SeqCst);
         link.close();
         if stopped.load(Ordering::SeqCst) {
             stream.close_with(CloseReason::Revoked, "the host is stopping");

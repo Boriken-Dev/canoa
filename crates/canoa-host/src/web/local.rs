@@ -411,7 +411,7 @@ mod tests {
             &[],
         ));
         Tools::new(move || {
-            let (client, host) = crate::local::pair(MAX_MESSAGE, Arc::new(AtomicBool::new(false)));
+            let (client, host) = crate::local::pair(MAX_MESSAGE);
             let hub = Arc::clone(&hub);
             std::thread::spawn(move || {
                 hub.provide("web", &[crate::control::Grant::ToolsProvide].into(), &host);
@@ -468,7 +468,7 @@ mod tests {
         let (ends, host_ends) = mpsc::channel();
         let ends = Mutex::new(ends);
         let tools = Tools::new(move || {
-            let (client, host) = crate::local::pair(MAX_MESSAGE, Arc::new(AtomicBool::new(false)));
+            let (client, host) = crate::local::pair(MAX_MESSAGE);
             let ends = lock(&ends).clone();
             std::thread::spawn(move || {
                 let _ = host.receive(Some(Duration::from_secs(5)));

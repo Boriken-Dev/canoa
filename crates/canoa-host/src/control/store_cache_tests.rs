@@ -272,8 +272,7 @@ fn the_timer_asks_again_with_no_request_while_a_client_is_connected_and_not_othe
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(asked(), 1, "no client is connected, so nothing is renewed");
 
-    let stopped = Arc::new(AtomicBool::new(false));
-    let (client, host) = crate::local::pair(MAX_REQUEST, stopped);
+    let (client, host) = crate::local::pair(MAX_REQUEST);
     std::thread::scope(|scope| {
         scope.spawn(|| serve(&control, &Caller::Owner, &host));
         wait_for("the timer renews with no request", || asked() >= 2);
