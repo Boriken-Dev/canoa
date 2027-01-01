@@ -819,8 +819,15 @@ mod tests {
         let address = lease.address().expect("an address");
         let bearer = lease.bearer().expect("a bearer");
         assert_eq!(status(&address, &bearer), Some(200));
-        // The request is on the record, in the file the library names.
-        let log = std::fs::read_to_string(home.join(GATEWAY_LOG)).expect("the log");
+        // The request is on the record, in the file the library names: written after its answer.
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let log = loop {
+            let log = std::fs::read_to_string(home.join(GATEWAY_LOG)).unwrap_or_default();
+            if log.contains("/v1/models") || std::time::Instant::now() >= end {
+                break log;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
         assert!(log.contains("/v1/models"), "{log}");
         drop(lease);
         let _ = std::fs::remove_dir_all(&home);
