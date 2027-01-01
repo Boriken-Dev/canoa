@@ -43,13 +43,13 @@ dependencies:
   caney:
     git:
       url: https://github.com/Boriken-Dev/caney.git
-      ref: 844eb795694736f091b2fe86cab6bb483348ceee
+      ref: a9ad5bacfdfa24c05ce37050f783d5b8eb270fb0
   # Forms over a guatiao schema in the app's look and words, from caney's commit.
   caney_forms:
     git:
       url: https://github.com/Boriken-Dev/caney.git
       path: packages/caney_forms
-      ref: 844eb795694736f091b2fe86cab6bb483348ceee
+      ref: a9ad5bacfdfa24c05ce37050f783d5b8eb270fb0
   # Forms over a guatiao schema: the values and the library (guatiao), forms (guatiao_intake) and the widgets (guatiao_flutter), from one
   # commit. The desktop app carries their C functions in the host's library (see crates/canoa-ffi), the web app a WebAssembly module.
   guatiao:
@@ -111,12 +111,12 @@ dependency_overrides:
   caney:
     git:
       url: https://github.com/Boriken-Dev/caney.git
-      ref: 844eb795694736f091b2fe86cab6bb483348ceee
+      ref: a9ad5bacfdfa24c05ce37050f783d5b8eb270fb0
   caney_core:
     git:
       url: https://github.com/Boriken-Dev/caney.git
       path: packages/caney_core
-      ref: 844eb795694736f091b2fe86cab6bb483348ceee
+      ref: a9ad5bacfdfa24c05ce37050f783d5b8eb270fb0
   # guatiao_flutter names the other two as released packages; the app takes all three from the one commit above.
   guatiao:
     git:
