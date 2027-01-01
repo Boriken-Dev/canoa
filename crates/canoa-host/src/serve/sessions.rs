@@ -27,6 +27,7 @@ use coqui_acp_hub::{
 };
 use coqui_peer_webcrypto::PeerId;
 use coqui_transport::{Channel, Failure};
+use guatiao::{FromValue, ToValue};
 use serde_json::{Value, json};
 
 use super::kept::{Keeper, Kept, Lasting};
@@ -35,6 +36,8 @@ mod turns;
 use super::connection::error_answer;
 use super::{FIRST_MESSAGE, Served, Shared};
 use crate::approve::shared::{Answers, Decided};
+use crate::control::params::{read, reply};
+use crate::control::typed_wire::Typed;
 use crate::control::{self, Grant, SharedSessions};
 use crate::local::{self, Link};
 use crate::site::{NOT_ITS_OWN, Opening, may_open};
@@ -185,19 +188,16 @@ impl SharedSessions for Hosted {
     }
 
     fn watch(&self, who: Option<&str>, params: &Value) -> Result<Value, (i32, String)> {
-        let id = params
-            .get("session")
-            .and_then(Value::as_str)
-            .ok_or_else(|| {
-                (
-                    control::BAD_PARAMS,
-                    "session names the session to watch".to_owned(),
-                )
-            })?;
+        let WatchTarget { session: id } = read("sessions/watch", params).map_err(|_| {
+            (
+                control::BAD_PARAMS,
+                "session names the session to watch".to_owned(),
+            )
+        })?;
         let sessions: Vec<Arc<Session>> = self.lock().clone();
         let session = sessions
             .into_iter()
-            .find(|each| each.has_id(id))
+            .find(|each| each.has_id(&id))
             .ok_or_else(|| {
                 (
                     control::NOT_FOUND,
@@ -209,9 +209,51 @@ impl SharedSessions for Hosted {
 }
 
 /// The values of `listed`, the one with the latest time first.
-fn newest_first(mut listed: Vec<(u64, Value)>) -> Vec<Value> {
-    listed.sort_by_key(|entry| core::cmp::Reverse(entry.0));
-    listed.into_iter().map(|(_, session)| session).collect()
+fn newest_first(mut listed: Vec<SessionRow>) -> Vec<Value> {
+    listed.sort_by_key(|entry| core::cmp::Reverse(entry.last_activity));
+    listed
+        .into_iter()
+        .map(|session| reply(&Typed(session)))
+        .collect()
+}
+
+#[derive(FromValue)]
+struct WatchTarget {
+    session: String,
+}
+
+#[derive(ToValue)]
+struct SessionRow {
+    entry: String,
+    session: String,
+    clients: Vec<ClientRow>,
+    #[map(rename = "lastActivity")]
+    last_activity: u64,
+    cursor: String,
+    #[map(rename = "turnRunning")]
+    turn_running: bool,
+    #[map(rename = "permissionsWaiting")]
+    permissions_waiting: usize,
+    title: Option<String>,
+    cwd: Option<String>,
+    #[map(rename = "quietMs")]
+    quiet_ms: Option<u64>,
+    watch: Option<watch::Status>,
+    processes: Option<TreeUse>,
+}
+
+#[derive(ToValue)]
+struct ClientRow {
+    id: String,
+    label: String,
+    role: String,
+}
+
+#[derive(ToValue)]
+struct WatchAnswer {
+    session: String,
+    #[map(none = null)]
+    watch: Option<watch::Status>,
 }
 
 /// What lets an attach: the key is still paired, the entry still lists it, and it is trusted with at least what the key that opened
@@ -447,6 +489,13 @@ struct TextBlock {
     text: String,
 }
 
+#[derive(serde::Serialize)]
+struct WatchPrompt {
+    #[serde(rename = "sessionId")]
+    session: String,
+    prompt: [TextBlock; 1],
+}
+
 /// A watch and the identity its prompts are sent as.
 struct Watching {
     watch: Watch,
@@ -511,27 +560,23 @@ impl Session {
 
     /// What [`Self::describe`] says, with how long the session has been quiet, its watch, and what the agent's processes use,
     /// read once the session's lock is let go.
-    fn activity(&self, asker: &Client) -> Option<(u64, Value)> {
-        let (active, mut out) = self.describe(asker)?;
+    fn activity(&self, asker: &Client) -> Option<SessionRow> {
+        let mut out = self.describe(asker)?;
         {
             let state = self.lock();
             if let Phase::Live(hub) = &state.phase {
-                out["quietMs"] = json!(self.now_ms().saturating_sub(hub.last_activity()));
+                out.quiet_ms = Some(self.now_ms().saturating_sub(hub.last_activity()));
             }
             if let Some(watching) = &state.watch {
-                out["watch"] = watching.watch.status();
+                out.watch = Some(watching.watch.status());
             }
         }
         let pid = self.agent_pid.load(Ordering::Relaxed);
         if pid != 0 {
             let used = (self.read_processes)(pid);
-            out["processes"] = json!({
-                "count": used.processes,
-                "cpuMs": used.cpu_ms,
-                "memoryBytes": used.memory_bytes,
-            });
+            out.processes = Some(used);
         }
-        Some((active, out))
+        Some(out)
     }
 
     /// Arms, changes or takes away the session's watch for `client`, which must be a key the session lets attach and prompt.
@@ -579,15 +624,15 @@ impl Session {
             armed = state.watch.is_some(),
             "a session's watch was set"
         );
-        Ok(json!({
-            "session": session,
-            "watch": state.watch.as_ref().map(|watching| watching.watch.status()),
-        }))
+        Ok(reply(&Typed(WatchAnswer {
+            session,
+            watch: state.watch.as_ref().map(|watching| watching.watch.status()),
+        })))
     }
 
     /// What this session says of itself to `asker`, with when it was last active, or `None` when it is not open or the policy
     /// would turn `asker` away from attaching.
-    fn describe(&self, asker: &Client) -> Option<(u64, Value)> {
+    fn describe(&self, asker: &Client) -> Option<SessionRow> {
         if self.ephemeral.load(Ordering::SeqCst) {
             return None;
         }
@@ -599,28 +644,28 @@ impl Session {
             return None;
         };
         let active = self.started_unix_ms.saturating_add(hub.last_activity());
-        let clients: Vec<Value> = hub
+        let clients = hub
             .attached()
-            .map(|client| {
-                json!({"id": client.id.as_str(), "label": client.label, "role": client.role})
+            .map(|client| ClientRow {
+                id: client.id.as_str().to_owned(),
+                label: client.label.clone(),
+                role: client.role.clone(),
             })
             .collect();
-        let mut out = json!({
-            "entry": self.entry,
-            "session": hub.session_id(),
-            "clients": clients,
-            "lastActivity": active,
-            "cursor": hub.head().to_string(),
-            "turnRunning": hub.turn_running(),
-            "permissionsWaiting": hub.pending_permissions().count(),
-        });
-        if let Some(title) = &state.title {
-            out["title"] = json!(title);
-        }
-        if let Some(cwd) = &state.cwd {
-            out["cwd"] = json!(cwd);
-        }
-        Some((active, out))
+        Some(SessionRow {
+            entry: self.entry.clone(),
+            session: hub.session_id().to_owned(),
+            clients,
+            last_activity: active,
+            cursor: hub.head().to_string(),
+            turn_running: hub.turn_running(),
+            permissions_waiting: hub.pending_permissions().count(),
+            title: state.title.clone(),
+            cwd: state.cwd.clone(),
+            quiet_ms: None,
+            watch: None,
+            processes: None,
+        })
     }
 
     fn has_id(&self, id: &str) -> bool {
@@ -679,6 +724,7 @@ impl Session {
     }
 
     /// What the client `id` sent, `joining` when it is the request that attaches it, which the hub alone answers.
+    // typed-boundary: free-form the client's ACP message may carry extensions the agent understands
     fn said_by(&self, id: &ClientId, bytes: &[u8], joining: bool) {
         let Ok(mut message) = serde_json::from_slice::<Value>(bytes) else {
             return tracing::debug!(entry = self.entry, "a client sent what is not JSON");
@@ -823,6 +869,7 @@ impl Session {
     }
 
     /// What the agent sent.
+    // typed-boundary: free-form ACP messages from the agent retain their extensions in the hub
     fn agent_said(&self, bytes: &[u8]) {
         let Ok(message) = serde_json::from_slice::<Value>(bytes) else {
             return tracing::debug!(entry = self.entry, "the agent sent what is not JSON");
@@ -960,6 +1007,7 @@ impl Session {
     }
 
     /// The agent's message before the session is open: passed on to the opening client unread, but for the answers that open it.
+    // typed-boundary: free-form the agent's ACP initialization and session result retain their extensions
     fn boot_from_agent(&self, state: &mut State, bytes: &[u8], message: &Value, now: u64) {
         let State {
             phase,
@@ -1125,6 +1173,7 @@ impl Session {
     }
 
     /// Sends what the hub returned, in order, and logs its notes. A client that is not keeping up is detached.
+    // typed-boundary: free-form notifications and requests emitted by the hub carry the agent's ACP data
     fn dispatch(&self, state: &mut State, outputs: Vec<Output>) {
         let mut work: VecDeque<Output> = outputs.into();
         while let Some(output) = work.pop_front() {
@@ -1372,8 +1421,23 @@ impl Session {
         };
         state.watch_count = state.watch_count.saturating_add(1);
         let id = format!("{WATCH_ID}{}", state.watch_count);
-        let prompt = json!({"jsonrpc": "2.0", "id": id, "method": "session/prompt",
-            "params": {"sessionId": session, "prompt": [{"type": "text", "text": text}]}});
+        let prompt = coqui_acp_api::jsonrpc::Request::new(
+            id.as_str(),
+            "session/prompt",
+            WatchPrompt {
+                session,
+                prompt: [TextBlock {
+                    kind: "text",
+                    text: text.to_owned(),
+                }],
+            },
+        );
+        let Ok(prompt) = serde_json::to_value(prompt) else {
+            return (
+                Vec::new(),
+                Some("could not write the watch prompt".to_owned()),
+            );
+        };
         Self::send_prompt(state, &client, &id, &prompt)
     }
 
@@ -1416,6 +1480,7 @@ impl Session {
 }
 
 /// A presence message as one client reads it: its own entry says so (`"self": true`), since the hub's list is the same for all.
+// typed-boundary: free-form the hub's ACP notification is forwarded with a per-client presence flag
 fn marked_for(client: &ClientId, mut message: Value) -> Value {
     if message.get("method").and_then(Value::as_str) != Some(coqui_acp_hub::PRESENCE) {
         return message;
@@ -1434,6 +1499,7 @@ fn marked_for(client: &ClientId, mut message: Value) -> Value {
 }
 
 /// The name an agent's `session_info_update` gives its session, cleaned for a person to read: control characters out, cut to 200.
+// typed-boundary: free-form read the title from an ACP update while forwarding the original message
 fn named_by(message: &Value) -> Option<String> {
     if message.get("method").and_then(Value::as_str) != Some("session/update") {
         return None;
@@ -1462,6 +1528,7 @@ fn fresh_log(unix_ms: u64) -> LogSnapshot {
 
 /// The answer to a `session/load` or `session/resume` the hub took in the agent's place: the agent's own result (its modes,
 /// models and options) with the hub's cursor, or the hub's refusal, under the client's request id.
+// typed-boundary: free-form ACP load answers carry the agent's result and the hub's metadata
 fn load_answer(hub: &Value, request: &Value, agent: &Value) -> Value {
     if hub.get("error").is_some() {
         let mut refusal = hub.clone();
@@ -1486,6 +1553,7 @@ fn load_answer(hub: &Value, request: &Value, agent: &Value) -> Value {
 }
 
 /// `initialize`'s answer as the hub gives it.
+// typed-boundary: free-form add the host's own capabilities to the agent's open ACP initialize result
 fn with_loading(mut answer: Value) -> Value {
     if let Some(capabilities) = answer
         .get_mut("agentCapabilities")
@@ -1526,6 +1594,7 @@ fn key_of(client: &ClientId) -> &str {
 }
 
 /// Serves one connection of a shared entry: the client opens a session, or attaches to one that is running.
+// typed-boundary: free-form the ACP handshake forwards the agent's negotiated result and capabilities
 pub(super) fn serve<C: Channel>(
     shared: &Arc<Shared>,
     served: &Arc<Served>,
@@ -1666,6 +1735,7 @@ fn unheld_reason(served: &Served, first: &[u8]) -> Option<String> {
 }
 
 /// Starts the session's agent for a client that opens one.
+// typed-boundary: free-form capture the request id while forwarding the original ACP session-opening payload
 fn open<C: Channel>(
     shared: &Arc<Shared>,
     served: &Arc<Served>,

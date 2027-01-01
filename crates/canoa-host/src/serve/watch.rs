@@ -5,10 +5,11 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use guatiao::ToValue;
 use jiff::Timestamp;
 use jiff::civil::{Date, DateTime};
 use jiff::tz::TimeZone;
-use serde_json::{Map, Value, json};
+use serde_json::Value;
 
 use crate::usage_splice::TreeUse;
 
@@ -202,6 +203,56 @@ struct Conditions {
     cpu_below_ms: Option<u64>,
     /// The agent's processes hold at least nine tenths of the memory they held at the last check.
     memory_not_shrinking: bool,
+}
+
+/// What the control channel reports about an armed watch.
+#[derive(ToValue)]
+pub(super) struct Status {
+    #[map(rename = "armedBy")]
+    armed_by: String,
+    #[map(rename = "armedAt")]
+    armed_at: u64,
+    schedule: ScheduleRow,
+    prompt: String,
+    #[map(rename = "maxPrompts")]
+    max_prompts: u32,
+    #[map(rename = "promptsSent")]
+    prompts_sent: u32,
+    #[map(rename = "whenIdle")]
+    when_idle: bool,
+    #[map(rename = "quietMs", none = null)]
+    quiet_ms: Option<u64>,
+    #[map(rename = "whileChildren")]
+    while_children: bool,
+    #[map(rename = "cpuBelowMs", none = null)]
+    cpu_below_ms: Option<u64>,
+    #[map(rename = "memoryNotShrinking")]
+    memory_not_shrinking: bool,
+    #[map(rename = "stopOnInput")]
+    stop_on_input: bool,
+    #[map(rename = "nextCheckAt", none = null)]
+    next_check_at: Option<u64>,
+    #[map(rename = "lastCheck")]
+    last_check: Option<LastCheck>,
+    stopped: Option<String>,
+}
+
+#[derive(Default, ToValue)]
+struct ScheduleRow {
+    #[map(rename = "everyMs")]
+    every_ms: Option<u64>,
+    cron: Option<String>,
+    /// An interval omits this key. A cron with no IANA name writes it as null.
+    #[map(rename = "timeZone")]
+    time_zone: Option<Option<String>>,
+}
+
+#[derive(ToValue)]
+struct LastCheck {
+    at: u64,
+    prompted: bool,
+    #[map(none = null)]
+    why: Option<String>,
 }
 
 impl Conditions {
@@ -450,44 +501,41 @@ impl Watch {
     }
 
     /// The watch as `sessions/activity` and `sessions/watch` describe it.
-    pub(super) fn status(&self) -> Value {
+    pub(super) fn status(&self) -> Status {
         let config = &self.config;
         let conditions = &config.conditions;
-        let mut out = Map::new();
-        out.insert("armedBy".to_owned(), json!(self.armed_by));
-        out.insert("armedAt".to_owned(), json!(self.armed_at));
-        out.insert(
-            "schedule".to_owned(),
-            match &config.schedule {
-                Schedule::Every(every) => json!({"everyMs": every}),
-                Schedule::Cron(cron) => {
-                    json!({"cron": cron.line, "timeZone": cron.zone.iana_name()})
-                }
+        let schedule = match &config.schedule {
+            Schedule::Every(every_ms) => ScheduleRow {
+                every_ms: Some(*every_ms),
+                ..ScheduleRow::default()
             },
-        );
-        out.insert("prompt".to_owned(), json!(config.prompt));
-        out.insert("maxPrompts".to_owned(), json!(config.max_prompts));
-        out.insert("promptsSent".to_owned(), json!(self.sent));
-        out.insert("whenIdle".to_owned(), json!(conditions.when_idle));
-        out.insert("quietMs".to_owned(), json!(conditions.quiet_ms));
-        out.insert("whileChildren".to_owned(), json!(conditions.while_children));
-        out.insert("cpuBelowMs".to_owned(), json!(conditions.cpu_below_ms));
-        out.insert(
-            "memoryNotShrinking".to_owned(),
-            json!(conditions.memory_not_shrinking),
-        );
-        out.insert("stopOnInput".to_owned(), json!(config.stop_on_input));
-        out.insert("nextCheckAt".to_owned(), json!(self.next_at));
-        if let Some((at, why)) = &self.last {
-            out.insert(
-                "lastCheck".to_owned(),
-                json!({"at": at, "prompted": why.is_none(), "why": why}),
-            );
+            Schedule::Cron(cron) => ScheduleRow {
+                cron: Some(cron.line.clone()),
+                time_zone: Some(cron.zone.iana_name().map(str::to_owned)),
+                ..ScheduleRow::default()
+            },
+        };
+        Status {
+            armed_by: self.armed_by.clone(),
+            armed_at: self.armed_at,
+            schedule,
+            prompt: config.prompt.clone(),
+            max_prompts: config.max_prompts,
+            prompts_sent: self.sent,
+            when_idle: conditions.when_idle,
+            quiet_ms: conditions.quiet_ms,
+            while_children: conditions.while_children,
+            cpu_below_ms: conditions.cpu_below_ms,
+            memory_not_shrinking: conditions.memory_not_shrinking,
+            stop_on_input: config.stop_on_input,
+            next_check_at: self.next_at,
+            last_check: self.last.as_ref().map(|(at, why)| LastCheck {
+                at: *at,
+                prompted: why.is_none(),
+                why: why.clone(),
+            }),
+            stopped: self.stopped.clone(),
         }
-        if let Some(why) = &self.stopped {
-            out.insert("stopped".to_owned(), json!(why));
-        }
-        Value::Object(out)
     }
 }
 

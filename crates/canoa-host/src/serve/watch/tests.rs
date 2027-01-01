@@ -2,6 +2,12 @@ use serde_json::json;
 use time::{Date, Month, PrimitiveDateTime, Time, UtcOffset};
 
 use super::*;
+use crate::control::params::reply;
+use crate::control::typed_wire::Typed;
+
+fn status(watch: &Watch) -> serde_json::Value {
+    reply(&Typed(watch.status()))
+}
 
 /// Milliseconds since the Unix epoch of a wall-clock minute `offset` minutes from UTC.
 fn at(day: (i32, u8, u8), hour: u8, minute: u8, offset: i32) -> u64 {
@@ -49,8 +55,8 @@ fn an_interval_watch_first_checks_one_interval_after_it_is_armed() {
     );
     assert!(!watch.due(1_999));
     assert!(watch.due(2_000));
-    assert_eq!(watch.status()["nextCheckAt"], 2_000);
-    assert_eq!(watch.status()["promptsSent"], 1);
+    assert_eq!(status(&watch)["nextCheckAt"], 2_000);
+    assert_eq!(status(&watch)["promptsSent"], 1);
 }
 
 #[test]
@@ -95,9 +101,9 @@ fn a_daily_watch_checks_at_nine_on_both_sides_of_each_clock_change() {
             first - 60_000,
             None,
         );
-        assert_eq!(watch.status()["schedule"]["timeZone"], "America/New_York");
+        assert_eq!(status(&watch)["schedule"]["timeZone"], "America/New_York");
         for check_at in [first, second] {
-            assert_eq!(watch.status()["nextCheckAt"], check_at);
+            assert_eq!(status(&watch)["nextCheckAt"], check_at);
             assert!(!watch.due(check_at - 1));
             assert!(watch.due(check_at));
             assert_eq!(
@@ -135,11 +141,11 @@ fn a_cron_watch_without_a_zone_uses_the_hosts_zone() {
         None,
     );
     let zone = TimeZone::system();
-    let next = watch.status()["nextCheckAt"].as_i64().expect("a check");
+    let next = status(&watch)["nextCheckAt"].as_i64().expect("a check");
     let local = zone.to_datetime(Timestamp::from_millisecond(next).expect("a time"));
     assert_eq!((local.hour(), local.minute()), (9, 0));
     assert_eq!(
-        watch.status()["schedule"]["timeZone"],
+        status(&watch)["schedule"]["timeZone"],
         json!(zone.iana_name())
     );
 }
@@ -216,12 +222,12 @@ fn a_waiting_permission_a_running_turn_and_recent_activity_skip_a_check() {
         ..quiet()
     };
     assert!(matches!(watch.check(30, &recent), Check::Skip(why) if why.contains("active")));
-    assert_eq!(watch.status()["lastCheck"]["prompted"], false);
+    assert_eq!(status(&watch)["lastCheck"]["prompted"], false);
     assert_eq!(
         watch.check(40, &quiet()),
         Check::Prompt("Continue".to_owned())
     );
-    assert_eq!(watch.status()["lastCheck"]["prompted"], true);
+    assert_eq!(status(&watch)["lastCheck"]["prompted"], true);
 
     // Without whenIdle a running turn is no reason to wait.
     let mut busy = watch_any_turn();
@@ -311,7 +317,7 @@ fn stop_on_input_ends_the_watch_at_the_persons_next_message() {
     let mut watch = watch(json!({"everyMs": 10, "stopOnInput": true}), 0, None);
     watch.person_wrote();
     assert!(!watch.due(1_000));
-    let status = watch.status();
+    let status = status(&watch);
     assert_eq!(status["nextCheckAt"], serde_json::Value::Null);
     assert_eq!(status["stopped"], "you wrote in the session");
 }
@@ -325,7 +331,7 @@ fn the_persons_numbers_are_taken_as_they_are_with_no_floor_or_ceiling() {
     );
     assert!(!watch.due(0));
     assert!(watch.due(1));
-    let status = watch.status();
+    let status = status(&watch);
     assert_eq!(status["schedule"]["everyMs"], 1);
     assert_eq!(status["maxPrompts"], 4_000_000_000_u64);
     assert_eq!(status["quietMs"], 86_400_000_000_u64);

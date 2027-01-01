@@ -35,13 +35,16 @@ pub(crate) fn members(root: u32) -> Vec<u32> {
 }
 
 /// What an agent's processes use together, summed over [`members`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, guatiao::ToValue)]
 pub(crate) struct TreeUse {
     /// How many processes there are, the root included.
+    #[map(rename = "count")]
     pub(crate) processes: usize,
     /// The CPU time they have used, user and system, in milliseconds; `None` when none of them could be read.
+    #[map(rename = "cpuMs", none = null)]
     pub(crate) cpu_ms: Option<u64>,
     /// Their resident memory (the working set on Windows), in bytes; `None` when none of them could be read.
+    #[map(rename = "memoryBytes", none = null)]
     pub(crate) memory_bytes: Option<u64>,
 }
 
