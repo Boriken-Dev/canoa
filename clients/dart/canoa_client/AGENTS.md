@@ -107,6 +107,7 @@ Map<String, String?> askTurnBlocks(String turn, List<String> refs);  // what the
 // asks/asks_host.dart
 abstract interface class AsksHost { list, read, answer, reply, later, dismiss, reopen, sendAgain, continueNow, changes, reconnected, subscribe, dispose }
 ControlAsksHost(HostControl control);               // a change names the revision of the Ask given it
+ControlAsksHost.connected(ControlClient client);    // borrows a channel its caller already holds
 
 // asks/asks_model.dart
 AsksModel(AsksHost host, {DateTime Function()? now});   // a ChatNotifier; dispose closes the host

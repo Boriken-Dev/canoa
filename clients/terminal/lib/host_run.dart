@@ -5,6 +5,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:canoa_client/acp/hub_wire.dart';
+import 'package:canoa_client/asks/asks_host.dart';
+import 'package:canoa_client/asks/asks_model.dart';
 import 'package:canoa_client/control/control_client.dart';
 import 'package:canoa_client/control/program_link.dart';
 import 'package:caney_tui/caney_tui.dart';
@@ -13,6 +15,7 @@ import 'package:coqui_acp_chat/coqui_acp_chat.dart' hide Choice;
 import 'args.dart';
 import 'chat.dart';
 import 'files.dart';
+import 'for_you.dart';
 import 'host_session.dart';
 import 'keys.dart';
 import 'piped_input.dart';
@@ -286,6 +289,7 @@ Future<int> _conversation({
   final early = <Stroke>[];
   var ready = false;
   final linesOnce = terminalIsPlain(plain, drive);
+  final asks = AsksModel(ControlAsksHost.connected(control));
   late final TerminalProgram program;
 
   void quit(int code) {
@@ -411,6 +415,7 @@ Future<int> _conversation({
       shown.note(tr('keys_rejected', {'ids': keys.rejected.join(', ')}));
     }
     final folder = opened.session.cwd ?? cwd;
+    shown.forYou = ForYou(asks, folder, plain: linesOnce);
     Future<List<String>>? mentions;
     shown.completeFiles = (prefix) async {
       if (folder.isEmpty) return const [];
@@ -499,6 +504,8 @@ Future<int> _conversation({
 
   final code = await program.run(
     start: () async {
+      asks.addListener(changed);
+      unawaited(asks.start());
       program.redraw();
       try {
         final opened = await open(
@@ -517,6 +524,7 @@ Future<int> _conversation({
       }
     },
   );
+  asks.dispose();
   await answers?.cancel();
   final opened = chat;
   if (opened != null) {

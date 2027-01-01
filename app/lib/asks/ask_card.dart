@@ -373,11 +373,7 @@ class _AskCardState extends State<AskCard> {
             label: Text(context.t('asks.later')),
           ),
           menuChildren: [
-            for (final (name, until) in [
-              ('hour', now.add(const Duration(hours: 1))),
-              ('tomorrow', DateTime(now.year, now.month, now.day + 1, 9)),
-              ('week', DateTime(now.year, now.month, now.day + 7, 9)),
-            ])
+            for (final MapEntry(key: name, value: until) in askLaterOffers(now).entries)
               MenuItemButton(
                 key: Key('ask-later-$name-${ask.id}'),
                 onPressed: () => model.later(ask.id, until),

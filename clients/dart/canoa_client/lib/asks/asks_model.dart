@@ -14,6 +14,13 @@ import '../control/host_control.dart' show HostControl;
 import 'ask.dart';
 import 'asks_host.dart';
 
+/// The postponements offered from local time [now].
+Map<String, DateTime> askLaterOffers(DateTime now) => {
+  'hour': now.add(const Duration(hours: 1)),
+  'tomorrow': DateTime(now.year, now.month, now.day + 1, 9),
+  'week': DateTime(now.year, now.month, now.day + 7, 9),
+};
+
 /// What the person is writing about one ask.
 final class AskDraft {
   /// The ids of the choices picked.

@@ -5,6 +5,7 @@ import 'package:canoa_client/acp/local_agent.dart';
 import 'package:canoa_client/chat/attachments.dart';
 
 import 'editor.dart';
+import 'for_you.dart';
 import 'keys.dart';
 import 'pictures.dart';
 
@@ -188,7 +189,9 @@ String tr(
   Map<String, Object?> args = const {},
   TerminalKeys? bindings,
 ]) {
-  final full = key.startsWith('terminal.') ? key : 'terminal.$key';
+  final full = key.startsWith('terminal.') || key.startsWith('asks.')
+      ? key
+      : 'terminal.$key';
   final text = AppWords(terminalLanguage(), app: canoaWords, brand: canoaBrand)(
     full,
     args,
@@ -295,6 +298,8 @@ class Conversation {
   /// The earlier conversations the host can open, newest first.
   Future<List<({String id, String label})>> Function()? listSessions;
 
+  ForYou? forYou;
+
   String? Function()? editorOf;
   Future<void> Function(Future<void> Function() work)? handTerminal;
   Future<void> Function(String program, List<String> args) runEditor =
@@ -332,11 +337,14 @@ class Conversation {
 
   void _watch(List<Line> fixed) {
     final away = !quiet && inFront == false;
-    void notice(String key) {
+    void notice(String key, {bool send = true}) {
       final text = tr(key);
-      if (osc?.call('9;$text') != true) fixed.add([Span(text)]);
+      if (!send || osc?.call('9;$text') != true) fixed.add([Span(text)]);
     }
 
+    if (forYou?.takeNotice() == true && !quiet) {
+      notice('notice_foryou', send: away);
+    }
     for (final turn in session.turns) {
       if (turn.isRunning) {
         _ran.add(turn.id);
@@ -778,6 +786,9 @@ class Conversation {
       }
     } else if (session.pendingQuestions.isNotEmpty) {
       live.add([Span(_hint('question'))]);
+    } else if (forYou case final view? when view.open) {
+      view.draw(fixed, live, size);
+      live.addAll(statusLine(_statusParts(), columns: size.columns));
     } else if (_picking != null) {
       _addPick(fixed, live);
     } else {
@@ -889,7 +900,8 @@ class Conversation {
       ..add(const _Own('help', 'cmd_help'))
       ..add(const _Own('keys', 'cmd_keys'))
       ..add(const _Own('new', 'cmd_new'))
-      ..add(const _Own('resume', 'cmd_resume'));
+      ..add(const _Own('resume', 'cmd_resume'))
+      ..add(const _Own('foryou', 'asks.title'));
     return owns;
   }
 
@@ -980,6 +992,15 @@ class Conversation {
         await open();
       case 'resume':
         await _resume(rest);
+      case 'foryou':
+        final view = forYou;
+        if (view == null) {
+          note(tr('host_only'));
+          return;
+        }
+        await _holdDraft(() async {
+          if (await view.show() case final why?) note(why);
+        });
       default:
         final option = command.option;
         if (option == null) return;
@@ -1093,6 +1114,9 @@ class Conversation {
       yield StatusPart(disclose(_currentLabel(OptionRole.mode, mode)));
     }
     if (_left() case final left?) yield StatusPart(left);
+    if (forYou?.count case final count? when count > 0) {
+      yield StatusPart(tr('asks.count', {'n': count}));
+    }
   }
 
   String _currentLabel(OptionRole role, ConfigOption option) {
@@ -1358,12 +1382,18 @@ class Conversation {
   /// Whether [stroke] ends the program: with nothing written, or with Ctrl+C again where the agent did not stop. A held key is not again.
   bool exits(Stroke stroke) {
     final id = keys.idOf(stroke, plain: plain);
+    if (id == 'interrupt' && _showingForYou) return false;
     final turn = session.currentTurn;
     if (id == 'interrupt' && turn != null) {
       return turn == _stopping && _asked.elapsedMilliseconds >= 500;
     }
     return input.text.isEmpty && (id == 'exit' || id == 'interrupt');
   }
+
+  bool get _showingForYou =>
+      forYou?.open == true &&
+      session.pendingPermissions.isEmpty &&
+      session.pendingQuestions.isEmpty;
 
   Future<void> press(Stroke stroke) async {
     if (stroke.focus case final focus?) {
@@ -1376,6 +1406,18 @@ class Conversation {
     }
     final id = keys.idOf(stroke, plain: plain);
     final pieceStroke = keys.forPiece(stroke, id);
+    if (_showingForYou) {
+      final view = forYou!;
+      if (id == 'stop_turn_esc' ||
+          id == 'interrupt' ||
+          stroke.chord?.key == 'Esc') {
+        view.back();
+      } else if (pieceStroke != null) {
+        await _holdDraft(() => view.press(pieceStroke));
+      }
+      _repaint();
+      return;
+    }
     if (pieceStroke != null &&
         !plain &&
         _picking == null &&

@@ -83,6 +83,9 @@ is the one listed. `/help` lists the keys and these commands. `/keys` always lis
 bindings and their configurable IDs. `/new` and `/resume` open another
 conversation on the same host link; without the host they say so. Each conversation starts with
 a finished line, so plain mode shows the change. Esc closes that list and does not stop the turn.
+`/foryou` opens the host's For you list. Its waiting count and new-item notices follow the
+host's pushes. `lib/for_you.dart` draws the list, the item and its actions using the shared
+asks model. The picker and answer text have their own input, with numbered lines in plain mode.
 `CompletionList`, `statusLine` and `NumberedList` are the shared terminal pieces.
 
 `lib/args.dart` reads the flags. `lib/host_session.dart` opens the link, the agents and the

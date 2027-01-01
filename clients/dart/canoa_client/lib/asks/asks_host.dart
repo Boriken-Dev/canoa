@@ -52,13 +52,17 @@ abstract interface class AsksHost {
 
 /// [AsksHost] over the host's control channel.
 final class ControlAsksHost implements AsksHost {
-  ControlAsksHost(this._control) {
-    _links = _control.reconnected.listen(_missed.add);
+  ControlAsksHost(HostControl control) : _ready = (() => control.ready(wait: false)) {
+    _links = control.reconnected.listen(_missed.add);
   }
 
-  final HostControl _control;
+  /// Borrows a control channel whose owner closes it.
+  ControlAsksHost.connected(ControlClient client) : _ready = (() async => client);
+
+  final Future<ControlClient> Function() _ready;
   final _missed = StreamController<void>.broadcast();
-  late final StreamSubscription<void> _links;
+  StreamSubscription<void>? _links;
+  bool _disposed = false;
 
   /// The host opens the session for up to a minute and waits for it to take the turn for up to two.
   static const continueWait = Duration(minutes: 4);
@@ -68,8 +72,8 @@ final class ControlAsksHost implements AsksHost {
   ControlClient? _heard;
 
   Future<ControlClient> _client() async {
-    final client = await _control.ready(wait: false);
-    if (!identical(client, _heard)) {
+    final client = await _ready();
+    if (!_disposed && !identical(client, _heard)) {
       _heard = client;
       unawaited(_pushes?.cancel());
       _pushes = client.pushes.listen((push) {
@@ -140,8 +144,9 @@ final class ControlAsksHost implements AsksHost {
 
   @override
   void dispose() {
+    _disposed = true;
     unawaited(_pushes?.cancel());
-    unawaited(_links.cancel());
+    unawaited(_links?.cancel());
     unawaited(_changes.close());
     unawaited(_missed.close());
   }

@@ -29,6 +29,14 @@ Drop a PNG, JPEG, GIF or WebP file into the terminal, or use Alt+V to paste an i
 
 Alt+E opens the draft in `VISUAL` or `EDITOR`, including arguments such as `code --wait`. The terminal returns to the conversation when the editor exits.
 
+## For you
+
+When an agent leaves something that needs your attention, {{ name }} shows a notice and counts the items waiting under the prompt. Type `/foryou` to read them. Your workspace comes first, with open items before answered ones. Items from other workspaces show their folder.
+
+Type an item's number or move to it with the arrows, then press Enter. The item shows who asked, what they wrote, their references, and the conversation so far. Select a choice by number. If several choices are allowed, select each one you want. Choose **Your words** to write your own answer or a follow-up, then press Enter to return to the actions. Choose **Answer** to send your answer or **Ask back** to send a follow-up without answering.
+
+Choose **Later** to put an item off for an hour, until tomorrow morning, or for a week. **Decide yourself** leaves the decision to the agent. You can reopen a dismissed item. If an item changes before you send, review the newer version and choose again. Esc goes back and keeps your chat draft. In plain mode, enter the numbers on the printed lines and use **Back**. For you needs a host that offers the service.
+
 ## Keyboard shortcuts
 
 Type `/keys` to see the current bindings and the IDs you can set in `{{ config_file }}`. Reopen the terminal after editing the file. Put `stop_turn_esc` and `show_changes` in `[shortcuts]` to share them with the desktop. Put the other terminal IDs in `[terminal_shortcuts]`. That includes `recall_prompt` and `paste_file`, which have fixed gestures on the desktop.

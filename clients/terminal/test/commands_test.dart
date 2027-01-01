@@ -45,8 +45,14 @@ void main() {
     expect(listed, contains('/effort  Effort'));
     expect(listed, contains('/help'));
     expect(listed, contains('/new'));
-    expect(listed, contains('/resume'));
     expect(listed, isNot(contains('/agent')));
+
+    for (final name in ['resume', 'foryou']) {
+      chat.input.clear();
+      await chat.press(Stroke.typed('/${name.substring(0, 2)}'));
+      draw();
+      expect(screen.lines.join('\n'), contains('/$name'));
+    }
 
     chat.input.clear();
     await chat.press(const Stroke.typed('/mode'));
