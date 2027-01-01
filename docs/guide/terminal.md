@@ -29,6 +29,18 @@ Drop a PNG, JPEG, GIF or WebP file into the terminal, or use Alt+V to paste an i
 
 Alt+E opens the draft in `VISUAL` or `EDITOR`, including arguments such as `code --wait`. The terminal returns to the conversation when the editor exits.
 
+## Open conversations
+
+When you use the host, `/new` starts a conversation and `/resume` opens an earlier one. The conversation you leave keeps working, with its own words, draft and queued messages.
+
+Type `/sessions` or press Alt+O to see what is open. Conversations that need an answer come first, then turns that finished or failed since you last looked, then working and idle conversations. Each row shows its title, agent, state and any folder different from the one where you started the terminal. Type a number or move with the arrows, then press Enter to switch. Esc goes back.
+
+Page Up and Page Down browse the messages of the current conversation. If you switch with Alt+O, {{ name }} keeps your place in those messages. Press Esc to return to the prompt.
+
+When another conversation asks for an answer, {{ name }} shows how many need you, writes one notice and rings the terminal bell. `--quiet` silences the notice and bell. In plain mode, type a row number and press Enter. Use **Back** to return. Each conversation's new output appears only while you are viewing it.
+
+Use `/close` to end the conversation you are viewing, or choose **Close a conversation** from the list to end one by number. When you quit the terminal, shared conversations stay open on the host until its idle limit, the agent exits or the host stops. The others end with their links. A line says what happens to the conversations you were away from.
+
 ## For you
 
 When an agent leaves something that needs your attention, {{ name }} shows a notice and counts the items waiting under the prompt. Type `/foryou` to read them. Your workspace comes first, with open items before answered ones. Items from other workspaces show their folder.

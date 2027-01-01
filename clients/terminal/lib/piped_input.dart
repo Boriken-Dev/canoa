@@ -12,24 +12,31 @@ class PipedInput {
 
   final void Function(int code) quit;
 
-  Conversation? _conversation;
+  final _chats = <Conversation, _Answers>{};
   _Answers? _owed;
   var _ended = false;
   var _refused = false;
   var _pressing = 0;
 
   /// The conversation on the screen from here on.
-  void show(Conversation conversation) {
-    _conversation = conversation;
-    _owed = _Answers(conversation.session);
+  void show(Conversation conversation) => _owed = _chats.putIfAbsent(
+    conversation,
+    () => _Answers(conversation.session),
+  );
+
+  void forget(Conversation conversation) {
+    final answers = _chats.remove(conversation);
+    if (identical(_owed, answers)) _owed = null;
+    answers?.dispose();
   }
 
   /// Runs [act], one key's work, and ends when what it sent is answered.
   Future<void> press(Future<void> Function() act) async {
+    final owed = _owed;
     _pressing++;
     try {
       await act();
-      await _owed?.done;
+      await owed?.done;
     } finally {
       _pressing--;
     }
@@ -43,8 +50,13 @@ class PipedInput {
 
   /// Called at each change of the session: a question refused here lets its turn end.
   void look() {
-    final conversation = _conversation;
-    if (!_ended || conversation == null) return;
+    if (!_ended) return;
+    for (final conversation in _chats.keys.toList()) {
+      _refuse(conversation);
+    }
+  }
+
+  void _refuse(Conversation conversation) {
     final session = conversation.session;
     var any = false;
     while (session.answerPermission(allow: false) ||
@@ -69,14 +81,22 @@ class _Answers {
   /// A queued message leaves the queue before the agent has it, and its turn begins after that.
   final _handing = <QueuedMessage>{};
   final _waiting = <Completer<void>>[];
+  var _disposed = false;
+
+  void dispose() {
+    _disposed = true;
+    session.removeListener(_look);
+    _look();
+  }
 
   bool get _busy =>
+      !_disposed &&
       session.status != ChatStatus.disconnected &&
       (session.currentTurn != null ||
           _handing.isNotEmpty && session.queueHeld == null);
 
   void _look() {
-    for (final message in session.queue) {
+    for (final message in _disposed ? const <QueuedMessage>[] : session.queue) {
       if (!_handing.add(message)) continue;
       void taken() {
         _handing.remove(message);

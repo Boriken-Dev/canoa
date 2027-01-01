@@ -14,10 +14,12 @@ import 'package:coqui_acp_chat/coqui_acp_chat.dart' hide Choice;
 
 import 'args.dart';
 import 'chat.dart';
+import 'conversation_picker.dart';
 import 'files.dart';
 import 'for_you.dart';
 import 'host_session.dart';
 import 'keys.dart';
+import 'open_conversations.dart';
 import 'piped_input.dart';
 
 /// A numbered list. Plain mode prints it once. Null means the person left.
@@ -179,6 +181,7 @@ Future<int> runHost(
       cwd: cwd,
       control: opened.control,
       keys: keys,
+      agentTitles: {for (final agent in agents) agent.name: agent.title},
       entry: entry,
       resumeId: earlier?.sessionId,
       title: earlier?.title ?? '',
@@ -269,6 +272,7 @@ Future<int> _conversation({
   required String cwd,
   required ControlClient control,
   required TerminalKeys keys,
+  required Map<String, String> agentTitles,
   required String entry,
   required Future<LinkedChat> Function({
     String? resumeId,
@@ -280,9 +284,25 @@ Future<int> _conversation({
   String title = '',
   TerminalDrive? drive,
 }) async {
-  LinkedChat? chat;
-  Conversation? conversation;
-  StreamSubscription<HubEvent>? answers;
+  final openChats = OpenConversations();
+  final chats =
+      <
+        ChatSession,
+        ({
+          LinkedChat linked,
+          Conversation view,
+          StreamSubscription<HubEvent> answers,
+          void Function() changed,
+        })
+      >{};
+  Conversation? currentView() => chats[openChats.shown]?.view;
+  String titleOf(ChatSession session) =>
+      session.title.trim().isEmpty ? tr('untitled') : session.title;
+  ConversationPicker? picker;
+  bool? focused;
+  final closing = <ChatSession>{};
+  final notices = <Line>[];
+  var plainCommand = false;
   Object? failure;
   var left = false;
   var ending = 0;
@@ -311,7 +331,7 @@ Future<int> _conversation({
   }
 
   void draw(ProgramScreen screen) {
-    final current = conversation;
+    final current = currentView();
     if (current == null) {
       screen.draw(const [], [
         [Span(tr('connecting'))],
@@ -319,22 +339,164 @@ Future<int> _conversation({
       return;
     }
     current.size = screen.size;
-    current.render(screen.draw);
-    if (current.session.status == ChatStatus.disconnected)
+    void frame(Iterable<Line> fixed, Iterable<Line> live) {
+      final count = openChats.needingYou;
+      screen.draw(
+        [...notices, ...fixed],
+        [
+          ...live,
+          if (count > 0)
+            ...statusLine([
+              StatusPart(
+                tr(count == 1 ? 'session_needs_you' : 'sessions_need_you', {
+                  'n': count,
+                }),
+              ),
+            ], columns: screen.size.columns),
+        ],
+      );
+      notices.clear();
+    }
+
+    if (picker case final list?) {
+      final fixed = <Line>[], live = <Line>[];
+      list.draw(fixed, live, screen.size);
+      frame(fixed, live);
+    } else {
+      current.render(frame);
+    }
+    if (current.session.status == ChatStatus.disconnected &&
+        chats.length == 1 &&
+        !closing.contains(current.session) &&
+        ready) {
       unawaited(fail(null));
+    }
+  }
+
+  void listOpen() {
+    final sessions = openChats.ordered();
+    currentView()?.hide();
+    picker = ConversationPicker(sessions, [
+      for (final session in sessions)
+        [
+          disclose(titleOf(session)),
+          disclose(agentTitles[session.agent] ?? session.agent),
+          if (session.cwd case final folder? when !sameFolder(folder, cwd))
+            disclose(folder),
+          tr('session.state.${openChats.state(session).name}'),
+        ].join(' · '),
+    ], plain: linesOnce);
+    program.redraw();
+  }
+
+  void showSession(ChatSession session) {
+    final previous = currentView();
+    previous?.hide();
+    openChats.show(session);
+    final view = currentView()!;
+    if (previous != view) {
+      view.inFront = focused;
+      view.showAgain();
+      notices.add([
+        Span(disclose(tr('viewing', {'title': titleOf(session)}))),
+      ]);
+    }
+    piped.show(view);
+    program.redraw();
+  }
+
+  Future<void> release(ChatSession session) async {
+    final chat = chats.remove(session)!;
+    chat.view.hide();
+    session.removeListener(chat.changed);
+    piped.forget(chat.view);
+    openChats.remove(session);
+    await chat.answers.cancel();
+    await chat.linked.releaseSession();
+  }
+
+  Future<void> closeSession(ChatSession session) async {
+    final chat = chats[session];
+    if (chat == null || !closing.add(session)) return;
+    try {
+      await chat.linked.endSession();
+      if (left) return;
+      final shown = openChats.shown == session;
+      final released = release(session);
+      if (shown) {
+        final next = openChats.ordered().firstOrNull;
+        if (next != null) showSession(next);
+      }
+      await released;
+      if (chats.isEmpty) quit(0);
+    } on Object catch (error) {
+      if (left) return;
+      final view = currentView();
+      if (view == null) {
+        await fail(error);
+      } else {
+        view.note(tr('close_failed', {'why': oneRow(error.toString(), 240)}));
+      }
+    } finally {
+      closing.remove(session);
+      program.redraw();
+    }
   }
 
   Future<void> press(Stroke stroke) async {
     final id = keys.idOf(stroke, plain: linesOnce);
-    final current = conversation;
-    if ((current == null || current.exits(stroke)) &&
-        (id == 'exit' || id == 'interrupt')) {
+    final current = currentView();
+    if (current == null && (id == 'exit' || id == 'interrupt')) {
       quit(0);
       return;
     }
     if (left) return;
     if (current == null || !ready) {
       early.add(stroke);
+      return;
+    }
+    if (stroke.focus case final focus?) {
+      current.inFront = focused = focus;
+      program.redraw();
+      return;
+    }
+    if (plainCommand && id == 'enter') {
+      plainCommand = false;
+      return;
+    }
+    if (picker case final list?) {
+      if (id == 'interrupt' ||
+          id == 'stop_turn_esc' ||
+          stroke.chord?.key == 'Esc' ||
+          id == 'open_sessions') {
+        picker = null;
+      } else if (keys.forPiece(stroke, id) case final piece?) {
+        final picked = list.press(piece);
+        if (picked != null) {
+          picker = null;
+          if (picked.session case final session?) {
+            if (picked.close) {
+              await closeSession(session);
+            } else {
+              showSession(session);
+            }
+          }
+        }
+      }
+      program.redraw();
+      return;
+    }
+    if (id == 'open_sessions' ||
+        linesOnce &&
+            stroke.chord == null &&
+            stroke.text.trim() == '/sessions') {
+      plainCommand = linesOnce;
+      listOpen();
+      return;
+    }
+    if (linesOnce && stroke.chord == null && stroke.text.trim() == '/close') {
+      plainCommand = true;
+      await closeSession(current.session);
       return;
     }
     if (current.exits(stroke)) {
@@ -363,18 +525,34 @@ Future<int> _conversation({
   }
 
   List<Line> farewell(Object? error) {
-    if (ending != 1 && error == null && failure == null) return const [];
-    final cause = failure ?? error;
-    final why = cause is ProgramEnded
-        ? cause.message
-        : cause?.toString().split('\n').first ?? tr('closed');
-    return [
-      [
+    final lines = <Line>[];
+    if (ending == 1 || error != null || failure != null) {
+      final cause = failure ?? error;
+      final why = cause is ProgramEnded
+          ? cause.message
+          : cause?.toString().split('\n').first ?? tr('closed');
+      lines.add([
         Span(
-          '${tr(conversation == null ? 'error' : 'closed')} · ${oneRow(why, 320)}',
+          '${tr(currentView() == null ? 'error' : 'closed')} · ${oneRow(why, 320)}',
         ),
-      ],
-    ];
+      ]);
+    }
+    final others = chats.entries.where((chat) => chat.key != openChats.shown);
+    if (others.isNotEmpty) {
+      final kept = others
+          .where(
+            (chat) =>
+                chat.value.linked.hub.shared &&
+                chat.key.status != ChatStatus.disconnected,
+          )
+          .length;
+      lines.add([
+        Span(
+          tr('sessions_leaving', {'kept': kept, 'ended': others.length - kept}),
+        ),
+      ]);
+    }
+    return lines;
   }
 
   program = drive == null
@@ -401,17 +579,18 @@ Future<int> _conversation({
   })
   swap;
 
-  Future<void> show(LinkedChat opened, String banner) async {
-    chat = opened;
+  void show(LinkedChat opened, String banner) {
+    final previous = currentView();
+    previous?.hide();
     final shown = Conversation(opened.session, keys: keys)
       ..plain = linesOnce
       ..handTerminal = program.suspend
       ..takesImages = opened.connection.client.takesImages
       ..quiet = quiet
-      ..inFront = conversation?.inFront
+      ..inFront = focused
       ..osc = program.osc;
     shown.note(banner);
-    if (conversation == null && keys.rejected.isNotEmpty) {
+    if (previous == null && keys.rejected.isNotEmpty) {
       shown.note(tr('keys_rejected', {'ids': keys.rejected.join(', ')}));
     }
     final folder = opened.session.cwd ?? cwd;
@@ -423,6 +602,8 @@ Future<int> _conversation({
       return matchingPaths(await mentions!, prefix);
     };
     shown.onNew = () => swap(entry: opened.session.agent);
+    shown.onSessions = listOpen;
+    shown.onClose = () => closeSession(opened.session);
     shown.onResume = (id) async {
       final sessions = await readSessions(control, cwd);
       final found = sessions.where((session) => session.named(id)).firstOrNull;
@@ -443,50 +624,53 @@ Future<int> _conversation({
           (id: session.sessionId, label: sessionLabel(session)),
       ];
     };
-    conversation = shown;
-    answers = watchAnswers(opened, shown.note);
-    opened.session.addListener(changed);
+    void updated() {
+      if (left) return;
+      if (openChats.changed(opened.session) && !quiet) {
+        final notice = tr('notice_other_question', {
+          'title': titleOf(opened.session),
+        });
+        notices.add([Span(oneRow(disclose(notice), 240))]);
+        program.bell();
+      }
+      changed();
+    }
+
+    openChats.add(opened.session);
+    chats[opened.session] = (
+      linked: opened,
+      view: shown,
+      answers: watchAnswers(opened, shown.note),
+      changed: updated,
+    );
+    opened.session.addListener(updated);
     piped.show(shown);
     changed();
   }
 
   swap = ({String? resumeId, required String entry, String title = ''}) async {
-    // The host opens one stream for an entry. The one in use is closed before the next.
-    final previous = chat;
-    final previousAnswers = answers;
-    if (previous != null) {
-      previous.session.removeListener(changed);
-      await previousAnswers?.cancel();
-      answers = null;
-      chat = null;
-      conversation = null;
-      ready = false;
-      program.redraw();
-      await previous.releaseSession();
+    if (left || !ready) return;
+    final existing = resumeId == null
+        ? null
+        : openChats.sessions
+              .where(
+                (session) =>
+                    session.agent == entry && session.sessionId == resumeId,
+              )
+              .firstOrNull;
+    if (existing != null) {
+      showSession(existing);
+      return;
     }
+    ready = false;
     final LinkedChat opened;
     try {
       opened = await open(resumeId: resumeId, entry: entry, title: title);
     } catch (error) {
       if (left) return;
-      final before = previous?.session;
-      if (before == null) return fail(error);
-      // A conversation with nothing said may not be kept, so it starts again instead.
-      final earlier = before.messages.isEmpty ? null : before.sessionId;
-      try {
-        final back = await open(
-          resumeId: earlier,
-          entry: before.agent,
-          title: before.title,
-        );
-        if (left) return await back.releaseSession();
-        await show(back, tr(earlier == null ? 'opened' : 'resumed'));
-        final why = error.toString().split('\n').first;
-        conversation?.note('${tr('error')} · ${oneRow(disclose(why), 320)}');
-        await catchUp();
-      } catch (_) {
-        await fail(error);
-      }
+      final why = error.toString().split('\n').first;
+      currentView()?.note('${tr('error')} · ${oneRow(disclose(why), 320)}');
+      await catchUp();
       return;
     }
     if (left) {
@@ -498,7 +682,7 @@ Future<int> _conversation({
         : title.trim().isEmpty
         ? tr('resumed')
         : '${tr('resumed')}  ${oneRow(disclose(title), 200)}';
-    await show(opened, banner);
+    show(opened, banner);
     await catchUp();
   };
 
@@ -517,22 +701,22 @@ Future<int> _conversation({
           await opened.releaseSession();
           return;
         }
-        await show(opened, resumeId == null ? tr('opened') : tr('resumed'));
+        show(opened, resumeId == null ? tr('opened') : tr('resumed'));
         await catchUp();
       } catch (error) {
         await fail(error);
       }
     },
   );
+  left = true;
   asks.dispose();
-  await answers?.cancel();
-  final opened = chat;
-  if (opened != null) {
-    try {
-      await opened.close().timeout(const Duration(milliseconds: 500));
-    } on TimeoutException {
-      // The terminal is already as it was. Closing the link ends the rest.
-    }
+  try {
+    await Future.wait([
+      for (final session in chats.keys.toList()) release(session),
+      control.close(),
+    ]).timeout(const Duration(milliseconds: 500));
+  } on TimeoutException {
+    // The terminal is already as it was. Closing the link ends the rest.
   }
   return code;
 }

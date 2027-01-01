@@ -169,7 +169,7 @@ class _RelatedSessionsState extends State<RelatedSessions> {
                     contentPadding: EdgeInsets.zero,
                     selected: session.id == widget.store.selectedId,
                     title: Text(session.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                    subtitle: Text([rowStateOf(session).word, session.agent].join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    subtitle: Text([rowStateOf(session).word(AppText.of(context)), session.agent].join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis),
                     onTap: () {
                       widget.store.select(session.id);
                       widget.onChosen?.call();

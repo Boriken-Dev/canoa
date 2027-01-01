@@ -52,7 +52,7 @@
   "lib/profile/profile_items.dart": 1,
   "lib/profile/profiles_panel.dart": 33,
   "lib/profile/report.dart": 4,
-  "lib/rail/session_rail.dart": 14,
+  "lib/rail/session_rail.dart": 13,
   "lib/secrets/provider_setup.dart": 5,
   "lib/secrets/secrets_index.dart": 3,
   "lib/secrets/secrets_section.dart": 27,

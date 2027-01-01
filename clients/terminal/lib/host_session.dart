@@ -69,6 +69,13 @@ final class LinkedChat {
   final HubWire hub;
   final HostLink _entry;
 
+  /// A shared conversation needs an explicit end. An unshared one ends with its stream.
+  Future<void> endSession() async {
+    if (hub.shared && session.status != ChatStatus.disconnected) {
+      await connection.client.closeSession(session.sessionId!);
+    }
+  }
+
   /// Closes this conversation and leaves the control stream open for the next one.
   Future<void> releaseSession() async {
     hub.close();
@@ -270,11 +277,12 @@ Future<LinkedChat> openEntry({
   String? resumeId,
   String title = '',
 }) async {
+  final raw = await link.open(entry, another: true);
   final hub = HubWire(device: const AnswerDevice('app'));
-  final raw = await link.open(entry);
   try {
     return await _open(link, control, raw, hub, entry, cwd, resumeId, title);
   } on Object {
+    hub.close();
     await raw.close();
     rethrow;
   }

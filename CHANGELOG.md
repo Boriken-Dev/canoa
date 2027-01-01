@@ -15,6 +15,7 @@ The terminal chat prints plain lines when you pass `--plain`, when TERM is dumb,
 
 ### Added
 
+- **Keep several conversations open in terminal chat.** `/sessions` puts conversations that need you first, and switching keeps each turn, draft and queue in place.
 - **For you in terminal chat.** `/foryou` lists what agents left for you. Read and answer questions, ask back, or put items off, with a live waiting count under the prompt.
 - **A certificate rule of the portal can name the issuers it believes.** `issuer` in a `matcher` rule lists them, and with it a rule may take the last part of a claim (`last:<c>`) as the account's name.
 - **About lists the licences of everything the app is built with.** Licences in Settings, About shows the texts of the Dart packages, the host's own parts and the fonts.

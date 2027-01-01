@@ -499,9 +499,9 @@ class _SessionRowState extends State<_SessionRow> {
     final scheme = Theme.of(context).colorScheme;
     final muted = context.chatLook.muted;
     return switch (state) {
-      RowState.needsYou => Tooltip(message: 'Needs you', child: Icon(Icons.front_hand_outlined, size: 14, color: scheme.error)),
+      RowState.needsYou => Tooltip(message: state.word(AppText.of(context)), child: Icon(Icons.front_hand_outlined, size: 14, color: scheme.error)),
       RowState.working || RowState.starting => Tooltip(
-        message: state.word,
+        message: state.word(AppText.of(context)),
         child: const SizedBox.square(dimension: 12, child: CircularProgressIndicator(strokeWidth: 2)),
       ),
       RowState.waiting => Tooltip(message: 'Waiting on subagents', child: Icon(Icons.hourglass_top, size: 14, color: muted)),
@@ -578,7 +578,7 @@ class _SessionRowState extends State<_SessionRow> {
               subtitle: Row(children: [
                 _stateMark(context, state),
                 const SizedBox(width: 5),
-                Flexible(child: Text(state.word, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: stateColor, fontSize: 12))),
+                Flexible(child: Text(state.word(AppText.of(context)), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: stateColor, fontSize: 12))),
                 Expanded(
                   child: Text(' · $where', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: chat.muted, fontSize: 12)),
                 ),

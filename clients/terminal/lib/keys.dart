@@ -53,6 +53,7 @@ const _defaults = {
   'show_changes': 'F4',
   'paste_file': 'Alt+V',
   'editor': 'Alt+E',
+  'open_sessions': 'Alt+O',
 };
 
 // These additional strokes are built into caney's pieces.

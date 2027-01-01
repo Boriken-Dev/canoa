@@ -16,7 +16,7 @@ import '../popout/hub_tabs.dart' show HubTabStrip;
 import '../popout/popout_hub.dart' show PopoutHub;
 import '../popout/popout_window.dart' show windowFailure;
 import '../profile/report.dart';
-import '../rail/session_groups.dart' show rowStateOf;
+import '../rail/session_groups.dart' show RowState, rowStateOf;
 import '../selectable.dart';
 import '../session_store.dart';
 import '../shell/app_palette.dart';
@@ -409,7 +409,8 @@ class _ConversationViewState extends State<ConversationView> {
 
   static String _subtitle(ChatSession? session) => session == null ? 'Multi-session agent chat' : session.agent;
 
-  static String _state(ChatSession? session) => session == null ? 'Offline' : rowStateOf(session).word;
+  static String _state(BuildContext context, ChatSession? session) =>
+      (session == null ? RowState.offline : rowStateOf(session)).word(AppText.of(context));
 
   Future<void> _popOut(ChatSession session) async {
     final failed = windowFailure(context);
@@ -531,9 +532,9 @@ class _ConversationViewState extends State<ConversationView> {
               if (session == null || start)
                 const SizedBox.shrink()
               else if (widget.narrow || headerBox.maxWidth < _headerTightWidth)
-                Tooltip(message: _state(session), child: const Padding(padding: EdgeInsets.all(8), child: Icon(Icons.hub_outlined, size: 18)))
+                Tooltip(message: _state(context, session), child: const Padding(padding: EdgeInsets.all(8), child: Icon(Icons.hub_outlined, size: 18)))
               else
-                Chip(key: const Key('session-state-chip'), avatar: const Icon(Icons.hub_outlined, size: 16), label: Text(_state(session)), visualDensity: VisualDensity.compact),
+                Chip(key: const Key('session-state-chip'), avatar: const Icon(Icons.hub_outlined, size: 16), label: Text(_state(context, session)), visualDensity: VisualDensity.compact),
               if (!widget.narrow && !widget.chatOnly)
                 LayoutToggles(
                   layout: widget.layout,

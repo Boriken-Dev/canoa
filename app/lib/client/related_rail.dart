@@ -158,7 +158,7 @@ class RelatedRail extends StatelessWidget {
                         dense: true,
                         selected: session.id == store.selectedId,
                         title: Text(session.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                        subtitle: Text([rowStateOf(session).word, session.agent].join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis),
+                        subtitle: Text([rowStateOf(session).word(AppText.of(context)), session.agent].join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis),
                         onTap: () {
                           store.select(session.id);
                           _closeDrawer(context);

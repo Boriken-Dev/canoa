@@ -24,6 +24,33 @@ const _enter = Stroke.chord(Chord('Enter'));
 const _down = Stroke.chord(Chord('Down'));
 
 void main() {
+  test(
+    'Page Up browses the current conversation without changing its draft',
+    () async {
+      final session = ChatSession(id: 's');
+      addTearDown(session.dispose);
+      session.apply(
+        AcpSessionUpdate('s', {
+          'sessionUpdate': 'agent_message_chunk',
+          'content': {'type': 'text', 'text': 'Earlier words'},
+        }),
+      );
+      final chat = Conversation(session)..onSessions = () {};
+      chat.input.before = 'unsent draft';
+      var visible = '';
+      chat.render((fixed, live) {
+        visible = live
+            .expand((line) => line.map((span) => span.text))
+            .join('\n');
+      });
+      final up = await strokes(Stream.value(utf8.encode('\x1b[5~'))).single;
+      await chat.press(up);
+      expect(visible, contains('History 1'));
+      expect(visible, contains('Earlier words'));
+      expect(chat.input.text, 'unsent draft');
+    },
+  );
+
   test('session options, help, and another conversation', () async {
     final session = ChatSession(id: 's');
     final screen = Screen((columns: 80, rows: 30));
@@ -38,11 +65,11 @@ void main() {
     await chat.press(const Stroke.typed('/'));
     draw();
     final listed = screen.lines.join('\n');
-    expect(listed, contains('/review  Review the change'));
+    expect(listed, matches(RegExp(r'/review +Review the change')));
     expect(listed, matches(RegExp(r'/model +The agent model')));
     expect(listed, isNot(matches(RegExp(r'/model +Model'))));
     expect(listed, matches(RegExp(r'/mode +Mode')));
-    expect(listed, contains('/effort  Effort'));
+    expect(listed, matches(RegExp(r'/effort +Effort')));
     expect(listed, contains('/help'));
     expect(listed, contains('/new'));
     expect(listed, isNot(contains('/agent')));
@@ -70,6 +97,8 @@ void main() {
     final help = screen.lines.join('\n');
     expect(help, contains('Alt+S  ${tr('key.steer')}'));
     expect(help, contains('/new  ${tr('cmd_new')}'));
+    expect(help, contains('/sessions  ${tr('cmd_sessions')}'));
+    expect(help, contains('/close  ${tr('cmd_close')}'));
     await chat.press(const Stroke.typed('/new'));
     await chat.press(_enter);
     draw();
@@ -219,9 +248,9 @@ link_idle_seconds = 2
 
 [host.agents.echo]
 program = ${jsonEncode(agent.path)}
-args = ["--scripted"]
+args = ${jsonEncode(['--scripted', '--state=${root.path}/echo.json'])}
 shared = true
-shared_idle_seconds = 60
+shared_idle_seconds = 2
 
 [host.agents.gone]
 program = ${jsonEncode(gone.path)}
@@ -292,15 +321,22 @@ args = ${jsonEncode(['--scripted', '--state=${state.path}'])}
     final earlier = listed.last.sessionId;
     final before = '\nhello\n'.allMatches(text).length;
     input.add(utf8.encode('/resume $earlier\n'));
-    await _until(out, '\nhello\n', count: before + 1);
+    await _until(out, tr('viewing', {'title': ''}).trim());
+    expect('\nhello\n'.allMatches(out.toString()).length, before);
 
     // A conversation that cannot open leaves the person in the one they had.
     await _remove(gone);
     input.add(utf8.encode('/resume $lostId\n'));
     await _until(out, '${tr('error')} · ');
-    expect('\nhello\n'.allMatches(out.toString()).length, before + 2);
+    expect('\nhello\n'.allMatches(out.toString()).length, before);
     input.add(utf8.encode('Say again\n'));
     await _until(out, '\nagain\n');
+    await input.close();
+    expect(await running, 0);
+    expect(
+      out.toString(),
+      contains(tr('sessions_leaving', {'kept': 1, 'ended': 0})),
+    );
   } finally {
     await input.close();
     await running.timeout(const Duration(seconds: 20));

@@ -189,7 +189,10 @@ String tr(
   Map<String, Object?> args = const {},
   TerminalKeys? bindings,
 ]) {
-  final full = key.startsWith('terminal.') || key.startsWith('asks.')
+  final full =
+      key.startsWith('terminal.') ||
+          key.startsWith('asks.') ||
+          key.startsWith('session.state.')
       ? key
       : 'terminal.$key';
   final text = AppWords(terminalLanguage(), app: canoaWords, brand: canoaBrand)(
@@ -295,6 +298,9 @@ class Conversation {
   /// Opens the earlier conversation [id]. Null when the host is not the way in.
   Future<void> Function(String id)? onResume;
 
+  void Function()? onSessions;
+  Future<void> Function()? onClose;
+
   /// The earlier conversations the host can open, newest first.
   Future<List<({String id, String label})>> Function()? listSessions;
 
@@ -330,6 +336,21 @@ class Conversation {
   bool? inFront;
   bool quiet = false;
   bool Function(String command)? osc;
+
+  /// Only the front conversation may draw, including after an asynchronous key action.
+  void hide() => _paint = null;
+
+  void showAgain() {
+    _ran.removeWhere(
+      (id) => !session.turns.any((turn) => turn.id == id && turn.isRunning),
+    );
+    _toldPermission.addAll(
+      session.pendingPermissions.map((question) => question.id),
+    );
+    _toldQuestion.addAll(
+      session.pendingQuestions.map((question) => question.id),
+    );
+  }
 
   final _ran = <int>{};
   final _toldPermission = <int>{};
@@ -577,6 +598,45 @@ class Conversation {
   /// The waiting lines already written in plain mode.
   String? _queueWrote;
 
+  List<Line>? _historyPage;
+  var _historyEnd = 0;
+
+  void _pageHistory({required bool back}) {
+    final page = (size.rows - 3).clamp(1, size.rows);
+    if (_historyPage == null) {
+      if (!back || session.messages.isEmpty) return;
+      _historyPage = [
+        for (final message in session.messages) ..._message(message),
+      ];
+      _historyEnd = _historyPage!.length;
+    } else if (back) {
+      final length = _historyPage!.length;
+      _historyEnd = (_historyEnd - page).clamp(page.clamp(1, length), length);
+    } else {
+      _historyEnd += page;
+      if (_historyEnd >= _historyPage!.length) _historyPage = null;
+    }
+    _repaint();
+  }
+
+  List<Line> _historyLines(List<Line> history) {
+    final page = (size.rows - 3).clamp(1, size.rows);
+    final end = _historyEnd;
+    final first = (end - page).clamp(0, end);
+    return [
+      for (final line in history.getRange(first, end))
+        [Span(oneRow(line.map((span) => span.text).join(), size.columns))],
+      [
+        Span(
+          oneRow(
+            tr('history_page', {'first': first + 1, 'last': end}),
+            size.columns,
+          ),
+        ),
+      ],
+    ];
+  }
+
   /// A line of ours, such as a permission that was answered in another window.
   void note(String text) {
     _said.add([Span(disclose(text))]);
@@ -813,7 +873,8 @@ class Conversation {
       live.addAll(statusLine(_statusParts(), columns: size.columns));
     }
     _watch(fixed);
-    paint(fixed, live);
+    final page = _historyPage;
+    paint(fixed, page == null ? live : _historyLines(page));
   }
 
   String? _tokenText() => _completion.firstMatch(input.before)?.group(1);
@@ -836,7 +897,7 @@ class Conversation {
     final prefix = token.substring(1).toLowerCase();
     final agent = [
       for (final command in session.commands)
-        if (command.name.toLowerCase() != 'keys' &&
+        if (!_reserved(command.name.toLowerCase()) &&
             command.name.toLowerCase().startsWith(prefix))
           command,
     ];
@@ -869,8 +930,12 @@ class Conversation {
     ]);
   }
 
+  bool _reserved(String name) =>
+      name == 'keys' ||
+      onSessions != null && (name == 'sessions' || name == 'close');
+
   bool _agentOwns(String name) =>
-      name != 'keys' &&
+      !_reserved(name) &&
       session.commands.any(
         (command) => command.name.toLowerCase() == name.toLowerCase(),
       );
@@ -901,6 +966,8 @@ class Conversation {
       ..add(const _Own('keys', 'cmd_keys'))
       ..add(const _Own('new', 'cmd_new'))
       ..add(const _Own('resume', 'cmd_resume'))
+      ..add(const _Own('sessions', 'cmd_sessions'))
+      ..add(const _Own('close', 'cmd_close'))
       ..add(const _Own('foryou', 'asks.title'));
     return owns;
   }
@@ -992,6 +1059,20 @@ class Conversation {
         await open();
       case 'resume':
         await _resume(rest);
+      case 'sessions':
+        final list = onSessions;
+        if (list == null) {
+          note(tr('host_only'));
+          return;
+        }
+        list();
+      case 'close':
+        final close = onClose;
+        if (close == null) {
+          note(tr('host_only'));
+          return;
+        }
+        await close();
       case 'foryou':
         final view = forYou;
         if (view == null) {
@@ -1445,6 +1526,18 @@ class Conversation {
       }
       if (pieceStroke != null) await _pressPick(pieceStroke);
       return;
+    }
+    if (!plain &&
+        onSessions != null &&
+        (id == 'PageUp' || id == 'PageDown') &&
+        (_historyPage != null || !session.needsYou)) {
+      _pageHistory(back: id == 'PageUp');
+      return;
+    }
+    if (_historyPage != null) {
+      _historyPage = null;
+      _repaint();
+      if (id == 'stop_turn_esc' || id == 'enter') return;
     }
     if (id == 'stop_turn_esc' || id == 'interrupt') {
       if (session.currentTurn case final turn?) {

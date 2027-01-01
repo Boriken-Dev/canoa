@@ -26,7 +26,7 @@ String hostWords(Object error);  bool linkEnded(Object error);
 
 // control/program_link.dart: `canoa link` as a process (dart:io lives only here). The multiplexer is the cabuya package.
 ProgramLink.start(String program, {List<String> arguments = const ['link'], String? workingDirectory, Map<String, String>? environment, bool includeParentEnvironment = true, String? language});
-  Future<HostLink> open(String name);   // one stream for @control, @tools or an entry name; closing it ends that link
+  Future<HostLink> open(String name, {bool another = false}); // @control, @tools or an entry; another opens an independent stream
   Future<void> close();                  // closes the program's input; the host goes on
   Future<String> get ended;              // the sentence once the program has exited
 final class ProgramEnded extends StateError { String message; int? exitCode; String? reason; }

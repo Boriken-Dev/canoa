@@ -1,20 +1,20 @@
+import '../l10n/app_text.dart';
 import '../session_store.dart';
 
 /// What a session in the list has for the person, as one word.
 enum RowState {
-  needsYou('Needs you'),
-  working('Working'),
-  waiting('Waiting'),
-  failed('Failed'),
-  done('Done'),
-  starting('Starting'),
-  offline('Offline'),
-  preview('Preview'),
-  fresh('New'),
-  idle('Idle');
+  needsYou,
+  working,
+  waiting,
+  failed,
+  done,
+  starting,
+  offline,
+  preview,
+  fresh,
+  idle;
 
-  const RowState(this.word);
-  final String word;
+  String word(AppText text) => text('session.state.$name');
 
   /// Whether the session is doing or waiting for something now, which keeps it in view whatever else is chosen for it.
   bool get active => this == needsYou || this == working || this == waiting;
@@ -49,15 +49,17 @@ RowState rowStateOf(ChatSession session) {
 
 /// The parts of the list, top to bottom.
 enum SessionGroup {
-  needsYou('Needs you'),
+  needsYou(''),
   pinned('Pinned'),
   working('Working'),
   sessions('Sessions'),
   settled('Settled'),
   archived('Archived');
 
-  const SessionGroup(this.label);
-  final String label;
+  const SessionGroup(this._label);
+  final String _label;
+
+  String get label => this == needsYou ? RowState.needsYou.word(AppText.current) : _label;
 
   /// Whether the list folds the group away until the person opens it.
   bool get folds => this == settled || this == archived;

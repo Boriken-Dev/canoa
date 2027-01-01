@@ -83,6 +83,13 @@ is the one listed. `/help` lists the keys and these commands. `/keys` always lis
 bindings and their configurable IDs. `/new` and `/resume` open another
 conversation on the same host link; without the host they say so. Each conversation starts with
 a finished line, so plain mode shows the change. Esc closes that list and does not stop the turn.
+`/sessions` or Alt+O lists open conversations with the ones that need an answer first.
+`/close` or the list's Close a conversation action ends one. Switching leaves the other
+conversations, their drafts and their turns open. A background question gets one notice and
+bell, unless quiet, and counts under the prompt. The host keeps shared conversations when
+the terminal leaves. Its other conversations end when their links close.
+`lib/open_conversations.dart` holds the order and tracks attention without drawing.
+`lib/conversation_picker.dart` draws and handles the numbered list in both modes.
 `/foryou` opens the host's For you list. Its waiting count and new-item notices follow the
 host's pushes. `lib/for_you.dart` draws the list, the item and its actions using the shared
 asks model. The picker and answer text have their own input, with numbered lines in plain mode.

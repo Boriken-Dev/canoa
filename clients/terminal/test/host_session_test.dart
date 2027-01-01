@@ -3,23 +3,197 @@
 @Timeout(Duration(minutes: 3))
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:canoa_client/brand.dart';
 import 'package:canoa_client/control/control_client.dart';
 import 'package:canoa_client/control/program_link.dart';
+import 'package:canoa_terminal/args.dart';
 import 'package:canoa_terminal/chat.dart';
+import 'package:canoa_terminal/host_run.dart';
 import 'package:canoa_terminal/host_session.dart';
+import 'package:caney_tui/caney_tui.dart';
 import 'package:test/test.dart';
 
 import 'folders.dart';
+import 'screen.dart';
 
 void main() {
   final host = Platform.environment['CANOA_TEST_HOST'];
   final skip = host == null || !File(host).existsSync()
       ? 'CANOA_TEST_HOST names a built canoa'
       : null;
+
+  test('one link keeps two conversations with the same agent', () async {
+    await _withHost(host!, (env, work, binary, config) async {
+      final opened = await _open(binary, work, env, config);
+      Future<LinkedChat> chat() => openEntry(
+        link: opened.link,
+        control: opened.control,
+        entry: 'echo',
+        cwd: work.path,
+      );
+      try {
+        final first = await chat();
+        final second = await chat();
+        expect(second.session.sessionId, isNot(first.session.sessionId));
+        await first.releaseSession();
+        await second.session.send('Say hello');
+        await _until(
+          () =>
+              second.session.messages.any((message) => message.text == 'hello'),
+        );
+        await second.close();
+      } finally {
+        await opened.link.close();
+      }
+    });
+  }, skip: skip);
+
+  for (final plain in [false, true]) {
+    test('switch and close conversations, plain=$plain', () async {
+      await _withHost(host!, (env, work, binary, config) async {
+        final input = StreamController<List<int>>();
+        final screen = Screen((columns: 100, rows: 24));
+        final printed = StringBuffer();
+        var bells = 0;
+        final drive = TerminalDrive(
+          bytes: input.stream,
+          write: (text) {
+            if (plain) {
+              printed.write(text);
+            } else if (text == '\x07') {
+              bells++;
+            } else {
+              screen.write(text);
+            }
+          },
+          raw: () => () {},
+          measure: () => screen.size,
+        );
+        final running = runHost(
+          TuiArgs.parse(['--host', binary, if (plain) '--plain']),
+          drive: drive,
+          workingDirectory: work.path,
+          environment: env,
+          includeParentEnvironment: false,
+          arguments: ['link', '--config', config.path],
+        );
+        String output() => plain ? printed.toString() : screen.lines.join('\n');
+        String viewport() =>
+            screen.lines.reversed.take(24).toList().reversed.join('\n');
+        Future<void> see(String text) => _until(
+          () => output().contains(text),
+          waitingFor: () => '$text in ${output()}',
+        );
+        void type(String text) => input.add(utf8.encode(text));
+        void line(String text) => type('$text${plain ? '\n' : '\r'}');
+        int occurrences(String text) => text.allMatches(output()).length;
+        try {
+          await see(tr('opened'));
+          line('Say first answer');
+          await _until(() => output().split('\n').contains('first answer'));
+          final gate = File('${work.path}/ready');
+          line(
+            'Steps Until ${gate.path} ;; Narrate hidden answer | after the tool ;; Permission',
+          );
+          if (!plain) {
+            await see('Working');
+            line('Say queued while waiting');
+            await see('1  Say queued while waiting');
+          }
+          line('/new');
+          await _until(() => occurrences(tr('opened')) == 2);
+          if (!plain) {
+            line('Say second before');
+            await _until(() => output().split('\n').contains('second before'));
+            type('unsent second draft');
+          }
+          await gate.writeAsString('');
+          await see('needs you. Open /sessions');
+          await see('1 needs you');
+          expect(output(), isNot(contains('\nhidden answer')));
+          if (plain) {
+            line('/sessions');
+          } else {
+            type('\x1bo');
+          }
+          await see('Needs you');
+          final list = plain ? output() : viewport();
+          expect(list, matches(RegExp(r'1 +.*Needs you[\s\S]*2 +.*Idle')));
+          if (!plain) {
+            type('\x1b');
+            await _until(
+              () =>
+                  viewport().contains('unsent second draft') &&
+                  !viewport().contains(tr('cmd_sessions')),
+              waitingFor: () => 'the draft outside the list in ${viewport()}',
+            );
+            type('\x1b[5~');
+            await _until(
+              () => viewport().contains('History 1'),
+              waitingFor: () => 'the history page in ${viewport()}',
+            );
+            type('\x1bo');
+            await _until(() => viewport().contains(tr('cmd_sessions')));
+            type('\x1b[B\r');
+          } else {
+            line('1');
+          }
+          await _until(
+            () => output().split('\n').contains('hidden answer'),
+            waitingFor: () => 'the background reply in ${output()}',
+          );
+          await see('${tr('permission')} · ');
+          if (!plain)
+            expect(viewport(), contains('1  Say queued while waiting'));
+          expect(occurrences('needs you. Open /sessions'), 1);
+          expect(bells, plain ? 0 : 1);
+          if (!plain) {
+            type('\x1bo');
+            await _until(() => viewport().contains(tr('cmd_sessions')));
+            type('3\r');
+          } else {
+            line('/sessions');
+            await _until(() => occurrences(tr('cmd_sessions')) == 2);
+            line('3');
+          }
+          if (!plain) {
+            await _until(
+              () =>
+                  viewport().startsWith(tr('cmd_close')) ||
+                  viewport().contains('\n${tr('cmd_close')}\n'),
+            );
+          }
+          line('1');
+          if (!plain) {
+            await _until(() => viewport().contains('History 1'));
+            type('\x1b');
+            await _until(() => viewport().contains('unsent second draft'));
+            type('\x03');
+            await _until(() => !viewport().contains('unsent second draft'));
+          } else {
+            await _until(
+              () => occurrences(tr('viewing', {'title': ''}).trim()) == 2,
+            );
+          }
+          line('Say second answer');
+          await _until(() => output().split('\n').contains('second answer'));
+          line('/close');
+          expect(await running, 0);
+          expect(
+            output().split('\n').where((line) => line == 'first answer'),
+            hasLength(1),
+          );
+        } finally {
+          await input.close();
+          await running;
+        }
+      });
+    }, skip: skip);
+  }
 
   test('a session begun in the terminal is listed by a second link', () async {
     await _withHost(host!, (env, work, binary, config) async {
@@ -244,10 +418,15 @@ Future<List<ListedSession>> _untilSessions(
   fail('the session was not listed');
 }
 
-Future<void> _until(bool Function() done) async {
+Future<void> _until(
+  bool Function() done, {
+  String Function()? waitingFor,
+}) async {
   final until = DateTime.now().add(const Duration(seconds: 30));
   while (!done()) {
-    if (DateTime.now().isAfter(until)) fail('timed out waiting');
+    if (DateTime.now().isAfter(until)) {
+      fail('timed out waiting ${waitingFor?.call() ?? ''}');
+    }
     await Future<void>.delayed(const Duration(milliseconds: 50));
   }
 }
@@ -283,13 +462,14 @@ Future<void> _withHost(
     Directory('${root.path}/$name').createSync();
   }
   final config = File('${root.path}/${Brand.configFile}');
+  final state = '${root.path}/agent-state.json';
   await config.writeAsString('''
 [host]
 link_idle_seconds = 2
 
 [host.agents.echo]
 program = ${jsonEncode(agent.path)}
-args = ["--scripted"]
+args = ["--scripted", ${jsonEncode('--state=$state')}]
 shared = true
 shared_idle_seconds = 1
 ''');

@@ -1,4 +1,4 @@
-/// A `canoa link` process: the host's frames with a length in front, and one [HostLink] for each name.
+/// A `canoa link` process: the host's frames with a length in front, and a [HostLink] for each stream.
 ///
 /// Only this library uses `dart:io`. The multiplexer is the `cabuya` package; what is added here is the length that
 /// `link` writes in front of each of its frames, and the words for the program ending.
@@ -98,7 +98,8 @@ final class ProgramLink {
 
   /// Waits until the last frame handed to the program has been accepted. Closing the input during a flush does not close it.
   final Future<void> Function() _settle;
-  final _streams = <String, _StreamLink>{};
+  final _streams = <_StreamLink>{};
+  final _opening = <String>{};
   var _closed = false;
 
   /// Completes with the sentence once the program has exited.
@@ -200,30 +201,33 @@ final class ProgramLink {
   }
 
   void _tell(String words, int code) {
-    for (final stream in _streams.values) {
+    for (final stream in _streams) {
       stream._programEnded(words, code);
     }
   }
 
   /// One stream whose protocol is [name]: `@control`, `@tools`, or an entry's name.
   ///
-  /// A name already open is not opened again. Closing the stream ends that link; the program stays.
-  Future<HostLink> open(String name) async {
+  /// Each agent conversation can have its own stream with [another] set.
+  /// Closing a stream ends that link. The program stays.
+  Future<HostLink> open(String name, {bool another = false}) async {
     if (_closed || _ended.isCompleted) {
       throw ProgramEnded(_ended.isCompleted ? await _ended.future : linkWords(_language, reason: 'done'));
     }
-    final existing = _streams[name];
-    if (existing != null && !existing._closed) {
+    if (!another && (_opening.contains(name) || _streams.any((stream) => stream.name == name))) {
       throw StateError('this link is already open');
     }
+    if (!another) _opening.add(name);
     final MuxStream stream;
     try {
       stream = await _mux.open(name);
     } on StreamEnded catch (error) {
       throw ProgramEnded(linkWords(_language, reason: error.reason, text: error.text), reason: error.reason);
+    } finally {
+      if (!another) _opening.remove(name);
     }
-    final link = _StreamLink(name, stream, _language);
-    _streams[name] = link;
+    final link = _StreamLink(name, stream, _language, _streams.remove);
+    _streams.add(link);
     return link;
   }
 
@@ -288,13 +292,14 @@ final class _FrameReader {
 }
 
 final class _StreamLink implements HostLink {
-  _StreamLink(this.name, this._stream, this._language) {
+  _StreamLink(this.name, this._stream, this._language, this._forget) {
     unawaited(_pump());
   }
 
   final String name;
   final MuxStream _stream;
   final String _language;
+  final void Function(_StreamLink) _forget;
   final _messages = StreamController<String>();
   var _closed = false;
   String? _words;
@@ -348,6 +353,7 @@ final class _StreamLink implements HostLink {
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
+    _forget(this);
     _stream.close();
     if (!_messages.isClosed) await _messages.close();
   }

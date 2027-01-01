@@ -62,7 +62,7 @@ class SessionTabStrip extends StatelessWidget {
       _ => null,
     };
     if (mark == null) return null;
-    return TabMark(label: state.word, icon: mark.$1, color: mark.$2, urgency: RowState.values.length - state.index);
+    return TabMark(label: state.word(AppText.of(context)), icon: mark.$1, color: mark.$2, urgency: RowState.values.length - state.index);
   }
 
   @override

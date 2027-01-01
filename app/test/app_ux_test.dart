@@ -125,7 +125,7 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.text(rowStateOf(session).word), findsOneWidget);
+    expect(find.text(rowStateOf(session).word(AppText.english)), findsOneWidget);
     expect(find.text('connected'), findsNothing);
     expect(find.textContaining('Remote sessions require verified peer authentication'), findsNothing);
 
