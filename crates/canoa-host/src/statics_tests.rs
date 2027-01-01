@@ -165,6 +165,7 @@ const ALLOWED: &[(&str, &str)] = &[
     ("secrets/bundled.rs", "static BUNDLE:"),
     // A test-only stand-in safe, keyed by tag so two hosts in one process do not share an unlock
     ("secrets/safe.rs", "static SAFES:"),
+    ("sources.rs", "static SAID:"),
     ("sources.rs", "static VERIFIED:"),
     ("sources.rs", "static VERIFY_COPIES:"),
     // Process-wide fork/exec FD inheritance guard & detached starter handle

@@ -153,6 +153,9 @@ impl core::fmt::Debug for Outcome {
 /// One sign-in, as `accounts/add`, `accounts/login`, `accounts/sign_ins` and `accounts/sign_in` carry it.
 #[derive(Clone, Serialize)]
 pub(crate) struct Row {
+    /// Who started it, which decides the links it is sent on. Never on the wire.
+    #[serde(skip)]
+    starter: String,
     pub id: String,
     /// Counts the rows made, so that of two rows of a sign-in the larger is the later.
     pub revision: u64,
@@ -252,8 +255,6 @@ struct Run {
     asker: Option<Asker>,
     sealing: Option<Asked>,
     ended_at: Option<Instant>,
-    /// The starter has been shown the outcome, on a list or a watch.
-    read: bool,
     unwatched_since: Option<Instant>,
 }
 
@@ -264,6 +265,7 @@ impl Run {
 
     fn row(&self) -> Row {
         Row {
+            starter: self.starter.clone(),
             id: self.id.clone(),
             revision: self.revision,
             provider: self.provider.clone(),
@@ -404,7 +406,6 @@ impl SignIns {
                         asker,
                         sealing: None,
                         ended_at: None,
-                        read: false,
                         unwatched_since: (!watched_now).then(Instant::now),
                     };
                     run.touch();
@@ -428,7 +429,7 @@ impl SignIns {
         row
     }
 
-    /// The sign-ins `caller` may see. An ended one the starter is shown, and is not watching, leaves the list.
+    /// The sign-ins `caller` may see. An ended one its starter is shown while nobody watches leaves the list.
     pub(crate) fn list(&self, caller: &Caller, watching: bool) -> Vec<Row> {
         let mut list = locked(&self.inner.list);
         self.sweep(&mut list);
@@ -438,11 +439,12 @@ impl SignIns {
             if !sees(caller, &run.starter) {
                 continue;
             }
-            if run.state.ended() && caller.owner() == run.starter {
-                run.read = true;
-                if !watching && !self.inner.watched(&run.starter) {
-                    drop_ids.push(run.id.clone());
-                }
+            if run.state.ended()
+                && caller.owner() == run.starter
+                && !watching
+                && !self.inner.watched(&run.starter)
+            {
+                drop_ids.push(run.id.clone());
             }
             rows.push(run.row());
         }
@@ -813,8 +815,8 @@ impl Interaction for Front {
 pub(crate) struct Watch {
     inbox: Inbox<Row>,
     eye: Mutex<Option<Arc<AtomicBool>>>,
-    /// Who is watching, so an ended row this link is about to be shown counts as read by its starter.
-    starter: Mutex<Option<String>>,
+    /// Who is watching: a row they could not list is not sent to them.
+    caller: Mutex<Option<Caller>>,
     sign_ins: Mutex<Option<Arc<Inner>>>,
 }
 
@@ -832,7 +834,7 @@ impl Watch {
                     starter: caller.owner().to_owned(),
                 });
                 *eye = Some(alive);
-                *locked(&self.starter) = Some(caller.owner().to_owned());
+                *locked(&self.caller) = Some(caller.clone());
                 *locked(&self.sign_ins) = Some(Arc::clone(&sign_ins.inner));
             }
         }
@@ -847,22 +849,13 @@ impl Watch {
 
     /// The `accounts/sign_in` notifications waiting to be written, the latest row of each sign-in once.
     pub(crate) fn pending(&self) -> Vec<Vec<u8>> {
-        let rows = self.inbox.drain(|row| row.id.clone());
-        if let (Some(starter), Some(inner)) = (
-            locked(&self.starter).clone(),
-            locked(&self.sign_ins).as_ref(),
-        ) {
-            let mut list = locked(&inner.list);
-            for row in &rows {
-                if row.state.ended()
-                    && let Some(run) = list.runs.iter_mut().find(|run| run.id == row.id)
-                    && run.starter == starter
-                {
-                    run.read = true;
-                }
-            }
-        }
-        rows.into_iter()
+        let Some(caller) = locked(&self.caller).clone() else {
+            return Vec::new();
+        };
+        self.inbox
+            .drain(|row| row.id.clone())
+            .into_iter()
+            .filter(|row| sees(&caller, &row.starter))
             .filter_map(|sign_in| {
                 serde_json::to_vec(&Notification::new(
                     "accounts/sign_in",
@@ -1122,6 +1115,30 @@ mod tests {
         watch.start(&sign_ins, &owner());
         drop(watch);
         until(&sign_ins, &row.id, State::Cancelled);
+    }
+
+    #[test]
+    fn a_watch_is_sent_only_the_sign_ins_its_caller_may_list() {
+        let sign_ins = SignIns::new();
+        let watches = [owner(), peer("first"), peer("second")].map(|caller| {
+            let watch = Watch::default();
+            watch.start(&sign_ins, &caller);
+            watch
+        });
+        let row = sign_ins.start(
+            &peer("first"),
+            New {
+                provider: "test".to_owned(),
+                name: "work".to_owned(),
+                method: None,
+                again: false,
+            },
+            None,
+            |_| Ok(added("work")),
+        );
+        until(&sign_ins, &row.id, State::Done);
+        let [person, starter, other] = watches.map(|watch| watch.pending().len());
+        assert_eq!((person, starter, other), (1, 1, 0));
     }
 
     #[test]

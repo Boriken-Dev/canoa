@@ -151,6 +151,21 @@ fn copies_verified() -> bool {
     VERIFY_COPIES.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// The lines [`say_once`] has logged.
+static SAID: std::sync::Mutex<std::collections::BTreeSet<String>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
+
+/// Logs `line` the first time: the list of sources is made again for every page and account that asks for it.
+fn say_once(line: String) {
+    let mut said = SAID
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if !said.contains(&line) {
+        tracing::info!("{line}");
+        said.insert(line);
+    }
+}
+
 /// Process-wide cache of managed runtime copies already integrity-verified for a `(dir_stamp, bin_stamp, path, program)`.
 static VERIFIED: std::sync::Mutex<Vec<Stamp>> = std::sync::Mutex::new(Vec::new());
 
@@ -460,11 +475,10 @@ fn sources_in(
         .filter(|entry| {
             let taken = config.entries.iter().any(|each| each.name == entry.name);
             if taken {
-                tracing::info!(
+                say_once(format!(
                     "agents.{} is also host.agents.{}, which is served; the command is not",
-                    entry.name,
-                    entry.name
-                );
+                    entry.name, entry.name
+                ));
             }
             !taken
         })
@@ -488,10 +502,10 @@ fn sources_in(
         .filter(|preset| {
             let taken = config.entries.iter().any(|entry| entry.name == preset.name);
             if taken {
-                tracing::info!(
+                say_once(format!(
                     "host.agents.{} is {CONFIG_FILE}'s own, so the built-in source of that name is not served",
                     preset.name
-                );
+                ));
             }
             !taken
         })
