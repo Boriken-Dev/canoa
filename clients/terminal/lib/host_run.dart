@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:canoa_client/acp/hub_wire.dart';
 import 'package:canoa_client/control/control_client.dart';
 import 'package:canoa_client/control/program_link.dart';
 import 'package:caney_tui/caney_tui.dart';
@@ -157,6 +158,7 @@ Future<({ListedSession? session, bool quit})> _resume(TuiArgs args, List<ListedS
 Future<int> _conversation({required bool plain, required Future<LinkedChat> Function() open}) async {
   LinkedChat? chat;
   Conversation? conversation;
+  StreamSubscription<HubEvent>? answers;
   Object? failure;
   var left = false;
   var ending = 0;
@@ -232,7 +234,9 @@ Future<int> _conversation({required bool plain, required Future<LinkedChat> Func
           return;
         }
         chat = opened;
-        conversation = Conversation(opened.session);
+        final shown = Conversation(opened.session);
+        conversation = shown;
+        answers = watchAnswers(opened, shown.note);
         opened.session.addListener(program.redraw);
         program.redraw();
       } catch (error) {
@@ -240,6 +244,7 @@ Future<int> _conversation({required bool plain, required Future<LinkedChat> Func
       }
     },
   );
+  await answers?.cancel();
   final opened = chat;
   if (opened != null) {
     try {

@@ -298,3 +298,30 @@ Future<LinkedChat> _open(
   session.permissionMeta = (request, decision, by) => hub.answerMeta();
   return LinkedChat(link, control, store, session, connection, hub, raw);
 }
+
+/// Closes a permission another window answered, and says so through [say]. One answered here is already settled, so it is not said again.
+StreamSubscription<HubEvent> watchAnswers(LinkedChat chat, void Function(String line) say) {
+  return chat.hub.events.listen((event) {
+    final String? tool = switch (event) {
+      HubClosed(:final toolCallId) => toolCallId,
+      HubApproved(:final toolCallId) => toolCallId,
+      _ => null,
+    };
+    if (event is! HubClosed && event is! HubApproved) return;
+    final pending = chat.session.pendingPermissions;
+    PermissionQuestion? question;
+    if (tool != null) {
+      for (final one in pending) {
+        if (one.toolCallId == tool) {
+          question = one;
+          break;
+        }
+      }
+    } else if (pending.length == 1) {
+      question = pending.single;
+    }
+    if (question != null && chat.session.withdraw(question, Withdrawal.elsewhere)) {
+      say(tr('elsewhere'));
+    }
+  });
+}

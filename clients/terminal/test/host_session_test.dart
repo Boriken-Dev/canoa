@@ -9,6 +9,7 @@ import 'dart:io';
 import 'package:canoa_client/brand.dart';
 import 'package:canoa_client/control/control_client.dart';
 import 'package:canoa_client/control/program_link.dart';
+import 'package:canoa_terminal/chat.dart';
 import 'package:canoa_terminal/host_session.dart';
 import 'package:test/test.dart';
 
@@ -35,6 +36,48 @@ void main() {
         expect(listed.first.sessionId, id, reason: 'newest first');
         expect(listed.first.entry, 'echo');
         await chat.close();
+      } finally {
+        await second.link.close();
+        await first.link.close();
+      }
+    });
+  }, skip: skip);
+
+  test('the first answer settles', () async {
+    await _withHost(host!, (env, work, binary, config) async {
+      final first = await _open(binary, work, env, config);
+      final second = await _open(binary, work, env, config);
+      try {
+        final asked = await openEntry(
+          link: first.link,
+          control: first.control,
+          entry: 'echo',
+          cwd: work.absolute.path,
+        );
+        final id = asked.session.sessionId;
+        expect(id, isNotNull);
+        final other = await openEntry(
+          link: second.link,
+          control: second.control,
+          entry: 'echo',
+          cwd: work.absolute.path,
+          resumeId: id,
+        );
+        final lines = <String>[];
+        final watch = watchAnswers(other, lines.add);
+        final sent = asked.session.send('Permission');
+        await _until(
+          () => asked.session.pendingPermissions.isNotEmpty && other.session.pendingPermissions.isNotEmpty,
+        );
+        expect(asked.session.choosePermission(asked.session.pendingPermissions.first.options.first), isTrue);
+        await _until(() => lines.isNotEmpty && other.session.pendingPermissions.isEmpty);
+        expect(lines, [tr('elsewhere')]);
+        expect(other.session.pendingPermissions, isEmpty);
+        await sent;
+        await _until(() => asked.session.messages.any((message) => message.text == 'allowed'));
+        await watch.cancel();
+        await asked.close();
+        await other.close();
       } finally {
         await second.link.close();
         await first.link.close();

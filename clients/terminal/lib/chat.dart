@@ -222,6 +222,16 @@ class Conversation {
   final _asked = Stopwatch();
   void Function(Iterable<Line> finished, Iterable<Line> live)? _paint;
 
+  /// Lines of ours, each painted into the history once.
+  final _said = <Line>[];
+  var _noted = 0;
+
+  /// A line of ours, such as a permission that was answered in another window.
+  void note(String text) {
+    _said.add([Span(disclose(text))]);
+    _repaint();
+  }
+
   Iterable<Line> _message(ChatMessage m) sync* {
     if (m.tool case final tool?) {
       yield [
@@ -346,6 +356,10 @@ class Conversation {
       for (final entry in session.plan) {
         live.add([Span('${_plan[entry.status]} ${entry.content}')]);
       }
+    }
+    if (_noted < _said.length) {
+      fixed.addAll(_said.skip(_noted));
+      _noted = _said.length;
     }
     final pending = session.pendingPermissions.firstOrNull;
     if (_question != pending) {
