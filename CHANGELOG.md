@@ -814,6 +814,8 @@ The terminal chat prints plain lines when you pass `--plain`, when TERM is dumb,
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- **A slow release list no longer reads as a download source that does not answer.** The check before an install gives the publisher's list and the files five seconds each, where both shared one wait.
+- Two settings of a network route, the ones about its login's password, are in Spanish again for a Spanish reader.
 - A mail account or vault setting whose form marks it write-only is now kept and hidden as a secret, as one marked sensitive already was.
 - **A press on a switch's words in Settings turns it over**, as a press on the switch does.
 - **Helper programs leave by the network's proxy too.** A program started to read an account's usage, list its models, renew it or serve its gateway is given the proxy of the account's route, or the system's; on Windows, and for commands that run no host, it was given none.

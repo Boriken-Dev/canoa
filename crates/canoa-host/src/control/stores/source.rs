@@ -19,7 +19,7 @@ use crate::control::params::{read, reply};
 use crate::control::typed_wire::Typed;
 use crate::store::tools::LocalTools;
 
-/// How long a check waits, in all, before it says nothing answered.
+/// How long a check waits for the list of an install's files, and again for the files, before it says nothing answered.
 const WAIT: Duration = Duration::from_secs(5);
 /// How long a place that answered is taken at its word, so reopening an offer asks nobody.
 const KEPT_FOR: Duration = Duration::from_secs(60);
@@ -30,7 +30,7 @@ const PLACES: usize = 3;
 pub(crate) const REACHED: &str = "reached";
 /// The place answered with a refusal, or the request to it failed.
 pub(crate) const FAILED: &str = "failed";
-/// Nothing was heard within [`WAIT`].
+/// Nothing was heard within a [`WAIT`].
 pub(crate) const NO_ANSWER: &str = "no_answer";
 /// There is nothing to ask: the offer fetches no file.
 pub(crate) const UNKNOWN: &str = "unknown";
@@ -146,19 +146,37 @@ fn ask(tools: &LocalTools, uris: &[String]) -> SourceCheck {
     }
 }
 
-/// Runs `check` on a thread of its own and waits [`WAIT`] for it: a place that says nothing holds no request open.
-fn within(check: impl FnOnce() -> SourceCheck + Send + 'static) -> SourceCheck {
+/// What a check's thread says to the one that waits for it.
+enum Heard {
+    /// The files to ask for are known; they have a [`WAIT`] of their own.
+    Listed,
+    Answer(SourceCheck),
+}
+
+/// Runs `check` on a thread of its own and waits [`WAIT`] for it, and again once it has said the files are listed: a place that
+/// says nothing holds no request open.
+fn within(check: impl FnOnce(&dyn Fn()) -> SourceCheck + Send + 'static) -> SourceCheck {
     let (send, receive) = mpsc::channel();
+    let began = Instant::now();
     let started = std::thread::Builder::new()
         .name("source-check".into())
-        .spawn(move || drop(send.send(check())));
-    match started {
-        Ok(_) => receive.recv_timeout(WAIT).unwrap_or_else(|_| {
-            let mut none = SourceCheck::new(NO_ANSWER);
-            none.seconds = Some(WAIT.as_secs());
-            none
-        }),
-        Err(error) => SourceCheck::new(UNKNOWN).because(error.to_string()),
+        .spawn(move || {
+            let answer = check(&|| drop(send.send(Heard::Listed)));
+            drop(send.send(Heard::Answer(answer)));
+        });
+    if let Err(error) = started {
+        return SourceCheck::new(UNKNOWN).because(error.to_string());
+    }
+    loop {
+        match receive.recv_timeout(WAIT) {
+            Ok(Heard::Listed) => {}
+            Ok(Heard::Answer(answer)) => return answer,
+            Err(_) => {
+                let mut none = SourceCheck::new(NO_ANSWER);
+                none.seconds = Some(began.elapsed().as_secs());
+                return none;
+            }
+        }
     }
 }
 
@@ -195,7 +213,7 @@ impl Stores {
         let (provider, store) = self.store_named(provider)?;
         let programs = Arc::clone(&self.programs);
         let key = provider.clone();
-        let check: Check = Box::new(move || {
+        let check: Check = Box::new(move |listed| {
             let info = match store.describe() {
                 Ok(info) => info,
                 Err(why) => return SourceCheck::new(UNKNOWN).because(why.message()),
@@ -207,6 +225,7 @@ impl Stores {
                     Ok(plan) => uris = plan.downloads.into_iter().map(|file| file.uri).collect(),
                     Err(why) => return SourceCheck::new(FAILED).because(why.to_string()),
                 }
+                listed();
             }
             ask(&programs.tools_within(&info, WAIT), &uris)
         });
@@ -243,12 +262,12 @@ impl Stores {
         let tools = self.programs.tools_for(&endpoints, WAIT);
         Ok((
             format!("{}/{model}", held.type_id),
-            Box::new(move || ask(&tools, &uris)),
+            Box::new(move |_| ask(&tools, &uris)),
         ))
     }
 }
 
-type Check = Box<dyn FnOnce() -> SourceCheck + Send>;
+type Check = Box<dyn FnOnce(&dyn Fn()) -> SourceCheck + Send>;
 
 #[cfg(test)]
 mod tests {
@@ -266,11 +285,23 @@ mod tests {
     #[test]
     fn a_check_that_says_nothing_in_time_is_no_answer() {
         let (_hold, held) = mpsc::channel::<()>();
-        let answer = within(move || {
+        let answer = within(move |_| {
             let _ = held.recv();
             SourceCheck::new(REACHED)
         });
         assert_eq!(answer.state, NO_ANSWER);
-        assert_eq!(answer.seconds, Some(WAIT.as_secs()));
+        assert!(answer.seconds >= Some(WAIT.as_secs()));
+    }
+
+    #[test]
+    fn a_slow_list_leaves_the_files_their_own_wait() {
+        let most = WAIT * 7 / 10;
+        let answer = within(move |listed| {
+            std::thread::sleep(most);
+            listed();
+            std::thread::sleep(most);
+            SourceCheck::new(REACHED)
+        });
+        assert_eq!(answer.state, REACHED);
     }
 }

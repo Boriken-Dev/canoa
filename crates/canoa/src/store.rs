@@ -192,7 +192,8 @@ pub struct StoreInfo {
     #[map(default)]
     pub services: Vec<String>,
     /// Where an install fetches from, for the host to say whether it answers before the person presses Install. Each is in
-    /// `endpoints`. None has the host ask for the files of the plan an install would be, which reads the publisher's list.
+    /// `endpoints`. None has the host ask for the files of the plan an install would be, which reads the publisher's list: what a
+    /// store whose catalogs the person can point elsewhere leaves it at, since an address named here would not follow them.
     #[map(default)]
     pub sources: Vec<Source>,
     /// What the program's store calls its catalogs and the ones its extension registers for it: where its releases are listed
