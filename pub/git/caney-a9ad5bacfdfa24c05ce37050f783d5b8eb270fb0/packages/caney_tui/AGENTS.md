@@ -217,10 +217,11 @@ final class TerminalProgram {
   TerminalProgram({
     required void Function(ProgramScreen screen) draw,
     required FutureOr<void> Function(Stroke stroke) press,
+    FutureOr<void> Function()? inputEnded,
     List<Line> Function(Object? error)? farewell,
     bool plain = false,
   });
-  TerminalProgram.drive(TerminalDrive drive, {draw, press, farewell, bool plain = false});
+  TerminalProgram.drive(TerminalDrive drive, {draw, press, inputEnded, farewell, bool plain = false});
   void redraw();
   void leave([int code = 0]);
   Future<T> suspend<T>(FutureOr<T> Function() work);
@@ -245,6 +246,7 @@ exit(await program.run(start: () async {}));   // redraw() and leave([code]) fro
 - The real console is raw, with bracketed paste, for the run, and the modes and the screen are put back however it ends, before a read that may never end is waited on. That wait is given up after 200 ms. `TerminalProgram.drive` stands in for the console, so a test never touches a real one. The Windows size poll (there is no resize signal) runs only for the real console, every 150 ms.
 - **`redraw`** paints on the next frame, at most once per frame (16 ms). The first paint is immediate, and so is a resize whose size changed. A resize that is not a terminal, or a plain run, is not watched.
 - **`press`** runs for each stroke. After it finishes, a frame is scheduled. A throw, sync or async, ends with code 1. **`leave`** ends with `code`; the first call wins, so a throw after it does not replace the code. What was not painted yet is painted first, so a line finished in the press that leaves is not lost; a stroke still waiting is dropped. **The end of the input** leaves with 0 once `start` and every press begun have finished, so a piped question gets its answer.
+- **`inputEnded`** is called once no stroke can come any more (lines piped in and done, a terminal that closed), after the last one was given to `press`, whether that has finished or not, and it may come before `start` is done. A question still open, or asked later, has no one to answer it: without this a press that waits for an answer keeps the program for ever. Refuse it, remember it for the next, and `leave(2)` or let what is running finish: the run waits for `inputEnded` too, then leaves with 0.
 - Ctrl+C (the interrupt signal) is delivered as `Chord('C', control: true)`. The app decides. It does not end the run by itself. Where the system has them, the terminate and hang-up signals call `leave()` with 0. They are not watched on Windows.
 - **`suspend`** gives the terminal to another program, an editor for example, and takes it back when `work` is done, whether it returned or threw: `await program.suspend(() async => (await Process.start(editor, [path], mode: ProcessStartMode.inheritStdio)).exitCode)`. Before `work` the live lines are off the screen, the modes are as before `run`, and nothing reads the keys. Meanwhile nothing is painted, a stroke already read waits, and an interrupt is the other program's alone. Afterwards the size is measured again and a frame painted. A `leave` or an error meanwhile ends `run` once `work` is done; a terminate or hang-up signal ends it at once, and the screen and modes are left to the other program. A `StateError` when it is not running or given away already. It may be called from `press`. In plain mode too; a line the person has half typed is then still this program's.
 - **Focus**: a raw run asks the terminal to say when its window comes to the front and leaves it (`CSI ?1004`), and each is a `Stroke` whose `focus` is true or false. Until the first one the app does not know: not every terminal says it. `InputLine`, `Choice`, `PickList` and `KeyTable` do nothing with it.

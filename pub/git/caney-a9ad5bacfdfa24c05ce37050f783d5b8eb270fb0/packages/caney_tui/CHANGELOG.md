@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `TerminalProgram(inputEnded:)`: called once no stroke can come any more, so that a question nobody can answer is refused.
 - `diffLines` and `DiffWords`: two texts compared, or a unified diff, as lines to say yes to. `Style.added`, `addedPart`, `removed` and
   `removedPart`.
 - A line that begins with `│ ` keeps its bar on every row it wraps to.

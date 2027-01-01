@@ -74,11 +74,13 @@ class Rig {
   TerminalProgram program({
     void Function(ProgramScreen screen)? draw,
     FutureOr<void> Function(Stroke stroke)? press,
+    FutureOr<void> Function()? inputEnded,
     List<Line> Function(Object? error)? farewell,
     bool plain = false,
   }) => TerminalProgram.drive(
     drive,
     plain: plain,
+    inputEnded: inputEnded,
     farewell: farewell,
     draw: draw ?? (screen) => screen.draw(const [], const []),
     press: press ?? seen.add,
@@ -127,6 +129,58 @@ void main() {
       expect(rig.order, ['raw', 'restore', 'cancel']);
     },
   );
+
+  for (final plain in [true, false]) {
+    test('a question nobody can answer is refused, plain=$plain', () async {
+      final rig = Rig();
+      final answer = Completer<void>();
+      final said = <String>[];
+      late final TerminalProgram program;
+      program = rig.program(
+        plain: plain,
+        press: (stroke) {
+          said.add(stroke.chord?.key ?? stroke.text);
+          return answer.future;
+        },
+        inputEnded: () {
+          said.add('ended');
+          program.leave(2);
+          answer.complete();
+        },
+      );
+      final pending = program.run();
+      rig.input.add(utf8.encode(plain ? 'hi\n' : 'h'));
+      unawaited(rig.input.close());
+      expect(await pending, 2);
+      expect(said, [
+        if (plain) ...['hi', 'Enter'] else 'h',
+        'ended',
+      ]);
+    });
+  }
+
+  test('the run waits for inputEnded, and then leaves with 0', () async {
+    final rig = Rig();
+    var ends = 0;
+    final work = Completer<void>();
+    final pending = rig
+        .program(
+          inputEnded: () {
+            ends++;
+            return work.future;
+          },
+        )
+        .run();
+    var done = false;
+    unawaited(pending.then((_) => done = true));
+    await rig.input.close();
+    await until(() => ends == 1);
+    await until(() => done);
+    expect(done, isFalse);
+    work.complete();
+    expect(await pending, 0);
+    expect(ends, 1);
+  });
 
   test('the input can stay open', () async {
     final rig = Rig();

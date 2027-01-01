@@ -69,31 +69,35 @@ final class TerminalDrive {
 
 /// A program in a terminal: raw input, a screen, and the modes put back however it ends.
 ///
-/// [draw] paints one frame. [press] takes one stroke and may be async. [farewell] is the last
-/// lines; with none, an error is its own first line, cleaned, and a clean exit adds nothing.
+/// [draw] paints one frame. [press] takes one stroke and may be async. [inputEnded] is called once
+/// no stroke can come any more, after the last was given to [press]: a question still open, or asked
+/// later, will have no answer. [farewell] is the last lines; with none, an error is its own first line, cleaned, and a clean exit adds nothing.
 /// [plain] asks for plain lines. An output that is not a terminal, and `TERM=dumb`, are plain
 /// whatever [plain] says. [run] returns the exit code and does not call `exit`.
 final class TerminalProgram {
   TerminalProgram({
     required void Function(ProgramScreen screen) draw,
     required FutureOr<void> Function(Stroke stroke) press,
+    FutureOr<void> Function()? inputEnded,
     List<Line> Function(Object? error)? farewell,
     bool plain = false,
-  }) : this._(null, draw, press, farewell, plain);
+  }) : this._(null, draw, press, inputEnded, farewell, plain);
 
   /// [drive] stands in for the console, so a test never touches the real one.
   TerminalProgram.drive(
     TerminalDrive drive, {
     required void Function(ProgramScreen screen) draw,
     required FutureOr<void> Function(Stroke stroke) press,
+    FutureOr<void> Function()? inputEnded,
     List<Line> Function(Object? error)? farewell,
     bool plain = false,
-  }) : this._(drive, draw, press, farewell, plain);
+  }) : this._(drive, draw, press, inputEnded, farewell, plain);
 
   TerminalProgram._(
     this._given,
     this._draw,
     this._press,
+    this._inputEndedCall,
     this._farewell,
     this._plainAsked,
   );
@@ -101,6 +105,7 @@ final class TerminalProgram {
   final TerminalDrive? _given;
   final void Function(ProgramScreen screen) _draw;
   final FutureOr<void> Function(Stroke stroke) _press;
+  final FutureOr<void> Function()? _inputEndedCall;
   final List<Line> Function(Object? error)? _farewell;
   final bool _plainAsked;
 
@@ -398,7 +403,9 @@ final class TerminalProgram {
           ];
   }
 
-  void _deliver(Stroke stroke) {
+  void _deliver(Stroke stroke) => _handle(() => _press(stroke));
+
+  void _handle(FutureOr<void> Function() work) {
     if (_ended) return;
     _working++;
     unawaited(
@@ -408,7 +415,7 @@ final class TerminalProgram {
             }
             if (_ended) return;
             _stale = true;
-            await _press(stroke);
+            await work();
           })
           .then<void>((_) {
             redraw();
@@ -427,6 +434,7 @@ final class TerminalProgram {
 
   void _inputDone() {
     _inputEnded = true;
+    if (_inputEndedCall case final call?) _handle(call);
     if (_working == 0) _end(0);
   }
 
