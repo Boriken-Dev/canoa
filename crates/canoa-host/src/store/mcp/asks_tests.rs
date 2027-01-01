@@ -15,7 +15,8 @@ use crate::services::standin::kept_over;
 const ASKS: &str = "canoa-asks";
 
 fn home(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("canoa-host-asks-{}-{name}", std::process::id()));
+    let dir = crate::test_isolation::temp_dir()
+        .join(format!("canoa-host-asks-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     dir
 }

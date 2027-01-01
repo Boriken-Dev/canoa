@@ -699,7 +699,8 @@ fn rig_hosted<A: Accounts + 'static>(
 ) -> Rig<A> {
     static COUNT: AtomicUsize = AtomicUsize::new(0);
     let id = COUNT.fetch_add(1, Ordering::SeqCst);
-    let base = std::env::temp_dir().join(format!("canoa-portal-{}-{id}", std::process::id()));
+    let base =
+        crate::test_isolation::temp_dir().join(format!("canoa-portal-{}-{id}", std::process::id()));
     let dir = base.join("run");
     let root = base.join("site");
     let sock = base.join("front").join("portal.sock");
@@ -1943,7 +1944,8 @@ fn start_of(name: &str, uid: u32) -> Start {
 
 #[test]
 fn the_unit_controller_runs_a_host_for_the_persons_own_account_and_says_where_and_who() {
-    let dir = std::env::temp_dir().join(format!("canoa-portal-link-{}", std::process::id()));
+    let dir =
+        crate::test_isolation::temp_dir().join(format!("canoa-portal-link-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let script = dir.join("systemctl");
     std::fs::write(&script, "#!/bin/sh\nexit 0\n").unwrap();
@@ -2008,7 +2010,8 @@ fn the_unit_controller_runs_a_host_for_the_persons_own_account_and_says_where_an
 
 #[test]
 fn start_and_stop_never_wait_for_a_password() {
-    let dir = std::env::temp_dir().join(format!("canoa-portal-words-{}", std::process::id()));
+    let dir = crate::test_isolation::temp_dir()
+        .join(format!("canoa-portal-words-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let script = dir.join("systemctl");
     std::fs::write(&script, "#!/bin/sh\necho \"$@\" > \"$0.said\"\n").unwrap();
@@ -2040,7 +2043,8 @@ fn start_and_stop_never_wait_for_a_password() {
 
 #[test]
 fn the_running_hosts_are_the_users_named_in_the_units_systemctl_lists() {
-    let dir = std::env::temp_dir().join(format!("canoa-portal-ctl-{}", std::process::id()));
+    let dir =
+        crate::test_isolation::temp_dir().join(format!("canoa-portal-ctl-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let script = dir.join("systemctl");
     std::fs::write(
@@ -2083,7 +2087,8 @@ fn a_portal_with_no_site_or_a_site_without_an_index_does_not_start() {
         Arc::new(Systemd::new()),
     );
     assert!(matches!(none, Err(PortalError::Site(_))));
-    let empty = std::env::temp_dir().join(format!("canoa-portal-empty-{}", std::process::id()));
+    let empty = crate::test_isolation::temp_dir()
+        .join(format!("canoa-portal-empty-{}", std::process::id()));
     std::fs::create_dir_all(&empty).unwrap();
     let settings = Settings {
         site: Some(empty.clone()),
@@ -2228,7 +2233,8 @@ fn a_request_waits_while_the_directory_cannot_say_and_the_session_ends_only_when
 
 #[test]
 fn a_call_to_systemctl_that_never_ends_is_ended() {
-    let dir = std::env::temp_dir().join(format!("canoa-portal-slow-{}", std::process::id()));
+    let dir =
+        crate::test_isolation::temp_dir().join(format!("canoa-portal-slow-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let script = dir.join("systemctl");
     std::fs::write(&script, "#!/bin/sh\nexec sleep 30\n").unwrap();
@@ -2492,7 +2498,8 @@ fn the_pages_carry_the_builds_brand() {
 
 #[test]
 fn a_brand_file_changes_the_name_the_mark_and_the_accent() {
-    let base = std::env::temp_dir().join(format!("canoa-portal-brand-{}", std::process::id()));
+    let base = crate::test_isolation::temp_dir()
+        .join(format!("canoa-portal-brand-{}", std::process::id()));
     std::fs::create_dir_all(base.join("art")).unwrap();
     std::fs::write(
         base.join("brand.json"),
@@ -2520,7 +2527,8 @@ fn a_brand_file_changes_the_name_the_mark_and_the_accent() {
 
 #[test]
 fn a_brand_file_that_cannot_be_read_stops_the_portal_binding() {
-    let base = std::env::temp_dir().join(format!("canoa-portal-brand-bad-{}", std::process::id()));
+    let base = crate::test_isolation::temp_dir()
+        .join(format!("canoa-portal-brand-bad-{}", std::process::id()));
     std::fs::create_dir_all(&base).unwrap();
     let write = |json: &str| {
         std::fs::write(base.join("brand.json"), json).unwrap();
@@ -3356,7 +3364,8 @@ fn session(path: &str, bus: Option<&str>, words: &[&str]) -> std::process::Outpu
 /// A folder of this test's own with `programs` in it, each a script whose body is the text given, and the symbolic links to the
 /// system's `sh` that scripts run under.
 fn programs(name: &str, programs: &[(&str, &str)]) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("canoa-session-{name}-{}", std::process::id()));
+    let dir = crate::test_isolation::temp_dir()
+        .join(format!("canoa-session-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::os::unix::fs::symlink("/bin/sh", dir.join("sh")).unwrap();

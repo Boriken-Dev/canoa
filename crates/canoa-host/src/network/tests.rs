@@ -34,7 +34,7 @@ impl Dir {
         let mut nonce = [0u8; 4];
         getrandom::fill(&mut nonce).expect("random");
         let hex: String = data_encoding::HEXLOWER.encode(&nonce);
-        let path = std::env::temp_dir().join(format!("canoa-net-{name}-{hex}"));
+        let path = crate::test_isolation::temp_dir().join(format!("canoa-net-{name}-{hex}"));
         fs::create_dir_all(&path).expect("a directory");
         Self(path)
     }

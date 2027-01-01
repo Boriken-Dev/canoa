@@ -1313,7 +1313,8 @@ mod tests {
 
     #[test]
     fn the_introduction_says_what_holds_the_host_and_how_long_nothing_has() {
-        let dir = std::env::temp_dir().join(format!("canoa-activity-{}", std::process::id()));
+        let dir = crate::test_isolation::temp_dir()
+            .join(format!("canoa-activity-{}", std::process::id()));
         let host = stand(&dir);
         std::thread::sleep(core::time::Duration::from_millis(40));
         let idle = activity_of(host.introduction.answer(IntroductionRequest::Activity));
@@ -1338,7 +1339,8 @@ mod tests {
 
     #[test]
     fn a_request_of_the_portal_counts_as_a_use_of_the_host_and_asking_for_activity_does_not() {
-        let dir = std::env::temp_dir().join(format!("canoa-touch-{}", std::process::id()));
+        let dir =
+            crate::test_isolation::temp_dir().join(format!("canoa-touch-{}", std::process::id()));
         let host = stand(&dir);
         std::thread::sleep(core::time::Duration::from_millis(80));
         host.introduction.answer(IntroductionRequest::Activity);
@@ -1434,7 +1436,8 @@ mod tests {
     ) {
         use coqui_transport::Channel as _;
         use coqui_transport_pipe::{Listener, PipeName};
-        let dir = std::env::temp_dir().join(format!("canoa-link-{tag}-{}", std::process::id()));
+        let dir = crate::test_isolation::temp_dir()
+            .join(format!("canoa-link-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join(super::ENTRIES)).expect("made");
         let stopped = Arc::new(AtomicBool::new(false));
@@ -1982,7 +1985,8 @@ mod tests {
 
     /// The host's own `link.sock`, made for the portal's user id `uid`, with the stand-in introduction behind it.
     fn socket_linked(tag: &str, uid: u32) -> (std::path::PathBuf, Arc<AtomicBool>, Stand) {
-        let dir = std::env::temp_dir().join(format!("canoa-sock-{tag}-{}", std::process::id()));
+        let dir = crate::test_isolation::temp_dir()
+            .join(format!("canoa-sock-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join(super::ENTRIES)).expect("made");
         let host = stand(&dir.join("state"));
@@ -2170,7 +2174,8 @@ mod tests {
 
     #[test]
     fn the_entries_of_a_portal_host_listen_on_its_sockets() {
-        let dir = std::env::temp_dir().join(format!("canoa-adapt-{}", std::process::id()));
+        let dir =
+            crate::test_isolation::temp_dir().join(format!("canoa-adapt-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("made");
         let text = "[host.agents.Claude]
 harness = \"claude\"
@@ -2454,7 +2459,8 @@ mod own_tests {
 
     #[test]
     fn a_key_the_portal_accepts_is_marked_as_the_persons_own_and_the_mark_goes_with_the_key() {
-        let dir = std::env::temp_dir().join(format!("canoa-portal-own-{}", std::process::id()));
+        let dir = crate::test_isolation::temp_dir()
+            .join(format!("canoa-portal-own-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("trust")).expect("a folder");
         let store = Arc::new(TrustStore::open(Folder::at(dir.join("trust"))));
@@ -2503,7 +2509,8 @@ mod own_tests {
 
     #[test]
     fn the_keys_a_host_accepted_before_the_portal_marked_keys_are_marked_when_it_starts() {
-        let dir = std::env::temp_dir().join(format!("canoa-portal-old-{}", std::process::id()));
+        let dir = crate::test_isolation::temp_dir()
+            .join(format!("canoa-portal-old-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("trust")).expect("a folder");
         let store = TrustStore::open(Folder::at(dir.join("trust")));

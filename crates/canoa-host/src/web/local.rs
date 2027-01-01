@@ -569,7 +569,8 @@ mod tests {
 
     #[test]
     fn the_secret_is_made_once_and_read_again_and_only_itself_is_permitted() {
-        let dir = std::env::temp_dir().join(format!("canoa-office-secret-{}", std::process::id()));
+        let dir = crate::test_isolation::temp_dir()
+            .join(format!("canoa-office-secret-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let first = Secret::load(&dir).expect("made");
         assert_eq!(first.0.len(), 64);

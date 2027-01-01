@@ -503,7 +503,7 @@ mod tests {
     /// A connection a built-in transport hands over can be woken, so a link of streams on it waits without looking up.
     #[test]
     fn a_waiting_receive_is_woken_and_the_connection_goes_on() {
-        let dir = std::env::temp_dir().join(format!("ct-wake-{}", std::process::id()));
+        let dir = crate::test_isolation::temp_dir().join(format!("ct-wake-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("a directory");
         let endpoint = if cfg!(windows) {
             format!("pipe:canoa-transport-wake-{}", std::process::id())

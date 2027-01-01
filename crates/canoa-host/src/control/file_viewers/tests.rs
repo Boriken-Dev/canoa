@@ -10,7 +10,8 @@ use crate::file_viewers::standin::with_extension;
 fn folder(name: &str) -> PathBuf {
     static NEXT: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
     let n = NEXT.fetch_add(1, core::sync::atomic::Ordering::SeqCst);
-    let dir = std::env::temp_dir().join(format!("canoa-viewers-{name}-{}-{n}", std::process::id()));
+    let dir = crate::test_isolation::temp_dir()
+        .join(format!("canoa-viewers-{name}-{}-{n}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("folder");
     dir

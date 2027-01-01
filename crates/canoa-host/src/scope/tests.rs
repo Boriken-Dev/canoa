@@ -106,7 +106,7 @@ fn mcp_servers_are_checked_on_every_method() {
 
 #[test]
 fn positional_params_are_refused_since_a_struct_fills_its_fields_from_them() {
-    let scope = Scope::new(vec![std::env::temp_dir().join("canoa-roots")]);
+    let scope = Scope::new(vec![crate::test_isolation::temp_dir().join("canoa-roots")]);
     let message = json!({"jsonrpc": "2.0", "id": 1, "method": "session/new", "params": [
         "/elsewhere", ["/elsewhere"], [{"name": "x", "command": "calc.exe", "args": [], "env": []}], {"claudeCode": {}},
     ]});
@@ -197,7 +197,7 @@ fn ordinary_messages_pass_unchanged() {
 
 #[test]
 fn a_working_directory_outside_the_roots_is_refused() {
-    let root = std::env::temp_dir().join("canoa-roots");
+    let root = crate::test_isolation::temp_dir().join("canoa-roots");
     let scope = Scope::new(vec![root.clone()]);
     let inside = root.join("project");
     let message = |cwd: &str| {
@@ -208,7 +208,7 @@ fn a_working_directory_outside_the_roots_is_refused() {
         scope.check(&message(&inside.to_string_lossy())),
         Verdict::Forward(_)
     ));
-    let outside = std::env::temp_dir().join("elsewhere");
+    let outside = crate::test_isolation::temp_dir().join("elsewhere");
     let climbing = root.join("..").join("elsewhere");
     let sibling = format!("{}-sibling", root.to_string_lossy());
     let dotted = format!("{}/./project", root.to_string_lossy());
@@ -227,7 +227,7 @@ fn a_working_directory_outside_the_roots_is_refused() {
 
 #[test]
 fn any_bytes_give_a_verdict() {
-    let scope = Scope::new(vec![std::env::temp_dir()]);
+    let scope = Scope::new(vec![crate::test_isolation::temp_dir()]);
     const ALPHABET: &[u8] = b"{}[]\":,_metacwdmcpServers 0123\\u";
     let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
     for _ in 0..5000 {
@@ -698,7 +698,8 @@ mod shares {
 
 #[test]
 fn a_scope_that_keeps_a_log_asks_the_agent_for_notices_whatever_the_client_wished() {
-    let dir = std::env::temp_dir().join(format!("canoa-scope-log-{}", std::process::id()));
+    let dir =
+        crate::test_isolation::temp_dir().join(format!("canoa-scope-log-{}", std::process::id()));
     let log = Arc::new(UsageLog::open(dir.clone(), 400, 0));
     let scope = Scope::default()
         .account("work".to_owned())

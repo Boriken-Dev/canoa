@@ -33,7 +33,7 @@ impl Rig {
     fn new(name: &str, installed: &str, system: &str, own: &str) -> Self {
         static NEXT: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
         let n = NEXT.fetch_add(1, core::sync::atomic::Ordering::SeqCst);
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::test_isolation::temp_dir().join(format!(
             "canoa-voice-layers-{name}-{}-{n}",
             std::process::id()
         ));

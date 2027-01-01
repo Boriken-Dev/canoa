@@ -222,7 +222,8 @@ mod tests {
 
     #[test]
     fn a_keys_row_gains_the_tokens_recorded_for_it_and_no_other_account_does() {
-        let dir = std::env::temp_dir().join(format!("canoa-usage-read-{}", std::process::id()));
+        let dir = crate::test_isolation::temp_dir()
+            .join(format!("canoa-usage-read-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let now = crate::usage_splice::unix_now();
         let log = crate::usage_log::UsageLog::open(dir.clone(), 400, now);

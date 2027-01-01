@@ -263,7 +263,8 @@ mod tests {
     }
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("canoa-layers-{name}-{}", std::process::id()));
+        let dir = crate::test_isolation::temp_dir()
+            .join(format!("canoa-layers-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("directory");
         dir
     }

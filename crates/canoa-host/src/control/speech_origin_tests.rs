@@ -11,7 +11,7 @@ use super::{Caller, Control, DEFAULT_MAX_RECORD_BYTES, DEFAULT_MAX_RECORDS, Gran
 fn dir(name: &str) -> PathBuf {
     static NEXT: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
     let n = NEXT.fetch_add(1, core::sync::atomic::Ordering::SeqCst);
-    let dir = std::env::temp_dir().join(format!(
+    let dir = crate::test_isolation::temp_dir().join(format!(
         "canoa-speech-own-{name}-{}-{n}",
         std::process::id()
     ));

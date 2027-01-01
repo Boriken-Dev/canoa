@@ -370,7 +370,8 @@ fn sealed(tmp: &std::path::Path) -> crate::config::Config {
 }
 
 fn scratch(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("canoa-notify-{name}-{}", std::process::id()));
+    let dir = crate::test_isolation::temp_dir()
+        .join(format!("canoa-notify-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("directory");
     dir

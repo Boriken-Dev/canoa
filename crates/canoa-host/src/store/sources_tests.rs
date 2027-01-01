@@ -275,7 +275,8 @@ fn the_command_generator_answers_with_what_the_program_prints() {
 
 #[test]
 fn the_command_generator_reads_a_file_the_program_names_from_its_folder() {
-    let dir = std::env::temp_dir().join(format!("canoa-source-file-{}", std::process::id()));
+    let dir =
+        crate::test_isolation::temp_dir().join(format!("canoa-source-file-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("dir");
     std::fs::write(dir.join("out.toml"), "name = \"from a file\"\n").expect("file");
     let folder = dir.to_string_lossy().into_owned();
@@ -314,7 +315,8 @@ fn a_program_that_is_missing_or_names_no_command_or_runs_too_long_is_reported() 
 
 #[test]
 fn a_program_that_prints_what_is_not_text_or_nothing_is_refused_with_its_name() {
-    let dir = std::env::temp_dir().join(format!("canoa-source-binary-{}", std::process::id()));
+    let dir = crate::test_isolation::temp_dir()
+        .join(format!("canoa-source-binary-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("dir");
     std::fs::write(dir.join("out.bin"), [0xff_u8, 0xfe]).expect("file");
     let folder = dir.to_string_lossy().into_owned();

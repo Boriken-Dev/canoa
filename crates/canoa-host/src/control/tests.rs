@@ -312,7 +312,8 @@ fn kept_in(home: &Path, old: Option<&Path>) -> Control {
 
 #[test]
 fn the_ledger_is_kept_in_the_store_across_a_reopen() {
-    let dir = std::env::temp_dir().join(format!("canoa-control-{}", std::process::id()));
+    let dir =
+        crate::test_isolation::temp_dir().join(format!("canoa-control-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     {
         let control = kept_in(&dir, None);
@@ -353,7 +354,7 @@ fn with_roots(entries: Vec<EntryRoots>) -> Control {
 }
 
 fn missing_path() -> String {
-    std::env::temp_dir()
+    crate::test_isolation::temp_dir()
         .join("canoa-control-test-nothing-here")
         .to_string_lossy()
         .into_owned()
@@ -390,7 +391,7 @@ fn a_key_reaches_only_the_roots_of_the_entries_it_may_use() {
     let control = with_roots(vec![
         EntryRoots {
             peers: Some(vec![key.to_owned()]),
-            roots: vec![std::env::temp_dir()],
+            roots: vec![crate::test_isolation::temp_dir()],
         },
         EntryRoots {
             peers: Some(vec![other.to_owned()]),
@@ -415,7 +416,7 @@ fn only_the_person_commits_pushes_or_opens_a_pull_request_through_the_control_li
     let key = "sha256:aa";
     let control = with_roots(vec![EntryRoots {
         peers: None,
-        roots: vec![std::env::temp_dir()],
+        roots: vec![crate::test_isolation::temp_dir()],
     }]);
     let keyed = peer(key, &[Grant::Worktree]);
     for (method, params) in [
@@ -704,7 +705,8 @@ fn a_key_may_not_run_a_program_through_store_report() {
 #[test]
 fn the_folder_of_the_ledger_is_made_private_whenever_the_host_opens_it() {
     use std::os::unix::fs::PermissionsExt as _;
-    let dir = std::env::temp_dir().join(format!("canoa-control-mode-{}", std::process::id()));
+    let dir = crate::test_isolation::temp_dir()
+        .join(format!("canoa-control-mode-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("a folder");
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).expect("open");
@@ -826,7 +828,8 @@ fn a_key_on_a_connection_is_refused_a_sign_in_without_the_accounts_grant() {
 
 #[test]
 fn usage_answers_a_key_holding_the_grant_and_the_owner_and_no_other() {
-    let dir = std::env::temp_dir().join(format!("canoa-control-usage-{}", std::process::id()));
+    let dir = crate::test_isolation::temp_dir()
+        .join(format!("canoa-control-usage-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     let log = Arc::new(crate::usage_log::UsageLog::open(dir.clone(), 400, 0));
     let mut spend = coqui_acp_api::Spend::new("s1");
@@ -1031,7 +1034,8 @@ fn conditional_and_link_only_routes_check_their_grants() {
 
 #[test]
 fn usage_limits_fills_canonical_provider_for_local_and_legacy_accounts() {
-    let dir = std::env::temp_dir().join(format!("canoa-usage-limits-{}", std::process::id()));
+    let dir = crate::test_isolation::temp_dir()
+        .join(format!("canoa-usage-limits-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     let log = Arc::new(crate::usage_log::UsageLog::open(dir.clone(), 400, 0));
     let mut report = coqui_acp_api::UsageReport::new();
@@ -1067,7 +1071,8 @@ fn usage_limits_fills_canonical_provider_for_local_and_legacy_accounts() {
 #[test]
 fn limits_are_read_with_the_usage_grant_and_one_turn_is_let_through_by_the_owner_alone() {
     use crate::limits::{Limits, Table};
-    let dir = std::env::temp_dir().join(format!("canoa-control-limits-{}", std::process::id()));
+    let dir = crate::test_isolation::temp_dir()
+        .join(format!("canoa-control-limits-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     let now = crate::usage_splice::unix_now();
     let log = Arc::new(crate::usage_log::UsageLog::open(dir.clone(), 400, now));

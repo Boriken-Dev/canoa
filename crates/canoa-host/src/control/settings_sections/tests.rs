@@ -27,7 +27,8 @@ fn set(
 }
 
 fn dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("canoa-sections-{name}-{}", std::process::id()));
+    let dir = crate::test_isolation::temp_dir()
+        .join(format!("canoa-sections-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("directory");
     dir

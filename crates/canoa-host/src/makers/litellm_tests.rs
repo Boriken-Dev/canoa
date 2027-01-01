@@ -29,7 +29,7 @@ struct Dir(PathBuf);
 impl Dir {
     fn new() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let dir = std::env::temp_dir().join(format!(
+        let dir = crate::test_isolation::temp_dir().join(format!(
             "canoa-litellm-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)

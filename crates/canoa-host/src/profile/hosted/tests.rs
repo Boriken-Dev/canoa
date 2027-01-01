@@ -17,7 +17,7 @@ struct Temp(PathBuf);
 impl Temp {
     fn new() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let dir = std::env::temp_dir().join(format!(
+        let dir = crate::test_isolation::temp_dir().join(format!(
             "canoa-hosted-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::SeqCst)
@@ -3871,7 +3871,8 @@ fn a_session_requests_meta_is_merged_with_what_an_agent_adds_key_by_key_and_list
 
 #[test]
 fn an_agents_plugin_meta_names_the_folder_it_was_written_to() {
-    let dir = std::env::temp_dir().join(format!("canoa-plugin-meta-{}", std::process::id()));
+    let dir =
+        crate::test_isolation::temp_dir().join(format!("canoa-plugin-meta-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("a directory");
     let written = Written(dir.clone());
     let plugin = canoa::vendor::PluginDelivery::new(
@@ -4210,7 +4211,8 @@ fn host_of<'a>(
 
 #[test]
 fn a_session_resumed_after_its_profile_folder_is_gone_keeps_the_folder_it_was_opened_in() {
-    let chosen = std::env::temp_dir().join(format!("canoa-resume-cwd-{}", std::process::id()));
+    let chosen =
+        crate::test_isolation::temp_dir().join(format!("canoa-resume-cwd-{}", std::process::id()));
     std::fs::create_dir_all(&chosen).expect("the chosen folder");
     let chosen_text = chosen.to_string_lossy().into_owned();
     let temp = temp_with_skill();

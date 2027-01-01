@@ -79,7 +79,7 @@ impl Drop for Fixture {
 }
 
 fn fixture(name: &str) -> Fixture {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::test_isolation::temp_dir().join(format!(
         "canoa-foundry-catalog-{name}-{}",
         std::process::id()
     ));

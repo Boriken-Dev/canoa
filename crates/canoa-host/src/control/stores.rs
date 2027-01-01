@@ -1313,7 +1313,8 @@ mod programs_tests {
 
     #[test]
     fn the_stores_run_with_the_store_options_of_canoa_cfg() {
-        let root = std::env::temp_dir().join(format!("canoa-store-options-{}", std::process::id()));
+        let root = crate::test_isolation::temp_dir()
+            .join(format!("canoa-store-options-{}", std::process::id()));
         let text = "[host.store]
 protected = [\"/private-place\"]
 credential_variables = [\"*\"]
@@ -1348,8 +1349,8 @@ verify_copies = true
     use crate::store::runtimes::extension_store_ids;
 
     fn stores(name: &str) -> (Stores, std::path::PathBuf) {
-        let root =
-            std::env::temp_dir().join(format!("canoa-program-list-{name}-{}", std::process::id()));
+        let root = crate::test_isolation::temp_dir()
+            .join(format!("canoa-program-list-{name}-{}", std::process::id()));
         let registry = crate::store::registry::built_in().expect("the built-in stores");
         let programs = Programs::new(Shelf::unchecked(&root), Arc::clone(&registry));
         let stores = Stores::new(Arc::new(programs), agent_stores(crate::bundled::ALL))

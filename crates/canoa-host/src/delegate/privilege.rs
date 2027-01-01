@@ -262,7 +262,7 @@ mod tests {
 
     #[test]
     fn a_task_from_another_machine_runs_in_the_first_working_root_or_is_refused() {
-        let dir = std::env::temp_dir();
+        let dir = crate::test_isolation::temp_dir();
         assert!(remote_folder(std::slice::from_ref(&dir), None).is_ok());
         assert!(
             remote_folder(&[], None)
@@ -310,8 +310,8 @@ mod tests {
     }
 
     fn scratch(name: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("canoa-privilege-{name}-{}", std::process::id()));
+        let dir = crate::test_isolation::temp_dir()
+            .join(format!("canoa-privilege-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("a directory");
         dir

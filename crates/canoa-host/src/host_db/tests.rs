@@ -5,7 +5,8 @@ struct Home(std::path::PathBuf);
 
 impl Home {
     fn new(tag: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("canoa-host-db-{tag}-{}", std::process::id()));
+        let dir = crate::test_isolation::temp_dir()
+            .join(format!("canoa-host-db-{tag}-{}", std::process::id()));
         drop(std::fs::remove_dir_all(&dir));
         std::fs::create_dir_all(&dir).expect("a folder");
         Self(dir)

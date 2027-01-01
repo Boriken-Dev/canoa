@@ -13,6 +13,8 @@ import 'package:canoa_terminal/chat.dart';
 import 'package:canoa_terminal/host_session.dart';
 import 'package:test/test.dart';
 
+import 'folders.dart';
+
 void main() {
   final host = Platform.environment['CANOA_TEST_HOST'];
   final skip = host == null || !File(host).existsSync()
@@ -294,13 +296,7 @@ shared_idle_seconds = 1
   try {
     await body(_sandbox(root, home, config), work, binary.path, config);
   } finally {
-    if (root.existsSync()) {
-      try {
-        root.deleteSync(recursive: true);
-      } on FileSystemException {
-        // The host may still be writing its last line. The idle limit ends it.
-      }
-    }
+    await deleteFolder(root);
   }
 }
 

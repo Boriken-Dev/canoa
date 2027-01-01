@@ -17,7 +17,8 @@ struct Tree {
 
 impl Tree {
     fn new(name: &str) -> Self {
-        let root = std::env::temp_dir().join(format!("canoa-import-{name}-{}", std::process::id()));
+        let root = crate::test_isolation::temp_dir()
+            .join(format!("canoa-import-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).expect("a folder");
         Self { root }

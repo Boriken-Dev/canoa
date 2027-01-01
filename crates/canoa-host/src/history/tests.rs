@@ -10,7 +10,8 @@ use crate::local;
 const ID: &str = "0f8fad5b-d9cb-469f-a165-70867728950e";
 
 fn dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("canoa-history-{name}-{}", std::process::id()));
+    let dir = crate::test_isolation::temp_dir()
+        .join(format!("canoa-history-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     dir
 }
@@ -710,7 +711,7 @@ fn who_answered_reaches_the_history_through_the_clients_scope() {
     let answer = |value: Value| recording.send(value.to_string().as_bytes()).expect("sent");
     send(
         &client,
-        &json!({"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":std::env::temp_dir(),"mcpServers":[]}}),
+        &json!({"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":crate::test_isolation::temp_dir(),"mcpServers":[]}}),
     );
     recording.receive(None).expect("read");
     answer(json!({"jsonrpc":"2.0","id":2,"result":{"sessionId":ID}}));

@@ -606,7 +606,8 @@ fn antigravity() -> Reader {
 /// Settings that look for Antigravity's stored login in a folder that holds none, and not in the operating system's keyring, so
 /// a reading in these tests is of the session's own processes whatever the person has signed in to.
 fn no_login() -> serde_json::Map<String, serde_json::Value> {
-    let home = std::env::temp_dir().join(format!("canoa-no-login-{}", std::process::id()));
+    let home =
+        crate::test_isolation::temp_dir().join(format!("canoa-no-login-{}", std::process::id()));
     let mut settings = serde_json::Map::new();
     settings.insert("home".to_owned(), home.display().to_string().into());
     settings.insert("keyring".to_owned(), false.into());
@@ -693,7 +694,8 @@ fn read_buckets_and_an_inferred_hit_are_one_report_with_a_revision_that_only_gro
 
 #[test]
 fn a_private_agent_is_started_only_where_allowed_one_at_a_time_and_not_often() {
-    let state = std::env::temp_dir().join(format!("canoa-private-test-{}", std::process::id()));
+    let state = crate::test_isolation::temp_dir()
+        .join(format!("canoa-private-test-{}", std::process::id()));
     let done = || {};
     assert!(!Arc::new(quota_entry(None, true)).read_privately(done));
     assert!(!Arc::new(quota_entry(Some(state.clone()), false)).read_privately(done));
@@ -1025,7 +1027,8 @@ fn a_panic_in_a_reading_frees_the_connection_and_answers_the_request_that_waited
 
 #[test]
 fn a_panic_in_a_private_reading_still_answers_who_asked() {
-    let state = std::env::temp_dir().join(format!("canoa-panic-test-{}", std::process::id()));
+    let state =
+        crate::test_isolation::temp_dir().join(format!("canoa-panic-test-{}", std::process::id()));
     let quota = Arc::new(Quota::new(Launch {
         reader: antigravity(),
         settings: no_login(),
@@ -1047,7 +1050,8 @@ fn a_panic_in_a_private_reading_still_answers_who_asked() {
 
 #[test]
 fn a_request_that_comes_while_a_private_agent_reads_waits_for_it() {
-    let state = std::env::temp_dir().join(format!("canoa-wait-test-{}", std::process::id()));
+    let state =
+        crate::test_isolation::temp_dir().join(format!("canoa-wait-test-{}", std::process::id()));
     let (release, gate) = std::sync::mpsc::channel::<()>();
     let gate = Mutex::new(gate);
     let quota = Arc::new(Quota::new(Launch {
@@ -1318,7 +1322,8 @@ fn a_client_asking_for_figures_does_not_wait_for_the_session_to_settle() {
 
 #[test]
 fn no_private_agent_starts_while_a_session_of_the_entry_is_opening() {
-    let state = std::env::temp_dir().join(format!("canoa-opening-test-{}", std::process::id()));
+    let state = crate::test_isolation::temp_dir()
+        .join(format!("canoa-opening-test-{}", std::process::id()));
     let inference =
         Arc::new(Inference::new(None).with_quota(quota_entry(Some(state.clone()), true)));
     let quota = inference.quota.clone().expect("a quota");
@@ -1364,7 +1369,8 @@ mod recording {
     use crate::usage_log::UsageLog;
 
     fn folder(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("canoa-tap-{name}-{}", std::process::id()));
+        let dir = crate::test_isolation::temp_dir()
+            .join(format!("canoa-tap-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
     }
@@ -1661,7 +1667,8 @@ stop_permille = 1000
 "#;
 
     fn folder(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("canoa-gate-{name}-{}", std::process::id()));
+        let dir = crate::test_isolation::temp_dir()
+            .join(format!("canoa-gate-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
     }
@@ -1849,7 +1856,8 @@ mod ends {
     }
 
     fn listening(name: &str) -> (Splice, Arc<Heard>, std::path::PathBuf) {
-        let dir = std::env::temp_dir().join(format!("canoa-ends-{name}-{}", std::process::id()));
+        let dir = crate::test_isolation::temp_dir()
+            .join(format!("canoa-ends-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let log = Arc::new(UsageLog::open(dir.clone(), 400, unix_now()));
         let heard = Arc::new(Heard::default());

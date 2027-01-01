@@ -51,7 +51,7 @@ fn keys_with(
     change: impl FnOnce(&mut Settings),
 ) -> Keys {
     static COUNT: AtomicUsize = AtomicUsize::new(0);
-    let dir = std::env::temp_dir().join(format!(
+    let dir = crate::test_isolation::temp_dir().join(format!(
         "canoa-passkeys-{}-{}",
         std::process::id(),
         COUNT.fetch_add(1, Ordering::SeqCst)

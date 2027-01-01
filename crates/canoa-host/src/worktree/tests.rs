@@ -11,7 +11,7 @@ fn ask(worktrees: &Worktrees, method: &str, params: &Value) -> Value {
 }
 
 fn root() -> PathBuf {
-    std::env::temp_dir()
+    crate::test_isolation::temp_dir()
 }
 
 #[test]
@@ -223,7 +223,8 @@ pub(super) fn run_git(dir: &Path, args: &[&str]) -> String {
 
 #[test]
 fn a_commit_made_after_the_count_keeps_its_branch() {
-    let scratch = std::env::temp_dir().join(format!("canoa-worktree-race-{}", std::process::id()));
+    let scratch = crate::test_isolation::temp_dir()
+        .join(format!("canoa-worktree-race-{}", std::process::id()));
     let root = scratch.join("src");
     let repo = root.join("proj");
     std::fs::create_dir_all(&repo).expect("a directory");
@@ -247,7 +248,8 @@ fn a_commit_made_after_the_count_keeps_its_branch() {
 #[cfg(windows)]
 #[test]
 fn a_git_file_naming_a_share_is_refused_before_git_runs() {
-    let scratch = std::env::temp_dir().join(format!("canoa-worktree-share-{}", std::process::id()));
+    let scratch = crate::test_isolation::temp_dir()
+        .join(format!("canoa-worktree-share-{}", std::process::id()));
     let repo = scratch.join("src").join("proj");
     std::fs::create_dir_all(&repo).expect("a directory");
     std::fs::write(repo.join(".git"), "gitdir: //server.invalid/share/x\n").expect("a .git file");
@@ -271,8 +273,8 @@ pub(super) struct Fixture {
 
 impl Fixture {
     pub(super) fn new(name: &str) -> Self {
-        let scratch =
-            std::env::temp_dir().join(format!("canoa-worktree-{name}-{}", std::process::id()));
+        let scratch = crate::test_isolation::temp_dir()
+            .join(format!("canoa-worktree-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&scratch);
         let repo = scratch.join("src").join("proj");
         std::fs::create_dir_all(repo.join("sub")).expect("a directory");

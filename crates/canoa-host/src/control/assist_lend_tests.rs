@@ -263,7 +263,8 @@ fn backend_ids(assist: &Assist) -> Vec<String> {
 
 #[test]
 fn piper_speaks_through_assist_and_a_missing_install_falls_back() {
-    let root = std::env::temp_dir().join(format!("canoa-assist-piper-{}", std::process::id()));
+    let root = crate::test_isolation::temp_dir()
+        .join(format!("canoa-assist-piper-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).expect("folder");
     // The table the Store's installed Piper makes: its program and the voices beside it.
@@ -332,7 +333,8 @@ impl StoreVoices for LateVoice {
 
 #[test]
 fn a_voice_the_store_installs_after_the_service_was_made_is_spoken_with_at_the_next_request() {
-    let root = std::env::temp_dir().join(format!("canoa-assist-late-{}", std::process::id()));
+    let root =
+        crate::test_isolation::temp_dir().join(format!("canoa-assist-late-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).expect("folder");
     let program = super::say_tests::piper_copy(&root);

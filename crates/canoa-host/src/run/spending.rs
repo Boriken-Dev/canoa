@@ -198,7 +198,8 @@ mod tests {
 
     #[test]
     fn key_spend_combines_host_and_run_turns_in_each_window_by_account_id() {
-        let home = std::env::temp_dir().join(format!("canoa-key-spending-{}", std::process::id()));
+        let home = crate::test_isolation::temp_dir()
+            .join(format!("canoa-key-spending-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         let now = 21_000 * DAY + 1;
         let log = crate::usage_log::UsageLog::open(crate::usage_log::dir_of(&home), 400, now);

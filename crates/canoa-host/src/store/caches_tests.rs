@@ -15,7 +15,8 @@ fn publisher(version: &'static str, count: &Arc<AtomicUsize>) -> Fetch {
 }
 
 fn folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("canoa-caches-{name}-{}", std::process::id()));
+    let dir = crate::test_isolation::temp_dir()
+        .join(format!("canoa-caches-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     dir
 }

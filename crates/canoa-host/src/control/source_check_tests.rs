@@ -180,7 +180,8 @@ fn a_check_says_whether_the_place_an_install_fetches_from_answers() {
         },
     });
     ORIGIN.set(publisher.url.clone()).expect("one test");
-    let dir = std::env::temp_dir().join(format!("canoa-source-check-{}", std::process::id()));
+    let dir = crate::test_isolation::temp_dir()
+        .join(format!("canoa-source-check-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("home")).expect("a home");
     let place = publisher.url.trim_start_matches("http://").to_owned();

@@ -85,11 +85,12 @@ mod tests {
     const ANY: &str = "expect = \"any\"\n";
 
     fn config_of(text: &str) -> Config {
-        Config::from_str_in(text, &std::env::temp_dir()).expect("canoa.cfg parses")
+        Config::from_str_in(text, &crate::test_isolation::temp_dir()).expect("canoa.cfg parses")
     }
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("canoa-policy-{name}-{}", std::process::id()));
+        let dir = crate::test_isolation::temp_dir()
+            .join(format!("canoa-policy-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("directory");
         dir
     }
@@ -128,13 +129,14 @@ mod tests {
 
     #[test]
     fn a_policy_that_is_named_and_not_written_or_names_no_setting_refuses_the_configuration() {
-        let missing = Config::from_str_in("policy = \"strict\"\n", &std::env::temp_dir())
-            .expect_err("not written")
-            .to_string();
+        let missing =
+            Config::from_str_in("policy = \"strict\"\n", &crate::test_isolation::temp_dir())
+                .expect_err("not written")
+                .to_string();
         assert!(missing.contains("strict"), "{missing}");
         let unknown = Config::from_str_in(
             &format!("[policies.default.\"network.nothing\"]\n{ANY}"),
-            &std::env::temp_dir(),
+            &crate::test_isolation::temp_dir(),
         )
         .expect_err("no such setting")
         .to_string();

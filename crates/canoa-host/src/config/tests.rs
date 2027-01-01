@@ -9,7 +9,7 @@ use super::*;
 const PEER: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
 fn base() -> PathBuf {
-    std::env::temp_dir().join("canoa-config-test")
+    crate::test_isolation::temp_dir().join("canoa-config-test")
 }
 
 fn parse(text: &str) -> Result<Config, ConfigError> {
@@ -300,7 +300,7 @@ fn peers_are_peer_ids() {
 
 #[test]
 fn a_working_root_is_absolute_and_plain() {
-    let root = std::env::temp_dir();
+    let root = crate::test_isolation::temp_dir();
     let good = format!(
         "[host.agents.a]\nprogram = \"x\"\nworking_roots = [{}]\n",
         serde_json::to_string(&root.to_string_lossy()).expect("JSON")
@@ -1806,7 +1806,8 @@ fn the_same_configuration_loads_the_same_in_toml_yaml_and_json() {
 #[cfg(all(feature = "yaml", feature = "json"))]
 #[test]
 fn a_file_is_read_in_the_format_its_name_or_first_line_gives() {
-    let dir = std::env::temp_dir().join(format!("canoa-config-formats-{}", std::process::id()));
+    let dir = crate::test_isolation::temp_dir()
+        .join(format!("canoa-config-formats-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("directory");
     let expected = Config::from_str_in(SAME_TOML, &dir).expect("TOML parses");
     for (name, text) in [

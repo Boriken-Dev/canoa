@@ -43,7 +43,7 @@ fn a_changed_library_of_a_telemetry_exporter_is_not_opened() {
 
 fn scratch(name: &str) -> PathBuf {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let dir = std::env::temp_dir().join(format!(
+    let dir = crate::test_isolation::temp_dir().join(format!(
         "canoa-telemetry-{name}-{}-{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::SeqCst)

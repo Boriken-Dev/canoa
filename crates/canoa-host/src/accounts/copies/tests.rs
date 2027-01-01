@@ -148,7 +148,8 @@ impl Drop for Rig {
 impl Rig {
     /// An account whose sessions run on copies, with a login that ends at `ends`.
     fn new(name: &str, ends: OffsetDateTime, standin: Standin) -> Self {
-        let dir = std::env::temp_dir().join(format!("canoa-copies-{name}-{}", std::process::id()));
+        let dir = crate::test_isolation::temp_dir()
+            .join(format!("canoa-copies-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let accounts = Accounts::in_files(&dir);
         accounts

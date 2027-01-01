@@ -141,7 +141,8 @@ fn heard<C: Channel>(client: &C, wait: Duration) -> Option<Value> {
 
 #[test]
 fn a_request_that_waits_on_a_slow_source_does_not_hold_the_others_back() {
-    let dir = std::env::temp_dir().join(format!("canoa-concurrent-{}", std::process::id()));
+    let dir =
+        crate::test_isolation::temp_dir().join(format!("canoa-concurrent-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("home")).expect("a home");
     let control = control_over(&dir);

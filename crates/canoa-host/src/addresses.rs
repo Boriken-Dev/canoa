@@ -101,7 +101,7 @@ mod tests {
     use super::*;
 
     fn config_of(text: &str) -> Config {
-        Config::from_str_in(text, &std::env::temp_dir()).expect("canoa.cfg parses")
+        Config::from_str_in(text, &crate::test_isolation::temp_dir()).expect("canoa.cfg parses")
     }
 
     #[test]

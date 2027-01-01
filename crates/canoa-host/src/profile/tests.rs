@@ -25,7 +25,8 @@ fn a_literal_value_never_shows_in_debug_and_a_secret_never_shows_at_all() {
 
 #[test]
 fn references_resolve_only_when_asked_and_errors_never_quote_the_value() {
-    let dir = std::env::temp_dir().join(format!("canoa-profile-test-{}", std::process::id()));
+    let dir = crate::test_isolation::temp_dir()
+        .join(format!("canoa-profile-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("a directory");
     std::fs::write(dir.join("token"), "file-secret\r\n").expect("a file");
     let effective = merge(&[layer(
@@ -136,7 +137,8 @@ fn a_canoa_cfg_table_reads_as_a_document_does() {
 
 #[test]
 fn a_project_secret_file_is_read_only_inside_the_project_links_followed() {
-    let root = std::env::temp_dir().join(format!("canoa-profile-link-{}", std::process::id()));
+    let root = crate::test_isolation::temp_dir()
+        .join(format!("canoa-profile-link-{}", std::process::id()));
     let project = root.join("project");
     std::fs::create_dir_all(&project).expect("a directory");
     std::fs::write(project.join("token"), "inside\n").expect("a file");
@@ -163,7 +165,8 @@ fn a_project_secret_file_is_read_only_inside_the_project_links_followed() {
 
 #[test]
 fn a_secret_file_over_the_limit_or_not_a_file_does_not_resolve() {
-    let dir = std::env::temp_dir().join(format!("canoa-profile-big-{}", std::process::id()));
+    let dir =
+        crate::test_isolation::temp_dir().join(format!("canoa-profile-big-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("a-directory")).expect("a directory");
     let limit = usize::try_from(MAX_SECRET_FILE).expect("fits");
     std::fs::write(dir.join("big"), vec![b'x'; limit + 1]).expect("a file");
@@ -180,7 +183,8 @@ fn a_secret_file_over_the_limit_or_not_a_file_does_not_resolve() {
 #[test]
 fn the_agent_is_found_on_the_hosts_path_and_never_in_a_directory_a_profile_puts_first() {
     use std::ffi::OsStr;
-    let root = std::env::temp_dir().join(format!("canoa-own-path-{}", std::process::id()));
+    let root =
+        crate::test_isolation::temp_dir().join(format!("canoa-own-path-{}", std::process::id()));
     let (own, overlay) = (root.join("own"), root.join("overlay"));
     let file = if cfg!(windows) { "agent.exe" } else { "agent" };
     for directory in [&own, &overlay] {

@@ -523,7 +523,8 @@ fn an_answer_is_one_telling_and_a_daemon_that_stops_is_another() {
 fn the_parts_of_the_host_say_when_what_the_setup_reads_moves() {
     use canoa::config_store::{Changes, ConfigStore as _, Op, value_of};
     let before = super::generation();
-    let dir = std::env::temp_dir().join(format!("canoa-setup-moves-{}", std::process::id()));
+    let dir =
+        crate::test_isolation::temp_dir().join(format!("canoa-setup-moves-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("a directory");
     let file = dir.join("canoa.cfg");

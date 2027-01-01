@@ -1036,8 +1036,8 @@ mod tests {
 
     #[test]
     fn the_door_is_named_for_the_home_and_two_homes_have_two_doors() {
-        let a = std::env::temp_dir().join("canoa-door-a");
-        let b = std::env::temp_dir().join("canoa-door-b");
+        let a = crate::test_isolation::temp_dir().join("canoa-door-a");
+        let b = crate::test_isolation::temp_dir().join("canoa-door-b");
         assert_eq!(door_name(&a).unwrap(), door_name(&a).unwrap());
         assert_ne!(door_name(&a).unwrap(), door_name(&b).unwrap());
     }
@@ -1090,7 +1090,8 @@ mod tests {
 
     #[test]
     fn a_database_that_cannot_be_read_admits_no_key_at_the_door_and_is_not_written_over() {
-        let dir = std::env::temp_dir().join(format!("canoa-origins-{}", std::process::id()));
+        let dir =
+            crate::test_isolation::temp_dir().join(format!("canoa-origins-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("a folder");
         let file = dir.join(crate::host_db::FILE);
@@ -1106,7 +1107,8 @@ mod tests {
 
     #[test]
     fn a_revoked_key_loses_its_origin_and_its_mark() {
-        let dir = std::env::temp_dir().join(format!("canoa-revoked-{}", std::process::id()));
+        let dir =
+            crate::test_isolation::temp_dir().join(format!("canoa-revoked-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("a folder");
         let own = crate::own::OwnKeys::at(&dir);

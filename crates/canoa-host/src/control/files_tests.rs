@@ -6,7 +6,8 @@ use super::*;
 fn dir(name: &str) -> PathBuf {
     static NEXT: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
     let n = NEXT.fetch_add(1, Ordering::SeqCst);
-    let dir = std::env::temp_dir().join(format!("canoa-files-{name}-{}-{n}", std::process::id()));
+    let dir = crate::test_isolation::temp_dir()
+        .join(format!("canoa-files-{name}-{}-{n}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("directory");
     // The host answers with real paths, and macOS's temporary folder is reached through a link (`/var` is `/private/var`).
@@ -764,7 +765,8 @@ fn a_restart_raises_the_flag_and_then_stops_the_host() {
 fn a_restart_is_refused_while_a_store_install_holds_the_shelf() {
     use crate::store::programs::Programs;
     use crate::store::shelf::Shelf;
-    let root = std::env::temp_dir().join(format!("canoa-restart-install-{}", std::process::id()));
+    let root = crate::test_isolation::temp_dir()
+        .join(format!("canoa-restart-install-{}", std::process::id()));
     let registry = crate::store::registry::built_in().expect("the built-in stores");
     let shelf = Shelf::unchecked(&root);
     let programs = Programs::new(Shelf::unchecked(&root), registry);

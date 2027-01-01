@@ -631,7 +631,8 @@ struct Outside {
 
 impl Outside {
     fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("canoa-web-{name}-{}", std::process::id()));
+        let dir = crate::test_isolation::temp_dir()
+            .join(format!("canoa-web-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("site")).expect("a site");
         std::fs::create_dir_all(dir.join("outside")).expect("a directory outside it");
@@ -943,7 +944,8 @@ fn plain_http_beyond_loopback_is_refused() {
 
 #[test]
 fn a_site_without_an_index_or_a_limit_of_zero_is_refused() {
-    let empty = std::env::temp_dir().join(format!("canoa-web-empty-{}", std::process::id()));
+    let empty =
+        crate::test_isolation::temp_dir().join(format!("canoa-web-empty-{}", std::process::id()));
     std::fs::create_dir_all(&empty).expect("a directory");
     let refused =
         WebServer::bind_listing(&loopback(&empty), PEER, "noise", &[]).expect_err("refused");

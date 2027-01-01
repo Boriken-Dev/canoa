@@ -22,7 +22,8 @@ const MAIL: &str = "canoa-mail";
 
 /// A folder of the test's own, empty.
 fn home(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("canoa-host-memory-{}-{name}", std::process::id()));
+    let dir = crate::test_isolation::temp_dir()
+        .join(format!("canoa-host-memory-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     dir
 }

@@ -461,7 +461,8 @@ mod tests {
 
     #[test]
     fn a_host_with_a_canoa_cfg_reads_each_carried_library_once() {
-        let config = Config::from_str_in("", &std::env::temp_dir()).expect("an empty canoa.cfg");
+        let config = Config::from_str_in("", &crate::test_isolation::temp_dir())
+            .expect("an empty canoa.cfg");
         let alone = offered(&registries(None));
         assert!(alone > 0, "the build carries a speech provider");
         assert_eq!(offered(&registries(Some(&config))), alone);

@@ -28,7 +28,7 @@ impl Dir {
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |since| since.as_nanos());
-        let dir = std::env::temp_dir().join(format!(
+        let dir = crate::test_isolation::temp_dir().join(format!(
             "canoa-limits-{}-{stamp}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)

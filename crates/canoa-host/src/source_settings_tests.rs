@@ -3,7 +3,8 @@ use serde_json::{Value, json};
 use super::*;
 
 fn policy_of(rules: &str) -> Policy {
-    let config = Config::from_str_in(rules, &std::env::temp_dir()).expect("canoa.cfg parses");
+    let config =
+        Config::from_str_in(rules, &crate::test_isolation::temp_dir()).expect("canoa.cfg parses");
     (*config.policy).clone()
 }
 

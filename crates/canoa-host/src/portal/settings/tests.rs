@@ -42,7 +42,8 @@ fn a_secret_written_out_in_a_providers_config_is_refused_and_a_variable_is_not()
 
 #[test]
 fn the_root_helper_and_the_portal_must_say_the_same_min_uid_and_groups() {
-    let dir = std::env::temp_dir().join(format!("canoa-helper-{}", std::process::id()));
+    let dir =
+        crate::test_isolation::temp_dir().join(format!("canoa-helper-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let helper = dir.join("canoa-instance");
     std::fs::write(

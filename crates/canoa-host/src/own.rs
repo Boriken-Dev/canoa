@@ -144,7 +144,8 @@ mod tests {
 
     #[test]
     fn a_key_is_marked_and_unmarked_and_a_new_home_marks_none() {
-        let dir = std::env::temp_dir().join(format!("canoa-own-{}", std::process::id()));
+        let dir =
+            crate::test_isolation::temp_dir().join(format!("canoa-own-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("dir");
         let own = OwnKeys::at(&dir);
         assert!(!own.contains("sha256:a"));
@@ -161,7 +162,8 @@ mod tests {
 
     #[test]
     fn a_mark_made_by_the_command_line_is_seen_by_the_running_host() {
-        let dir = std::env::temp_dir().join(format!("canoa-own-two-{}", std::process::id()));
+        let dir =
+            crate::test_isolation::temp_dir().join(format!("canoa-own-two-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("dir");
         // The running host holds its database open; the command line opens the home's file as a second handle.
@@ -178,7 +180,8 @@ mod tests {
 
     #[test]
     fn a_database_that_cannot_be_read_marks_no_key() {
-        let dir = std::env::temp_dir().join(format!("canoa-own-bad-{}", std::process::id()));
+        let dir =
+            crate::test_isolation::temp_dir().join(format!("canoa-own-bad-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("dir");
         std::fs::write(dir.join(crate::host_db::FILE), b"this is not a database").expect("file");

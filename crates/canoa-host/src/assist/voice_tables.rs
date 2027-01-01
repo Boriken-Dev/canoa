@@ -391,7 +391,8 @@ mod tests {
     #[cfg(feature = "json")]
     #[test]
     fn the_voice_tables_of_a_json_canoa_cfg_are_found() {
-        let dir = std::env::temp_dir().join(format!("canoa-voices-json-{}", std::process::id()));
+        let dir = crate::test_isolation::temp_dir()
+            .join(format!("canoa-voices-json-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("directory");
         let file = dir.join("canoa.cfg");
         std::fs::write(
@@ -409,7 +410,8 @@ mod tests {
 
     #[test]
     fn account_voices_are_built_from_the_loaded_config_without_reloading_files() {
-        let dir = std::env::temp_dir().join(format!("canoa-voices-loaded-{}", std::process::id()));
+        let dir = crate::test_isolation::temp_dir()
+            .join(format!("canoa-voices-loaded-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("directory");
         let missing = dir.join("not-a-valid-canoa.cfg");

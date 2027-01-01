@@ -31,7 +31,8 @@ pub(super) struct Home(pub(super) std::path::PathBuf);
 
 impl Home {
     pub(super) fn new(tag: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("canoa-bundled-{tag}-{}", std::process::id()));
+        let dir = crate::test_isolation::temp_dir()
+            .join(format!("canoa-bundled-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("a directory");
         Self(dir)

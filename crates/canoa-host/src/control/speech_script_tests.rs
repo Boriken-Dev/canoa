@@ -253,7 +253,8 @@ fn beats(beat: &std::path::Path) -> u64 {
 
 #[test]
 fn a_cancel_reaches_a_recording_whose_finish_waits_and_ends_its_program() {
-    let beat = std::env::temp_dir().join(format!("canoa-speech-beat-{}", std::process::id()));
+    let beat =
+        crate::test_isolation::temp_dir().join(format!("canoa-speech-beat-{}", std::process::id()));
     let _ = std::fs::remove_file(&beat);
     let session = waiting_for_a_program(&beat);
     let finishing = {

@@ -76,7 +76,8 @@ impl Machine for Shared {
 fn dir(name: &str) -> PathBuf {
     static NEXT: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
     let n = NEXT.fetch_add(1, Ordering::SeqCst);
-    let dir = std::env::temp_dir().join(format!("canoa-open-{name}-{}-{n}", std::process::id()));
+    let dir = crate::test_isolation::temp_dir()
+        .join(format!("canoa-open-{name}-{}-{n}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("directory");
     fs::canonicalize(&dir)
@@ -337,7 +338,7 @@ fn open_in_takes_a_folder_on_a_share_written_plain() {
     let (drive, rest) = text_local.split_at(2);
     let share = PathBuf::from(format!(r"\\localhost\{}${rest}", &drive[..1]));
     let machine = Arc::new(StandIn::new(Os::Windows));
-    let control = control_on(&machine, &std::env::temp_dir());
+    let control = control_on(&machine, &crate::test_isolation::temp_dir());
     for written in [text(&share), format!(r"\\?\UNC\{}", &text(&share)[2..])] {
         let said = ask(
             &control,

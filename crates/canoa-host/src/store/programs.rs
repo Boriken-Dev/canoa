@@ -1634,7 +1634,7 @@ mod plan_tests {
             ..Options::default()
         };
         Programs::new(
-            Shelf::unchecked(std::env::temp_dir().join("canoa-plan-tests")),
+            Shelf::unchecked(crate::test_isolation::temp_dir().join("canoa-plan-tests")),
             Arc::new(Registry::new("test", "0.0.0")),
         )
         .options(options)
@@ -1676,7 +1676,7 @@ mod plan_tests {
             ..Options::default()
         };
         let programs = Programs::new(
-            Shelf::unchecked(std::env::temp_dir().join("canoa-plan-tests")),
+            Shelf::unchecked(crate::test_isolation::temp_dir().join("canoa-plan-tests")),
             Arc::new(Registry::new("test", "0.0.0")),
         )
         .options(options);

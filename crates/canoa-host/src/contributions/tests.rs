@@ -472,7 +472,8 @@ fn a_variable_an_extension_gives_is_a_layer_below_the_built_in_one_and_the_perso
 
 #[test]
 fn the_persons_host_env_is_read_in_the_forms_a_profile_takes() {
-    let dir = std::env::temp_dir().join(format!("canoa-hostenv-{}", std::process::id()));
+    let dir =
+        crate::test_isolation::temp_dir().join(format!("canoa-hostenv-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("directory");
     let file = dir.join("secret.txt");
     std::fs::write(&file, "from a file\n").expect("write");

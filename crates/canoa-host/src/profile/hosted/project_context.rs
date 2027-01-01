@@ -155,7 +155,7 @@ mod tests {
     fn dir(name: &str) -> PathBuf {
         let mut random = [0_u8; 6];
         let _ = getrandom::fill(&mut random);
-        let path = std::env::temp_dir().join(format!(
+        let path = crate::test_isolation::temp_dir().join(format!(
             "canoa-project-context-{name}-{}",
             data_encoding::HEXLOWER.encode(&random)
         ));

@@ -18,7 +18,8 @@ fn vector(name: &str) -> PathBuf {
 
 /// A folder of the test's own with a copy of the vector `name` as `canoa.cfg`, so that a change leaves the vector alone.
 fn copy_of(name: &str, folder: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("canoa-today-{folder}-{}", std::process::id()));
+    let dir = crate::test_isolation::temp_dir()
+        .join(format!("canoa-today-{folder}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("directory");
     let file = dir.join("canoa.cfg");
     std::fs::copy(vector(name), &file).expect("copy");

@@ -252,7 +252,8 @@ mod tests {
     #[test]
     fn a_link_into_a_protected_place_is_followed_where_the_environment_shares_this_computers_files()
     {
-        let dir = std::env::temp_dir().join(format!("canoa-places-{}", std::process::id()));
+        let dir =
+            crate::test_isolation::temp_dir().join(format!("canoa-places-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("secret")).expect("a folder");
         std::os::unix::fs::symlink(dir.join("secret"), dir.join("plain")).expect("a link");

@@ -30,7 +30,7 @@ impl Dir {
             .map_or(0, |since| since.as_nanos());
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        std::env::temp_dir().join(format!(
+        crate::test_isolation::temp_dir().join(format!(
             "canoa-accounts-{}-{stamp}-{number}",
             std::process::id()
         ))
@@ -379,7 +379,8 @@ fn no_bus() -> Result<(), String> {
 
 /// The configuration a host with `text` for canoa.cfg has.
 fn config_of(text: &str) -> crate::config::Config {
-    crate::config::Config::from_str_in(text, &std::env::temp_dir()).expect("canoa.cfg parses")
+    crate::config::Config::from_str_in(text, &crate::test_isolation::temp_dir())
+        .expect("canoa.cfg parses")
 }
 
 #[test]

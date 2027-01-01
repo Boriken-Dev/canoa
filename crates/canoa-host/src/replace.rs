@@ -178,8 +178,8 @@ pub(crate) mod proof {
 
     /// A new empty folder of this process's, removed by the caller.
     pub(crate) fn folder(name: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("canoa-one-writer-{name}-{}", std::process::id()));
+        let dir = crate::test_isolation::temp_dir()
+            .join(format!("canoa-one-writer-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("a folder");
         dir
@@ -218,8 +218,8 @@ mod tests {
 
     impl Dir {
         fn new(name: &str) -> Self {
-            let dir =
-                std::env::temp_dir().join(format!("canoa-replace-{name}-{}", std::process::id()));
+            let dir = crate::test_isolation::temp_dir()
+                .join(format!("canoa-replace-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(&dir).expect("a directory");
             Self(dir)
@@ -374,7 +374,8 @@ mod windows_tests {
 
     #[test]
     fn a_file_keeps_the_access_list_it_had() {
-        let dir = std::env::temp_dir().join(format!("canoa-replace-acl-{}", std::process::id()));
+        let dir = crate::test_isolation::temp_dir()
+            .join(format!("canoa-replace-acl-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("a directory");
         let path = dir.join("canoa.cfg");
@@ -402,7 +403,8 @@ mod windows_tests {
     /// truncated file.
     #[test]
     fn the_old_file_is_whole_while_the_new_one_is_made() {
-        let dir = std::env::temp_dir().join(format!("canoa-replace-whole-{}", std::process::id()));
+        let dir = crate::test_isolation::temp_dir()
+            .join(format!("canoa-replace-whole-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("a directory");
         let path = dir.join("canoa.cfg");

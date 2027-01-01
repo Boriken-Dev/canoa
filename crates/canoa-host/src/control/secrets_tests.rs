@@ -54,7 +54,7 @@ fn files_of(config: &std::path::Path) -> Arc<Files> {
 
 /// A rig, and where its canoa.cfg is when it has one for the vault to read `[secrets]` from and `secrets/configure` to write.
 fn rig_in(name: &str, with_config: bool) -> (Rig, std::path::PathBuf) {
-    let dir = std::env::temp_dir().join(format!(
+    let dir = crate::test_isolation::temp_dir().join(format!(
         "canoa-secrets-control-{name}-{}",
         std::process::id()
     ));
@@ -176,7 +176,8 @@ fn a_host_without_the_extension_has_no_secret_methods_and_reports_no_vaults() {
         Vec::new(),
     )
     .expect("opens");
-    let dir = std::env::temp_dir().join(format!("canoa-no-secrets-{}", std::process::id()));
+    let dir =
+        crate::test_isolation::temp_dir().join(format!("canoa-no-secrets-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("a directory");
     let store = Arc::new(TrustStore::open(Folder::at(&dir)));

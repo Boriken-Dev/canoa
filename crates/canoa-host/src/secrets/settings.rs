@@ -648,7 +648,8 @@ mod tests {
     #[cfg(feature = "yaml")]
     #[test]
     fn secrets_settings_of_a_yaml_canoa_cfg_are_read() {
-        let dir = std::env::temp_dir().join(format!("canoa-secrets-yaml-{}", std::process::id()));
+        let dir = crate::test_isolation::temp_dir()
+            .join(format!("canoa-secrets-yaml-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("directory");
         let file = dir.join("canoa.cfg");
         std::fs::write(
@@ -666,8 +667,8 @@ mod tests {
 
     #[test]
     fn a_canoa_cfg_that_is_not_there_has_no_secrets_section() {
-        let file =
-            std::env::temp_dir().join(format!("canoa-no-secrets-{}.cfg", std::process::id()));
+        let file = crate::test_isolation::temp_dir()
+            .join(format!("canoa-no-secrets-{}.cfg", std::process::id()));
         assert_eq!(read_of(file).expect("read"), None);
     }
 

@@ -60,7 +60,8 @@ impl Temp {
     fn new() -> Self {
         static NEXT: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
         let next = NEXT.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!("canoa-aos-{}-{next}", std::process::id()));
+        let path = crate::test_isolation::temp_dir()
+            .join(format!("canoa-aos-{}-{next}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).expect("a folder");
         Self(path)

@@ -131,7 +131,8 @@ mod tests {
 
     #[test]
     fn a_folder_beside_the_agents_own_is_found_when_it_holds_the_login_file() {
-        let root = std::env::temp_dir().join(format!("canoa-login-folders-{}", std::process::id()));
+        let root = crate::test_isolation::temp_dir()
+            .join(format!("canoa-login-folders-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         for (folder, login) in [
             (".agent", true),

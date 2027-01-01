@@ -20,7 +20,7 @@ fn shell() -> String {
 }
 
 fn terminals() -> Terminals {
-    Terminals::new(Some(shell()), Some(std::env::temp_dir()))
+    Terminals::new(Some(shell()), Some(crate::test_isolation::temp_dir()))
 }
 
 fn control(terminals: Terminals) -> Control {
@@ -437,7 +437,7 @@ fn a_request_that_is_not_well_formed_is_refused_with_its_reason() {
     let ((), _) = on_a_link(&control, &Caller::Owner, |page| {
         let cases = [
             json!({"cwd": "relative/folder"}),
-            json!({"cwd": std::env::temp_dir().join("canoa-no-such-folder-3117")}),
+            json!({"cwd": crate::test_isolation::temp_dir().join("canoa-no-such-folder-3117")}),
             json!({"cols": 0}),
             json!({"rows": 1001}),
             json!({"cols": "wide"}),
@@ -486,7 +486,7 @@ fn a_link_has_a_limit_of_terminals_and_a_refusal_says_so() {
 fn a_shell_that_cannot_start_is_refused_with_its_name() {
     let control = control(Terminals::new(
         Some("canoa-no-such-shell-3117".to_owned()),
-        Some(std::env::temp_dir()),
+        Some(crate::test_isolation::temp_dir()),
     ));
     let ((), _) = on_a_link(&control, &Caller::Owner, |page| {
         let answer = page.ask("terminal/open", &json!({}));
@@ -583,7 +583,7 @@ fn a_bare_shell_name_is_found_on_path_as_an_absolute_path_and_never_in_the_worki
     // A name with a folder in it that is not absolute is looked for nowhere.
     assert!(resolve(std::ffi::OsStr::new(r".\cmd.exe")).is_none());
     // A program in a folder that is not on PATH is not found by its bare name, whatever the working folder holds.
-    let folder = std::env::temp_dir().join("canoa-resolve-3117");
+    let folder = crate::test_isolation::temp_dir().join("canoa-resolve-3117");
     std::fs::create_dir_all(&folder).expect("folder");
     std::fs::write(folder.join("canoa-only-here-3117.exe"), b"").expect("file");
     assert!(resolve(std::ffi::OsStr::new("canoa-only-here-3117")).is_none());
@@ -593,7 +593,7 @@ fn a_bare_shell_name_is_found_on_path_as_an_absolute_path_and_never_in_the_worki
 
 #[test]
 fn a_shell_whose_path_has_spaces_starts() {
-    let folder = std::env::temp_dir().join("canoa shell 3117");
+    let folder = crate::test_isolation::temp_dir().join("canoa shell 3117");
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).expect("folder");
     let name = if cfg!(windows) {
@@ -609,7 +609,7 @@ fn a_shell_whose_path_has_spaces_starts() {
     let spaced = folder.join(name);
     let control = control(Terminals::new(
         Some(spaced.to_string_lossy().into_owned()),
-        Some(std::env::temp_dir()),
+        Some(crate::test_isolation::temp_dir()),
     ));
     let ((), _) = on_a_link(&control, &Caller::Owner, |page| {
         let id = page.open(&json!({}));
@@ -622,7 +622,7 @@ fn a_shell_whose_path_has_spaces_starts() {
 /// A folder with a stand-in PowerShell and a stand-in bash on it, which are this machine's own shell under those names, and the
 /// lookup that finds them there and nowhere else.
 fn fixture_shells(name: &str) -> (PathBuf, crate::shells::Lookup) {
-    let folder = std::env::temp_dir().join(name);
+    let folder = crate::test_isolation::temp_dir().join(name);
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).expect("folder");
     for stand_in in if cfg!(windows) {
@@ -647,8 +647,9 @@ fn fixture_shells(name: &str) -> (PathBuf, crate::shells::Lookup) {
 #[test]
 fn a_request_names_the_shell_by_an_id_of_those_found_and_one_not_found_is_refused() {
     let (folder, lookup) = fixture_shells("canoa-shell-ids-3117");
-    let control =
-        control(Terminals::new(Some(shell()), Some(std::env::temp_dir())).finding(lookup));
+    let control = control(
+        Terminals::new(Some(shell()), Some(crate::test_isolation::temp_dir())).finding(lookup),
+    );
     let ((), _) = on_a_link(&control, &Caller::Owner, |page| {
         for (id, file) in [("pwsh", "pwsh"), ("bash", "bash")] {
             let answer = page.ask("terminal/open", &json!({"shell": id}));
@@ -687,7 +688,11 @@ fn a_request_names_the_shell_by_an_id_of_those_found_and_one_not_found_is_refuse
 fn canoa_cfg_names_the_hosts_shell_by_an_id_too() {
     let (folder, lookup) = fixture_shells("canoa-shell-setting-3117");
     let control = control(
-        Terminals::new(Some("pwsh".to_owned()), Some(std::env::temp_dir())).finding(lookup),
+        Terminals::new(
+            Some("pwsh".to_owned()),
+            Some(crate::test_isolation::temp_dir()),
+        )
+        .finding(lookup),
     );
     let ((), _) = on_a_link(&control, &Caller::Owner, |page| {
         let answer = page.ask("terminal/open", &json!({}));
@@ -706,7 +711,7 @@ fn canoa_cfg_names_the_hosts_shell_by_an_id_too() {
 /// A new folder on this machine's own administrative share.
 #[cfg(windows)]
 fn share_folder(name: &str) -> PathBuf {
-    let local = std::env::temp_dir().join(name);
+    let local = crate::test_isolation::temp_dir().join(name);
     std::fs::create_dir_all(&local).expect("a folder");
     let text = local.to_string_lossy().into_owned();
     let (drive, rest) = text.split_at(2);
@@ -721,7 +726,7 @@ fn a_terminal_opens_in_a_folder_on_a_share_and_a_shell_that_cannot_says_so() {
     let verbatim = format!(r"\\?\UNC\{}", &folder.to_string_lossy()[2..]);
     let powershell = Terminals::new(
         Some("powershell.exe".to_owned()),
-        Some(std::env::temp_dir()),
+        Some(crate::test_isolation::temp_dir()),
     );
     let ((), _) = on_a_link(&control(powershell), &Caller::Owner, |page| {
         for written in [folder.to_string_lossy().into_owned(), verbatim.clone()] {
@@ -743,7 +748,7 @@ fn a_terminal_opens_in_a_folder_on_a_share_and_a_shell_that_cannot_says_so() {
             page.until_output(&format!("canoa_here_{name}"));
         }
     });
-    let cmd = Terminals::new(Some(shell()), Some(std::env::temp_dir()));
+    let cmd = Terminals::new(Some(shell()), Some(crate::test_isolation::temp_dir()));
     let ((), _) = on_a_link(&control(cmd), &Caller::Owner, |page| {
         let opened = page.ask("terminal/open", &json!({"cwd": folder.to_string_lossy()}));
         assert!(opened["result"]["notice"].is_string(), "{opened}");
@@ -754,5 +759,5 @@ fn a_terminal_opens_in_a_folder_on_a_share_and_a_shell_that_cannot_says_so() {
                 .contains("cmd.exe")
         );
     });
-    let _ = std::fs::remove_dir_all(std::env::temp_dir().join(&name));
+    let _ = std::fs::remove_dir_all(crate::test_isolation::temp_dir().join(&name));
 }

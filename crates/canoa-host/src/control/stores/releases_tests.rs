@@ -125,7 +125,8 @@ impl Drop for Fixture {
 }
 
 fn fixture(name: &str) -> Fixture {
-    let root = std::env::temp_dir().join(format!("canoa-releases-{name}-{}", std::process::id()));
+    let root = crate::test_isolation::temp_dir()
+        .join(format!("canoa-releases-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let home = root.join("home");
     std::fs::create_dir_all(&home).expect("a home");

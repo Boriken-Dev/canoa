@@ -286,7 +286,8 @@ mod tests {
 
     #[test]
     fn the_files_replace_a_link_and_the_folders_are_made_once() {
-        let base = std::env::temp_dir().join(format!("canoa-entry-{}", std::process::id()));
+        let base =
+            crate::test_isolation::temp_dir().join(format!("canoa-entry-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let (etc, run, home) = (base.join("etc"), base.join("run"), base.join("home"));
         std::fs::create_dir_all(&etc).expect("made");

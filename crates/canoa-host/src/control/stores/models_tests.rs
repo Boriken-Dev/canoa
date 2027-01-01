@@ -57,7 +57,8 @@ fn fixture(name: &str, installed: bool) -> Fixture {
 
 /// As [`fixture`], with the models listed again only after `models_ttl`.
 fn fixture_keeping(name: &str, installed: bool, models_ttl: Duration) -> Fixture {
-    let root = std::env::temp_dir().join(format!("canoa-models-{name}-{}", std::process::id()));
+    let root = crate::test_isolation::temp_dir()
+        .join(format!("canoa-models-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let bin = root.join("bin");
     let home = root.join("home");
@@ -204,7 +205,8 @@ fn steps_of(action: &Value) -> Vec<String> {
 
 #[test]
 fn a_build_without_the_library_lists_no_models_type_and_answers_no_model_call() {
-    let root = std::env::temp_dir().join(format!("canoa-models-bare-{}", std::process::id()));
+    let root =
+        crate::test_isolation::temp_dir().join(format!("canoa-models-bare-{}", std::process::id()));
     let registry = crate::store::registry::built_in().expect("the built-in stores");
     let programs = Programs::new(Shelf::unchecked(root.join("shelf")), registry);
     // No library is loaded into these stores: they list the types the host has itself.
@@ -704,7 +706,8 @@ mod stub {
 #[test]
 fn a_library_of_no_vendor_adds_a_type_and_its_models_and_a_type_naming_no_provider_it_offers_is_not_listed()
  {
-    let root = std::env::temp_dir().join(format!("canoa-models-stub-{}", std::process::id()));
+    let root =
+        crate::test_isolation::temp_dir().join(format!("canoa-models-stub-{}", std::process::id()));
     let mut registry = coqui_acp_api::guatiao::library::Registry::new(
         canoa::brand::PROGRAM,
         env!("CARGO_PKG_VERSION"),

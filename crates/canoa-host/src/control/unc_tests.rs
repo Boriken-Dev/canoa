@@ -9,7 +9,8 @@ use super::*;
 fn shared(name: &str) -> PathBuf {
     static NEXT: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
     let n = NEXT.fetch_add(1, Ordering::SeqCst);
-    let local = std::env::temp_dir().join(format!("canoa-unc-{name}-{}-{n}", std::process::id()));
+    let local = crate::test_isolation::temp_dir()
+        .join(format!("canoa-unc-{name}-{}-{n}", std::process::id()));
     let _ = fs::remove_dir_all(&local);
     fs::create_dir_all(&local).expect("directory");
     let text = local.to_string_lossy().into_owned();
@@ -76,7 +77,7 @@ fn a_share_folder_is_listed_and_named_as_written() {
     let work = shared("list");
     fs::create_dir_all(work.join("src")).expect("folder");
     fs::write(work.join("notes.txt"), "x").expect("file");
-    let c = control(&std::env::temp_dir());
+    let c = control(&crate::test_isolation::temp_dir());
     let said = ask(&c, "fs/list", json!({"path": text(&work), "files": true}));
     assert_eq!(said["result"]["path"], text(&work), "{said}");
     let names: Vec<&str> = said["result"]["entries"]
@@ -106,7 +107,7 @@ fn a_share_folder_is_a_repository_and_mentions_its_files() {
     fs::write(work.join(".gitignore"), "ignored.log\n").expect("file");
     fs::write(work.join("ignored.log"), "x").expect("file");
     assert!(git(&local_of(&work), &["init", "-q"]), "git init");
-    let c = control(&std::env::temp_dir());
+    let c = control(&crate::test_isolation::temp_dir());
     let said = ask(&c, "fs/info", json!({"paths": [text(&work.join("src"))]}));
     let found = &said["result"]["folders"][0];
     assert_eq!(found["exists"], true, "{said}");
@@ -221,7 +222,8 @@ fn a_skill_is_fetched_from_a_git_source_on_a_share() {
         ),
         ("skills/review/run.sh", "echo hi\n"),
     ]);
-    let tmp = std::env::temp_dir().join(format!("canoa-unc-skill-{}", std::process::id()));
+    let tmp =
+        crate::test_isolation::temp_dir().join(format!("canoa-unc-skill-{}", std::process::id()));
     fs::create_dir_all(&tmp).expect("folder");
     let c = overlay_host(&tmp);
     let said = ask(
@@ -243,7 +245,8 @@ fn a_skill_is_fetched_from_a_git_source_on_a_share() {
 #[test]
 fn an_overlay_is_checked_from_a_git_source_on_a_share() {
     let (upstream, repo) = shared_repo(&[("OVERLAY.md", "# team\n")]);
-    let tmp = std::env::temp_dir().join(format!("canoa-unc-overlay-{}", std::process::id()));
+    let tmp =
+        crate::test_isolation::temp_dir().join(format!("canoa-unc-overlay-{}", std::process::id()));
     fs::create_dir_all(&tmp).expect("folder");
     let c = overlay_host(&tmp);
     let mut params = super::overlays_tests::source(&upstream, "");

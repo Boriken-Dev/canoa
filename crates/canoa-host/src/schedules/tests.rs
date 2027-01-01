@@ -243,7 +243,8 @@ fn a_note_is_one_line_cut_to_what_it_holds() {
 
 #[test]
 fn a_home_with_no_configuration_file_has_no_tasks_and_nothing_to_complain_of() {
-    let dir = std::env::temp_dir().join(format!("canoa-schedules-absent-{}", std::process::id()));
+    let dir = crate::test_isolation::temp_dir()
+        .join(format!("canoa-schedules-absent-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let db = crate::host_db::HostDb::open(None).unwrap();
     let schedules = super::Schedules::new(crate::config::Layers::only(dir.join("canoa.cfg")), db);
@@ -261,7 +262,8 @@ fn a_home_with_no_configuration_file_has_no_tasks_and_nothing_to_complain_of() {
 
 #[test]
 fn what_became_of_a_task_is_kept_and_read_back_by_the_next_host_on_the_home() {
-    let dir = std::env::temp_dir().join(format!("canoa-schedules-kept-{}", std::process::id()));
+    let dir = crate::test_isolation::temp_dir()
+        .join(format!("canoa-schedules-kept-{}", std::process::id()));
     drop(std::fs::remove_dir_all(&dir));
     std::fs::create_dir_all(&dir).unwrap();
     let layers = || crate::config::Layers::only(dir.join("canoa.cfg"));

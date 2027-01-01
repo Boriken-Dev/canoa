@@ -384,8 +384,8 @@ fn world() -> World {
 }
 
 fn fixture(name: &str, world: World) -> Fixture {
-    let root =
-        std::env::temp_dir().join(format!("canoa-model-files-{name}-{}", std::process::id()));
+    let root = crate::test_isolation::temp_dir()
+        .join(format!("canoa-model-files-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let bin = root.join("bin");
     let home = root.join("home");

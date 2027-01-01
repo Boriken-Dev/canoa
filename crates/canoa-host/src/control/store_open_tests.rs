@@ -149,7 +149,8 @@ fn opening_the_store_reaches_a_publisher_once_and_costs_no_body_when_it_has_not_
     });
     ORIGIN.set(origin.url.clone()).expect("one test");
 
-    let dir = std::env::temp_dir().join(format!("canoa-store-open-{}", std::process::id()));
+    let dir =
+        crate::test_isolation::temp_dir().join(format!("canoa-store-open-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("home")).expect("a home");
     let mut registry = Registry::new(canoa::brand::PROGRAM, env!("CARGO_PKG_VERSION"));

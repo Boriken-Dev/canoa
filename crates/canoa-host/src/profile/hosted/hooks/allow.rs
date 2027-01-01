@@ -185,7 +185,7 @@ mod tests {
     }
 
     fn folder() -> PathBuf {
-        std::env::temp_dir()
+        crate::test_isolation::temp_dir()
     }
 
     fn edit(path: &str) -> Value {
@@ -316,7 +316,8 @@ mod share_tests {
 
     #[test]
     fn a_protected_entry_on_a_share_is_touched_by_a_call_naming_the_share() {
-        let local = std::env::temp_dir().join(format!("canoa-hook-share-{}", std::process::id()));
+        let local = crate::test_isolation::temp_dir()
+            .join(format!("canoa-hook-share-{}", std::process::id()));
         std::fs::create_dir_all(local.join("secrets")).expect("a folder");
         std::fs::create_dir_all(local.join("src")).expect("a folder");
         std::fs::write(local.join("secrets").join("key.pem"), "x").expect("a file");

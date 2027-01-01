@@ -34,8 +34,8 @@ impl Drop for Rig {
 }
 
 fn rig(name: &str, text: &str) -> Rig {
-    let dir =
-        std::env::temp_dir().join(format!("canoa-accounts-rows-{name}-{}", std::process::id()));
+    let dir = crate::test_isolation::temp_dir()
+        .join(format!("canoa-accounts-rows-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("a directory");
     std::fs::write(dir.join("canoa.cfg"), text).expect("a canoa.cfg");

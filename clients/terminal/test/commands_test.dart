@@ -17,6 +17,7 @@ import 'package:coqui_acp/coqui_acp.dart';
 import 'package:coqui_acp_chat/coqui_acp_chat.dart';
 import 'package:test/test.dart';
 
+import 'folders.dart';
 import 'screen.dart';
 
 const _enter = Stroke.chord(Chord('Enter'));
@@ -297,7 +298,7 @@ args = ${jsonEncode(['--scripted', '--state=${state.path}'])}
   } finally {
     await input.close();
     await running.timeout(const Duration(seconds: 20));
-    _delete(root);
+    await deleteFolder(root);
   }
 }
 
@@ -327,14 +328,6 @@ Future<({Directory root, Directory home, Directory work})> _folders() async {
     Directory('${root.path}/$name').createSync();
   }
   return (root: root, home: home, work: work);
-}
-
-void _delete(Directory root) {
-  try {
-    root.deleteSync(recursive: true);
-  } on FileSystemException {
-    // The host may still be writing its last line.
-  }
 }
 
 /// A prompt whose permission nobody can answer, piped into the program itself.
@@ -390,7 +383,7 @@ args = ["--scripted"]
     expect(refused, contains(tr('input_ended')));
     expect(refused, contains('\nrefused'));
   } finally {
-    _delete(root);
+    await deleteFolder(root);
   }
 }
 

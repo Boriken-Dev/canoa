@@ -208,7 +208,8 @@ struct Dir(std::path::PathBuf);
 
 impl Dir {
     fn new(tag: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("canoa-layers-{tag}-{}", std::process::id()));
+        let dir = crate::test_isolation::temp_dir()
+            .join(format!("canoa-layers-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("a directory");
         Self(dir)
@@ -443,7 +444,7 @@ fn the_secrets_library_stands_on_the_applications_connection_and_on_no_tasks() {
             .as_bytes(),
     );
     let new = json!({"jsonrpc": "2.0", "id": 2, "method": "session/new",
-        "params": {"cwd": std::env::temp_dir(), "mcpServers": []}});
+        "params": {"cwd": crate::test_isolation::temp_dir(), "mcpServers": []}});
     let given: Value =
         serde_json::from_slice(&open.client_said(new.to_string().into_bytes())).expect("JSON");
     let server = &given["params"]["mcpServers"][0];
@@ -528,7 +529,7 @@ fn the_knowledge_library_gives_a_session_the_server_once_the_host_has_what_its_c
             .as_bytes(),
     );
     let new = json!({"jsonrpc": "2.0", "id": 2, "method": "session/new",
-        "params": {"cwd": std::env::temp_dir(), "mcpServers": []}});
+        "params": {"cwd": crate::test_isolation::temp_dir(), "mcpServers": []}});
     let given: Value =
         serde_json::from_slice(&open.client_said(new.to_string().into_bytes())).expect("JSON");
     let server = given["params"]["mcpServers"]

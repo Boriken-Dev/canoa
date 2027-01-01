@@ -195,7 +195,8 @@ mod tests {
 
     #[test]
     fn the_homes_own_vault_has_a_key_beside_it_that_stays_the_same() {
-        let dir = std::env::temp_dir().join(format!("canoa-rests-{}", std::process::id()));
+        let dir =
+            crate::test_isolation::temp_dir().join(format!("canoa-rests-{}", std::process::id()));
         let filled = || {
             let mut config = Map::new();
             fill(FILE, &mut config, Some(&dir)).expect("filled");

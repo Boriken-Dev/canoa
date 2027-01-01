@@ -201,6 +201,13 @@ pub fn ensure() {
     state();
 }
 
+/// The process's own temporary folder ([`ensure`]), which a test names in place of `std::env::temp_dir`: that one is the machine's
+/// until something has called `ensure`, and a folder left there stays.
+pub fn temp_dir() -> PathBuf {
+    ensure();
+    std::env::temp_dir()
+}
+
 /// The folder every variable of [`FOLDERS`] is a folder of, made by [`ensure`].
 pub fn root() -> &'static Path {
     &state().root

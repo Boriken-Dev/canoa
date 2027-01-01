@@ -31,7 +31,7 @@ struct Scratch(PathBuf);
 impl Scratch {
     fn new(name: &str) -> Self {
         static COUNT: AtomicUsize = AtomicUsize::new(0);
-        let path = std::env::temp_dir().join(format!(
+        let path = crate::test_isolation::temp_dir().join(format!(
             "canoa-reach-{name}-{}-{}",
             std::process::id(),
             COUNT.fetch_add(1, Ordering::SeqCst)

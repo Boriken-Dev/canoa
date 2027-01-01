@@ -54,7 +54,9 @@ fn first_id(child: &mut Child) -> u32 {
 #[test]
 fn a_child_has_the_environment_directory_and_streams_it_was_asked_for() {
     let (link, _end) = started();
-    let dir = std::env::temp_dir().canonicalize().expect("a directory");
+    let dir = crate::test_isolation::temp_dir()
+        .canonicalize()
+        .expect("a directory");
     let mut command = shell(
         "echo \"$CHILD_VALUE ${HOME-unset} $PWD\"; read word; echo \"got $word\" >&2; exit 3",
     );
@@ -432,7 +434,8 @@ fn a_stream_closed_on_exec_is_a_closed_one_and_the_child_gets_nothing_behind_it(
 fn a_spawn_that_gets_no_answer_fails_alone_and_a_child_started_late_for_it_is_ended() {
     let (host, starter) = UnixStream::pair().expect("a socket pair");
     let link = Link::over(host, None).expect("a link");
-    let file = std::env::temp_dir().join(format!("canoa-abandon-{}", std::process::id()));
+    let file =
+        crate::test_isolation::temp_dir().join(format!("canoa-abandon-{}", std::process::id()));
     let _ = std::fs::remove_file(&file);
     let mut command = shell(&format!("echo $$ > '{}'; exec sleep 300", file.display()));
     command.own_group();

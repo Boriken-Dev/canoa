@@ -433,7 +433,8 @@ mod tests {
 
     #[test]
     fn a_file_is_read_as_text_up_to_the_bound_and_says_when_it_cut() {
-        let dir = std::env::temp_dir().join(format!("canoa-context-{}", std::process::id()));
+        let dir =
+            crate::test_isolation::temp_dir().join(format!("canoa-context-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("a directory");
         let path = dir.join("a.txt");
         std::fs::write(&path, "ab\u{e9}cd").expect("written");

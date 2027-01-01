@@ -17,7 +17,7 @@ pub(super) struct Temp(pub(super) PathBuf);
 impl Temp {
     pub(super) fn new() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let dir = std::env::temp_dir().join(format!(
+        let dir = crate::test_isolation::temp_dir().join(format!(
             "canoa-hooks-test-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::SeqCst)
@@ -147,7 +147,7 @@ pub(super) fn prompt(connection: &Connection, text: &str) -> aos::FiredEvent {
 fn prompt_after(connection: &Connection, text: &str, used: usize) -> aos::FiredEvent {
     let mut known = Map::new();
     known.insert("harness".to_owned(), json!("claude-code"));
-    known.insert("cwd".to_owned(), json!(std::env::temp_dir()));
+    known.insert("cwd".to_owned(), json!(crate::test_isolation::temp_dir()));
     known.insert("session".to_owned(), json!("canoa-session-1"));
     known.insert("prompt".to_owned(), json!(text));
     connection.hooks.fire(
@@ -811,7 +811,9 @@ fn a_hook_runs_in_the_sessions_folder_not_its_overlays() {
     assert_eq!(ran_in.len(), 1, "{ran_in:?}");
     assert_eq!(
         Path::new(&ran_in[0]).canonicalize().expect("a folder"),
-        std::env::temp_dir().canonicalize().expect("a folder"),
+        crate::test_isolation::temp_dir()
+            .canonicalize()
+            .expect("a folder"),
         "{ran_in:?}"
     );
 }
@@ -845,7 +847,7 @@ fn a_hook_of_the_event_reads_what_an_earlier_hook_of_it_set() {
         &connection,
         "execute",
         json!({"command": "ls"}),
-        &std::env::temp_dir(),
+        &crate::test_isolation::temp_dir(),
     );
     assert_eq!(probed(&temp), ["yes"]);
 }
@@ -879,7 +881,7 @@ fn two_pre_tool_hooks(first: &str, second: &str) -> (Temp, aos::FiredEvent) {
         &connection,
         "edit",
         json!({"file_path": "a.txt"}),
-        &std::env::temp_dir(),
+        &crate::test_isolation::temp_dir(),
     );
     (temp, fired)
 }

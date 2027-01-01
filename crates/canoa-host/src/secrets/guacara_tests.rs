@@ -24,7 +24,8 @@ struct Dir(PathBuf);
 
 impl Dir {
     fn new(tag: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("canoa-vaults-{tag}-{}", std::process::id()));
+        let dir = crate::test_isolation::temp_dir()
+            .join(format!("canoa-vaults-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("a directory");
         Self(dir)
@@ -338,13 +339,16 @@ fn an_item_two_entries_reach_is_listed_once() {
     assert!(vault.get_in("two", "api").unwrap().is_some());
 }
 
-/// The mark is the environment's, so the program is this test's own, started again with it.
+/// The mark is the environment's, so the program is this test's own, started again with it. The folder is the first program's:
+/// making one here would take the mark off ([`crate::test_isolation::ensure`]).
 #[test]
 fn what_a_command_holds_looks_at_the_mark_of_an_agent() {
     if !crate::agent_mark::carried() {
         let name = std::thread::current().name().expect("a name").to_owned();
+        let dir = Dir::new("marked");
         let again = std::process::Command::new(std::env::current_exe().expect("a program"))
             .args(["--exact", &name])
+            .current_dir(&dir.0)
             .env(crate::agent_mark::NAME, crate::agent_mark::VALUE)
             .output()
             .expect("runs");
@@ -353,11 +357,11 @@ fn what_a_command_holds_looks_at_the_mark_of_an_agent() {
         assert!(said.contains("1 passed"), "{said}");
         return;
     }
-    let dir = Dir::new("marked");
+    let dir = std::env::current_dir().expect("a folder");
     let nobody = format!("pipe://canoa-test-nobody-{}", std::process::id());
     let far = json!({"provider": "guacara-remote", "address": nobody});
     let section = json!({"providers": {"far": far}});
-    let vault = Vault::standalone(Catalog::carried_in(None), Some(section), &dir.0);
+    let vault = Vault::standalone(Catalog::carried_in(None), Some(section), &dir);
     let read = vault.get_in("far", "mail").map(|value| value.is_some());
     assert_eq!(read, Err(WHY.to_owned()));
 }

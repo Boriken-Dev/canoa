@@ -372,7 +372,7 @@ mod tests {
     #[test]
     fn a_connection_from_another_user_is_closed_before_a_byte_is_read() {
         crate::isolated();
-        let dir = std::env::temp_dir().join(format!("ct-link-{}", std::process::id()));
+        let dir = crate::test_isolation::temp_dir().join(format!("ct-link-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("a home");
         let config = Config::from_str_in("", &dir).expect("a configuration");
         let options = ServeOptions::new("canoa")

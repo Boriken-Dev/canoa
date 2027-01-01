@@ -424,7 +424,8 @@ mod format_tests {
     #[test]
     fn a_rewrite_of_canoa_cfg_keeps_its_mode() {
         use std::os::unix::fs::PermissionsExt as _;
-        let dir = std::env::temp_dir().join(format!("canoa-accounts-mode-{}", std::process::id()));
+        let dir = crate::test_isolation::temp_dir()
+            .join(format!("canoa-accounts-mode-{}", std::process::id()));
         fs::create_dir_all(&dir).expect("directory");
         for mode in [0o600, 0o644] {
             let path = dir.join(format!("{mode:o}.cfg"));
@@ -452,8 +453,8 @@ mod format_tests {
     /// `accounts add` and `remove` keep a YAML or JSON file in its format, with its marker or its extension.
     #[test]
     fn an_account_is_added_and_removed_in_the_files_own_format() {
-        let dir =
-            std::env::temp_dir().join(format!("canoa-accounts-format-{}", std::process::id()));
+        let dir = crate::test_isolation::temp_dir()
+            .join(format!("canoa-accounts-format-{}", std::process::id()));
         fs::create_dir_all(&dir).expect("directory");
         for (name, text) in [
             ("a.cfg", "#!yaml\ndesktop:\n  start_hidden: true\n"),
@@ -494,7 +495,8 @@ mod format_tests {
     /// An entry's offered accounts are set in a TOML, YAML or JSON file in that file's own format, whether the entry is there or not.
     #[test]
     fn the_accounts_an_entry_offers_are_set_in_the_files_own_format() {
-        let dir = std::env::temp_dir().join(format!("canoa-offer-format-{}", std::process::id()));
+        let dir = crate::test_isolation::temp_dir()
+            .join(format!("canoa-offer-format-{}", std::process::id()));
         fs::create_dir_all(&dir).expect("directory");
         let offered = |text: &str, name: &str| {
             let config = Config::from_str_named(text, name, Path::new(".")).expect(name);
@@ -584,7 +586,8 @@ mod format_tests {
     /// Accounts added and offers made at the same moment all reach canoa.cfg: each reads the file the one before it wrote.
     #[test]
     fn changes_made_at_the_same_moment_do_not_undo_one_another() {
-        let dir = std::env::temp_dir().join(format!("canoa-writes-{}", std::process::id()));
+        let dir =
+            crate::test_isolation::temp_dir().join(format!("canoa-writes-{}", std::process::id()));
         fs::create_dir_all(&dir).expect("directory");
         let path = dir.join("canoa.cfg");
         fs::write(&path, "[desktop]\nstart_hidden = true\n").expect("write");

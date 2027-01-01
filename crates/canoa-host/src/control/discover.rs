@@ -230,8 +230,8 @@ mod tests {
     /// A search's reply from a descriptor folder alone: the search of the link is mDNS, which no test on Windows starts.
     #[test]
     fn a_reply_lists_the_agents_of_a_descriptor_folder_and_says_when_it_was_not_checked() {
-        let folder =
-            std::env::temp_dir().join(format!("canoa-discover-reply-{}", std::process::id()));
+        let folder = crate::test_isolation::temp_dir()
+            .join(format!("canoa-discover-reply-{}", std::process::id()));
         std::fs::create_dir_all(&folder).expect("a folder");
         #[cfg(unix)]
         std::fs::set_permissions(

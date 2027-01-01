@@ -21,8 +21,8 @@ use crate::home::Home;
 pub(super) fn scratch(name: &str) -> PathBuf {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let number = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir =
-        std::env::temp_dir().join(format!("canoa-run-{name}-{}-{number}", std::process::id()));
+    let dir = crate::test_isolation::temp_dir()
+        .join(format!("canoa-run-{name}-{}-{number}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("made");
     dir

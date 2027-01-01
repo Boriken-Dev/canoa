@@ -84,8 +84,8 @@ struct Standing {
 impl Standing {
     fn new(name: &str, secret: bool) -> Self {
         let address = free_address();
-        let dir =
-            std::env::temp_dir().join(format!("canoa-launcher-{name}-{}", std::process::id()));
+        let dir = crate::test_isolation::temp_dir()
+            .join(format!("canoa-launcher-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let (running, started, stop) = (
             Arc::new(AtomicBool::new(false)),

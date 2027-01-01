@@ -84,7 +84,8 @@ fn what_the_table_cannot_name_is_refused_by_name() {
 
 #[test]
 fn a_relative_folder_is_under_the_documents_folder_and_an_absolute_one_is_kept() {
-    let scratch = std::env::temp_dir().join(format!("canoa-assistant-{}", std::process::id()));
+    let scratch =
+        crate::test_isolation::temp_dir().join(format!("canoa-assistant-{}", std::process::id()));
     let documents = scratch.join("Documents");
     let made = folder_in(Path::new("assistant"), Some(documents.clone())).expect("made");
     assert_eq!(made, documents.join(canoa::brand::FOLDER).join("assistant"));
@@ -105,7 +106,8 @@ fn a_relative_folder_is_under_the_documents_folder_and_an_absolute_one_is_kept()
 
 #[test]
 fn the_kept_session_is_read_back_by_the_next_host_on_the_same_home() {
-    let home = std::env::temp_dir().join(format!("canoa-assistant-home-{}", std::process::id()));
+    let home = crate::test_isolation::temp_dir()
+        .join(format!("canoa-assistant-home-{}", std::process::id()));
     drop(std::fs::remove_dir_all(&home));
     std::fs::create_dir_all(&home).expect("home");
     let record = Record {

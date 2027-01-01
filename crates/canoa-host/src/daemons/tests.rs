@@ -195,8 +195,8 @@ struct Folder(PathBuf);
 
 impl Folder {
     fn new(name: &str) -> Self {
-        let path =
-            std::env::temp_dir().join(format!("canoa-daemons-{name}-{}", std::process::id()));
+        let path = crate::test_isolation::temp_dir()
+            .join(format!("canoa-daemons-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&path);
         std::fs::create_dir_all(&path).expect("a folder");
         Self(path)

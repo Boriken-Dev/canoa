@@ -565,8 +565,8 @@ mod offer_tests {
     fn scratch(name: &str) -> std::path::PathBuf {
         static NEXT: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
         let n = NEXT.fetch_add(1, core::sync::atomic::Ordering::SeqCst);
-        let dir =
-            std::env::temp_dir().join(format!("canoa-offer-{name}-{}-{n}", std::process::id()));
+        let dir = crate::test_isolation::temp_dir()
+            .join(format!("canoa-offer-{name}-{}-{n}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("made");
         dir
     }
@@ -657,7 +657,8 @@ id = \"id-p\"
 
     #[test]
     fn a_built_in_source_is_open_only_on_a_portal() {
-        let config = Config::from_str_in(ACCOUNTS, &std::env::temp_dir()).expect("parses");
+        let config =
+            Config::from_str_in(ACCOUNTS, &crate::test_isolation::temp_dir()).expect("parses");
         for (portal, open) in [(false, false), (true, true)] {
             let entries = entries_of(&config, portal);
             let claude = entries

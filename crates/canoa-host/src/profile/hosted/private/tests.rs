@@ -8,7 +8,7 @@ struct Under(PathBuf);
 impl Under {
     fn new() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let dir = std::env::temp_dir().join(format!(
+        let dir = crate::test_isolation::temp_dir().join(format!(
             "canoa-private-test-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::SeqCst)
@@ -126,14 +126,14 @@ fn the_runtime_directory_is_preferred_where_there_is_one() {
     );
     assert_eq!(
         base_from(Some("relative".into())),
-        std::env::temp_dir(),
+        crate::test_isolation::temp_dir(),
         "a path that is not absolute is not used"
     );
     assert_eq!(
         base_from(Some(under.0.join("none").into_os_string())),
-        std::env::temp_dir()
+        crate::test_isolation::temp_dir()
     );
-    assert_eq!(base_from(None), std::env::temp_dir());
+    assert_eq!(base_from(None), crate::test_isolation::temp_dir());
 }
 
 #[cfg(windows)]

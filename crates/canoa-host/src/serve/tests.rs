@@ -17,7 +17,8 @@ use crate::{control, delegate, kind};
 fn the_admitted_keys_that_are_kept_are_those_the_store_still_accepts_and_the_secret_asked_for_since_is_respected()
  {
     use coqui_peer_webcrypto::KeyMaterial;
-    let dir = std::env::temp_dir().join(format!("canoa-admitted-{}", std::process::id()));
+    let dir =
+        crate::test_isolation::temp_dir().join(format!("canoa-admitted-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("trust")).expect("a folder");
     let store = TrustStore::open(Folder::at(dir.join("trust")));
@@ -478,7 +479,7 @@ fn a_turn_of_a_harness_counts_while_it_waits_for_its_answer() {
     use serde_json::{Value, json};
 
     crate::isolated();
-    let dir = std::env::temp_dir().join(format!("canoa-turns-{}", std::process::id()));
+    let dir = crate::test_isolation::temp_dir().join(format!("canoa-turns-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("work")).expect("a folder");
     let claude = dir.join(format!("claude{}", std::env::consts::EXE_SUFFIX));
@@ -564,7 +565,7 @@ fn echo_host(name: &str) -> (std::path::PathBuf, crate::Serving) {
     use cabuya::auth::{Identity, Method};
 
     crate::isolated();
-    let dir = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+    let dir = crate::test_isolation::temp_dir().join(format!("{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("work")).expect("a folder");
     let agent = built_example("stdio_agent");
@@ -784,7 +785,7 @@ fn stopped_with_a_link_behind(name: &str, reads: bool) -> (bool, bool) {
     use serde_json::{Value, json};
 
     crate::isolated();
-    let dir = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+    let dir = crate::test_isolation::temp_dir().join(format!("{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("work")).expect("a folder");
     let agent = built_example("stdio_agent");

@@ -7,7 +7,8 @@
 use super::*;
 
 fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("canoa-site-{name}-{}", std::process::id()));
+    let dir =
+        crate::test_isolation::temp_dir().join(format!("canoa-site-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("a temp directory");
     dir
@@ -326,7 +327,7 @@ fn a_working_root_that_cannot_hold_a_folder_refuses_the_session_and_makes_nothin
 
 #[test]
 fn documents_is_found_as_the_desktop_app_finds_it() {
-    let ana = std::env::temp_dir().join("ana");
+    let ana = crate::test_isolation::temp_dir().join("ana");
     let home = Some(ana.clone());
     let none = |_: &str| None;
     assert_eq!(
@@ -338,7 +339,7 @@ fn documents_is_found_as_the_desktop_app_finds_it() {
         documents_in(xdg, home.clone(), None),
         Some(ana.join("Papers"))
     );
-    let elsewhere = std::env::temp_dir().join("docs");
+    let elsewhere = crate::test_isolation::temp_dir().join("docs");
     let named = elsewhere.to_string_lossy().into_owned();
     let absolute = |name: &str| (name == "XDG_DOCUMENTS_DIR").then(|| named.clone());
     assert_eq!(documents_in(absolute, home.clone(), None), Some(elsewhere));

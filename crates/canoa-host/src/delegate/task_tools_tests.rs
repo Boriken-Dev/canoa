@@ -2,7 +2,8 @@ use super::{Given, NO_ANSWER, Takes, guide, read_inside};
 use serde_json::json;
 
 fn folder(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("canoa-task-tools-{name}-{}", std::process::id()));
+    let dir = crate::test_isolation::temp_dir()
+        .join(format!("canoa-task-tools-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("work")).expect("made");
     dir

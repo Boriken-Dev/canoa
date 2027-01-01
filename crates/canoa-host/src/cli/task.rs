@@ -2543,7 +2543,7 @@ mod tests {
 
     #[test]
     fn the_wait_for_the_row_of_a_run_that_ended_outlasts_its_quiet_time_and_says_so() {
-        let dir = std::env::temp_dir().join(format!("canoa-wait-{}", runs::new_id()));
+        let dir = crate::test_isolation::temp_dir().join(format!("canoa-wait-{}", runs::new_id()));
         let home = Home::at(&dir);
         let rows = Runs::open(&runs::dir(&dir)).expect("opens");
         // This process stands for a runner that is still there.
@@ -2592,7 +2592,7 @@ mod tests {
 
     #[test]
     fn a_run_that_takes_the_words_after_all_is_not_waited_for() {
-        let dir = std::env::temp_dir().join(format!("canoa-wait-{}", runs::new_id()));
+        let dir = crate::test_isolation::temp_dir().join(format!("canoa-wait-{}", runs::new_id()));
         let home = Home::at(&dir);
         let rows = Runs::open(&runs::dir(&dir)).expect("opens");
         let row = Run {
@@ -2623,7 +2623,7 @@ mod tests {
 
     #[test]
     fn a_wait_whose_runs_stay_unreadable_ends_with_a_status_of_its_own() {
-        let dir = std::env::temp_dir().join(format!("canoa-wait-{}", runs::new_id()));
+        let dir = crate::test_isolation::temp_dir().join(format!("canoa-wait-{}", runs::new_id()));
         let home = Home::at(&dir);
         let rows = Runs::open(&runs::dir(&dir)).expect("opens");
         rows.store()
@@ -2640,7 +2640,7 @@ mod tests {
 
     #[test]
     fn a_wait_whose_runs_cannot_be_read_for_a_moment_goes_on() {
-        let dir = std::env::temp_dir().join(format!("canoa-wait-{}", runs::new_id()));
+        let dir = crate::test_isolation::temp_dir().join(format!("canoa-wait-{}", runs::new_id()));
         let home = Home::at(&dir);
         let rows = Runs::open(&runs::dir(&dir)).expect("opens");
         let row = Run {
@@ -2680,7 +2680,8 @@ mod tests {
 
     #[test]
     fn a_follow_up_looks_at_every_account_of_a_pool_and_else_at_the_login_it_ran_on() {
-        let dir = std::env::temp_dir().join(format!("canoa-follow-logins-{}", std::process::id()));
+        let dir = crate::test_isolation::temp_dir()
+            .join(format!("canoa-follow-logins-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("made");
         let text = "[host.accounts.ana]\nkind = \"claude-login\"\nid = \"id-ana\"\n\
              [host.accounts.bo]\nkind = \"claude-login\"\nid = \"id-bo\"\n\

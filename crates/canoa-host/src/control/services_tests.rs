@@ -172,7 +172,8 @@ fn a_service_a_library_brings_later_answers_its_namespace_and_is_given_to_connec
 
 #[test]
 fn a_key_holding_only_asks_reaches_asks_and_is_refused_other_services_setup_and_notify() {
-    let dir = std::env::temp_dir().join(format!("canoa-asks-grant-{}", std::process::id()));
+    let dir =
+        crate::test_isolation::temp_dir().join(format!("canoa-asks-grant-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("home");
     let config = crate::config::Config::from_str_in("", &dir).expect("config");

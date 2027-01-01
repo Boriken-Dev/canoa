@@ -280,7 +280,8 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn a_launcher_names_its_script_with_the_systems_separator() {
-        let root = std::env::temp_dir().join(format!("canoa-launchers-{}", std::process::id()));
+        let root = crate::test_isolation::temp_dir()
+            .join(format!("canoa-launchers-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("overlay/tools")).expect("a folder");
         std::fs::create_dir_all(root.join("path")).expect("a folder");
@@ -321,7 +322,8 @@ mod tests {
     fn a_launcher_made_for_a_script_runs_it_with_the_arguments_it_is_given_and_ends_with_its_status()
      {
         let python = python().expect("CANOA_TEST_PYTHON names a Python 3");
-        let root = std::env::temp_dir().join(format!("canoa-commands-{}", std::process::id()));
+        let root = crate::test_isolation::temp_dir()
+            .join(format!("canoa-commands-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("overlay/bin")).expect("a folder");
         std::fs::write(

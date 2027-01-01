@@ -1151,7 +1151,7 @@ pub(crate) mod standin {
     impl TestHost {
         /// A host bound with `config_text`, whose secret kept under id `id` is `secret` for every key.
         pub(crate) fn over(config_text: &str, secrets: &[(&str, &str)]) -> Arc<dyn ServiceHost> {
-            let config = Config::from_str_in(config_text, &std::env::temp_dir())
+            let config = Config::from_str_in(config_text, &crate::test_isolation::temp_dir())
                 .expect("the test's configuration parses");
             Arc::new(Self {
                 inner: HostServices::new(&config, None, None),
@@ -1236,7 +1236,7 @@ pub(crate) mod standin {
             secrets: &[(&str, &str)],
             home: PathBuf,
         ) -> Arc<dyn ServiceHost> {
-            let config = Config::from_str_in(config_text, &std::env::temp_dir())
+            let config = Config::from_str_in(config_text, &crate::test_isolation::temp_dir())
                 .expect("the test's configuration parses");
             Arc::new(Self {
                 inner: HostServices::new(&config, None, Some(home)),
@@ -1252,7 +1252,8 @@ pub(crate) mod standin {
 
         /// A host that loaded no library, as one built without the service's library would be.
         pub(crate) fn without_libraries() -> Arc<dyn ServiceHost> {
-            let config = Config::from_str_in("", &std::env::temp_dir()).expect("parses");
+            let config =
+                Config::from_str_in("", &crate::test_isolation::temp_dir()).expect("parses");
             Arc::new(Self {
                 inner: HostServices::new(&config, None, None),
                 bare: true,
@@ -1319,7 +1320,8 @@ mod ext_tests {
 
     #[test]
     fn an_extension_table_is_read_and_replaced_in_the_file_leaving_the_rest_of_it_alone() {
-        let dir = std::env::temp_dir().join(format!("canoa-ext-table-{}", std::process::id()));
+        let dir = crate::test_isolation::temp_dir()
+            .join(format!("canoa-ext-table-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("a folder");
         let file = dir.join("canoa.cfg");
         std::fs::write(&file, TEXT).expect("a file");
@@ -1352,8 +1354,11 @@ mod ext_tests {
 
     #[test]
     fn the_proxys_section_and_its_service_are_the_hosts_own_and_its_rows_are_kept_in_ext_proxy() {
-        let config = Config::from_str_in("[ext.proxy]\nenabled = true\n", &std::env::temp_dir())
-            .expect("parses");
+        let config = Config::from_str_in(
+            "[ext.proxy]\nenabled = true\n",
+            &crate::test_isolation::temp_dir(),
+        )
+        .expect("parses");
         let section = crate::settings_sections::SectionCatalog::of(&config)
             .by_id("proxy")
             .map(|section| section.info().clone())
@@ -1387,7 +1392,7 @@ mod ext_tests {
 
     #[test]
     fn a_service_tells_the_windows_whose_key_may_read_services_what_moved_and_no_other() {
-        let config = Config::from_str_in("", &std::env::temp_dir()).expect("parses");
+        let config = Config::from_str_in("", &crate::test_isolation::temp_dir()).expect("parses");
         let host = HostServices::new(&config, None, None);
         assert!(
             host.publish("asks/changed", "{}").is_err(),
@@ -1418,7 +1423,7 @@ mod ext_tests {
 
     #[test]
     fn a_host_with_no_files_keeps_an_extension_table_in_memory() {
-        let config = Config::from_str_in("", &std::env::temp_dir()).expect("parses");
+        let config = Config::from_str_in("", &crate::test_isolation::temp_dir()).expect("parses");
         let host = HostServices::new(&config, None, None);
         assert_eq!(host.ext_config("proxy").expect("read"), "{}");
         host.set_ext_config("proxy", Some(r#"{"enabled": true}"#))

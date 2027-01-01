@@ -108,11 +108,12 @@ shared_idle_seconds = 1
       await link?.close();
       final words = await link?.ended;
       expect(words, isNotEmpty);
-      if (root.existsSync()) {
+      // The host's idle limit ends it, and only then are its files closed.
+      for (var tries = 0; root.existsSync() && tries < 75; tries++) {
         try {
           root.deleteSync(recursive: true);
         } on FileSystemException {
-          // The host may still be writing its last line. The idle limit ends it.
+          await Future<void>.delayed(const Duration(milliseconds: 200));
         }
       }
     }
