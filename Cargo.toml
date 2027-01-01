@@ -254,6 +254,10 @@ canoa-piper = { path = "extensions/canoa-piper" }
 # (CANOA_WHISPER_CPU): upstream's 0.15.0 with those changes on top.
 whisper-rs-sys = { git = "https://github.com/Boriken-Dev/whisper-rs-sys", rev = "3cd0b0d54371c2fdf8768169d1a8ec46995b48d1" }
 
+# Enough for a backtrace's files and lines; the variables' tables would fill the disk of a build that nobody debugs.
+[profile.dev]
+debug = "line-tables-only"
+
 # Candle's matrix multiply writes its aarch64 half-precision instructions as inline assembly that assembles only once it is inlined into a
 # function that enables `fp16`, which an unoptimized build does not do: without this a debug build fails on Windows on ARM.
 [profile.dev.package.gemm-common]
