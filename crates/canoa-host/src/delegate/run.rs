@@ -119,6 +119,8 @@ pub(crate) struct RunRule {
     pub(crate) left_out: Vec<String>,
     /// The word the run's last message ends with for the run to be finished.
     pub(crate) ends_with: Option<String>,
+    /// The folder whose inbox holds the words sent to the run, which its agent's last turn takes and closes.
+    pub(crate) inbox: Option<PathBuf>,
 }
 
 impl RunRule {
@@ -130,7 +132,15 @@ impl RunRule {
             depth: 1,
             left_out: Vec::new(),
             ends_with: None,
+            inbox: None,
         }
+    }
+
+    /// The rule for a run whose words wait in the inbox under `folder`.
+    #[must_use]
+    pub(crate) fn with_inbox(mut self, folder: PathBuf) -> Self {
+        self.inbox = Some(folder);
+        self
     }
 
     /// The rule with the task tools' limits of the run's role.
@@ -334,17 +344,11 @@ impl RunSeat {
         self.session.child_of(id)?.agent_session()
     }
 
-    /// Queues `text` for the agent of task `id`. The same words already waiting stay queued once.
-    ///
-    /// # Errors
-    ///
-    /// The task has not started, has ended, or already has as many messages waiting as it keeps.
-    pub(crate) fn give(&self, id: &str, text: &str) -> Result<(), String> {
+    /// Whether the agent of task `id` has the task tools, whose answers carry the words that wait for it.
+    pub(crate) fn tooled(&self, id: &str) -> bool {
         self.session
             .child_of(id)
-            .ok_or_else(|| "the task has not started".to_owned())?
-            .queue(text.to_owned())
-            .map(|_| ())
+            .is_some_and(|child| child.tooled())
     }
 
     /// The overlays the session of task `id` started without, each with why.

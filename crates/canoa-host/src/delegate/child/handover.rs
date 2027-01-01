@@ -1,6 +1,7 @@
-//! Words on their way to a run's agent in a tool's result: the answer of an `ask`, or what waited beside a `report` or an
-//! `attach`. The agent has them once the result is written and, for an `ask` whose call its program reports, once that call
-//! ends well. A call that fails, a result nobody reads or a turn that ends first hands them over as a prompt instead.
+//! Words on their way to a run's agent: in a tool's result (the answer of an `ask`, or what waited beside a `report` or an
+//! `attach`), or written to its running turn, which the agent answers for itself. In a result, the agent has them once the
+//! result is written and, for an `ask` whose call its program reports, once that call ends well. A call that fails, a result
+//! nobody reads or a turn that ends first hands them over as a prompt instead.
 
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
@@ -271,8 +272,8 @@ impl Child {
         }
     }
 
-    /// Takes every message that waits, for a tool's answer, with what follows it there; none is a prompt afterwards unless
-    /// that answer does not arrive.
+    /// Takes every message that waits, for a tool's answer or the running turn, with what follows it there; none is a prompt
+    /// afterwards unless it does not arrive.
     pub(crate) fn carry(&self) -> (Vec<String>, Option<Arc<Arrival>>) {
         let mut handovers = lock(&self.handovers);
         let words: Vec<Queued> = lock(&self.inbox).prompts.drain(..).collect();

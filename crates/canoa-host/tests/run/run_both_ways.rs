@@ -1453,6 +1453,36 @@ fn words_sent_during_a_turn_come_back_with_the_next_report_or_attach() {
     }
 }
 
+/// An agent that takes words in its running turn is given them there, once; one that does not take them, or refuses them,
+/// is given them as its next prompt.
+#[test]
+fn words_sent_during_a_turn_reach_an_agent_that_is_steered_in_it() {
+    for how in ["now", "not", "refuse"] {
+        let place = Place::new(&scripted_with(&[&format!("--steers={how}")], ""));
+        // A permission holds the turn open while the words are sent.
+        let id = place.detached(&steps(&["Permission".to_owned()]), &["--role", "r"]);
+        let output = place.run(&["task", &id, "--wait", "--timeout", "90"]);
+        assert_eq!(output.status.code(), Some(5), "{}", said(&output));
+        let output = place.run(&["task", &id, "--send", "Say also the tests"]);
+        assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+        let output = place.run(&["task", &id, "--answer", "yes"]);
+        assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+        let reply = completed(&place, &id);
+        if how == "now" {
+            assert_eq!(
+                reply.matches("steered: Say also the tests").count(),
+                1,
+                "{reply}"
+            );
+            assert!(!reply.contains("reply to:"), "{reply}");
+        } else {
+            let own = "--- reply to: Say also the tests\nalso the tests";
+            assert_eq!(reply.matches(own).count(), 1, "{how}: {reply}");
+            assert!(!reply.contains("steered:"), "{how}: {reply}");
+        }
+    }
+}
+
 /// A send that was not answered is sent again: the words that still wait are given to the agent once, and the second send
 /// says so.
 #[test]

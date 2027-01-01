@@ -445,11 +445,11 @@ pub(super) enum Command {
     /// them. --spent sums what the runs spent, by login.
     Pools(super::standing::StandingArgs),
     /// Show one run, wait for it to end (--wait), cancel its task (--stop), send it words (--send: the answer to its agent's
-    /// question, or for a run that ended a follow-up on the same session; else they reach the agent with its next report or
-    /// attach, or when its turn ends) or answer its permission (--answer). Both say answered only once the agent has it, and
-    /// that it is on its way or that the agent went on otherwise.
-    /// `watch` prints the A2A events of runs, `wait` waits for the first to ask or end; a run's agent reports, asks and
-    /// attaches from its shell with `report`, `ask` and `attach`.
+    /// question, or for a run that ended a follow-up on the same session; else they reach the agent in its running turn
+    /// when it takes words then, with its next report or attach, or when its turn ends) or answer its permission (--answer).
+    /// Both say answered only once the agent has it, and that it is on its way or that the agent went on otherwise. `watch`
+    /// prints the A2A events of runs, `wait` waits for the first to ask or end; a run's agent reports, asks and attaches from
+    /// its shell with `report`, `ask` and `attach`.
     #[command(after_help = EXIT_CODES)]
     Task(super::task::TaskArgs),
     /// An MCP server on standard input and output that starts runs and follows them, for a parent that is no session of a host:

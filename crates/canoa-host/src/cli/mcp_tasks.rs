@@ -115,8 +115,9 @@ struct WaitTool {
 struct SendTool {
     /// The run's id.
     id: String,
-    /// Words: the answer to the question its agent asks, else they reach the agent with its next report or attach, or as its
-    /// next prompt when its turn ends; to a run that ended, a follow-up on the same session, whose run is answered.
+    /// Words: the answer to the question its agent asks, else they reach the agent in its running turn when it takes words
+    /// then, with its next report or attach, or as its next prompt when its turn ends; to a run that ended, a follow-up on the
+    /// same session, whose run is answered.
     text: Option<String>,
     /// One of the options of the question or permission the run waits on: its key (its number) or its whole name, or its
     /// name alone when the options are themselves numbers; a number that names none is refused, and other words answer a
@@ -902,8 +903,9 @@ fn list() -> ToolList {
         ToolInfo::taking::<SendTool>(
             "send",
             "Send a run text or an option of the question or permission it waits on. Text answers its agent's question; else it \
-             waits for the agent, which gets it in the answer of its next report or attach (with_report true), or as its next \
-             prompt when its turn ends, which for a run of one long turn is at the end of its work. The same text while it still \
+             is for the agent: one that takes words while it works (Claude Code and Codex do) is given it in the turn that runs, \
+             another in the answer of its next report or attach (with_report true), or as its next prompt when its turn ends, \
+             which for a run of one long turn is at the end of its work. The same text while it still \
              waits is not queued again (already true), so a send that was not answered may be sent again. Text to a run that ended \
              starts a follow-up on the same session, whose run is answered. An option is named by its key (the number the question \
              gives it), its name, or a beginning of its name only one has, and so may text that answers a question. A question its \

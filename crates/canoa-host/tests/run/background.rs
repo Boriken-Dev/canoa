@@ -155,6 +155,38 @@ fn a_turn_the_program_began_as_words_arrived_is_not_taken_for_their_answer() {
     );
 }
 
+/// Claude Code says that it takes words only once its first turn runs; they then reach it in that turn, or in the turn it
+/// begins for them when that one ended first. Either way the agent is given them once.
+#[test]
+fn words_sent_during_a_turn_of_claude_code_reach_it_once() {
+    for (brief, parts) in [
+        ("listen", &["In my turn: hurry"][..]),
+        (
+            "listen late",
+            &[
+                "My turn ended.",
+                "--- reply to: hurry",
+                "A turn later: hurry",
+            ],
+        ),
+    ] {
+        let place = both("claude", "codex");
+        std::fs::write(place.work().join("takes-words"), "").expect("written");
+        let id = started(&place, brief);
+        let sent = place.run(&["task", &id, "--send", "hurry"]);
+        assert_eq!(sent.status.code(), Some(0), "{}", said(&sent));
+        // The words are written to the program before its turn ends; nothing outside says when.
+        std::thread::sleep(Duration::from_secs(2));
+        release(&place);
+        let output = finished(&place, &id);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+        in_order(&stdout, parts);
+        let given = stdout.matches("turn: hurry").count() + stdout.matches("later: hurry").count();
+        assert_eq!(given, 1, "{stdout}");
+    }
+}
+
 #[test]
 fn work_that_ends_with_no_turn_of_its_own_has_the_agent_asked_once_for_its_report() {
     let place = both("claude", "codex");

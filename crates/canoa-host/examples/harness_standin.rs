@@ -579,6 +579,17 @@ fn turn_of(session: &str, said: &str, origin: Option<Value>, failed: bool) {
     send(&result);
 }
 
+/// Waits for the test's `release` file, for a minute.
+fn until_released(cwd: &std::path::Path) {
+    let release = cwd.join("release");
+    for _ in 0..1200 {
+        if release.exists() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
 fn claude(args: &[String]) {
     record_start("claude", args);
     let session = flag(args, "session-id")
@@ -600,11 +611,15 @@ fn claude(args: &[String]) {
     let mut unfinished: Option<bool> = None;
     let reports_delivery =
         flag(args, "resume").is_some() && std::env::var_os("STANDIN_OWN_FIRST").is_some();
+    // Reports delivery, so words can be written to a turn that runs: `listen` is such a turn, answered with the words.
+    // The turn of `listen late` ends first, once the test lets it go, and the words are a turn of their own.
+    let takes_words = cwd.join("takes-words").exists();
+    let mut listening: Option<&str> = None;
     let init = || {
         let mut init = json!({"type": "system", "subtype": "init", "cwd": cwd, "session_id": session,
             "claude_code_version": version(), "tools": ["Write"], "mcp_servers": [], "model": "standin-small",
             "permissionMode": "default"});
-        if reports_delivery {
+        if reports_delivery || takes_words {
             init["capabilities"] = json!(["msg_lifecycle_v1"]);
         }
         send(&init);
@@ -683,6 +698,26 @@ fn claude(args: &[String]) {
                         "state": "started", "session_id": session}),
                     );
                 }
+                if takes_words {
+                    send(
+                        &json!({"type": "command_lifecycle", "command_uuid": message["uuid"],
+                        "state": "started", "session_id": session}),
+                    );
+                    if let Some(when) = listening.take() {
+                        turn_of(&session, &format!("{when}: {text}"), None, false);
+                        continue;
+                    }
+                    if text.starts_with("listen late") {
+                        until_released(&cwd);
+                        turn_of(&session, "My turn ended.", None, false);
+                        listening = Some("A turn later");
+                        continue;
+                    }
+                    if text.starts_with("listen") {
+                        listening = Some("In my turn");
+                        continue;
+                    }
+                }
                 if let Some(background) = &mut background {
                     background.prompted(&text);
                     continue;
@@ -744,13 +779,7 @@ fn claude(args: &[String]) {
                 }
                 // Holds the turn until the test lets it go.
                 if text.starts_with("hold") {
-                    let release = cwd.join("release");
-                    for _ in 0..1200 {
-                        if release.exists() {
-                            break;
-                        }
-                        std::thread::sleep(std::time::Duration::from_millis(50));
-                    }
+                    until_released(&cwd);
                 }
                 if text.starts_with("cut short") || text.starts_with("hold, cut short") {
                     send(
@@ -1114,6 +1143,19 @@ fn codex(args: &[String]) {
                         &id,
                         json!({"account": {"type": "chatgpt", "email": "stand-in@example.invalid"}, "requiresOpenaiAuth": true}),
                     ),
+                    // Words for the turn that waits join its prompt, so its answer says them; no other turn takes any.
+                    "turn/steer" => match &mut waiting {
+                        Some((_, text)) => {
+                            let words = prompt_text(&params["input"]);
+                            record(&json!({"steered": words, "session": thread}));
+                            text.push('\n');
+                            text.push_str(&words);
+                            answer(&id, json!({"turnId": format!("tu-{turn}")}));
+                        }
+                        None => send(
+                            &json!({"id": id, "error": {"code": -32600, "message": "no active turn to steer"}}),
+                        ),
+                    },
                     "turn/interrupt" => answer(&id, json!({})),
                     _ => answer(&id, json!({})),
                 }

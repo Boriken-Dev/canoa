@@ -27,7 +27,7 @@ use serde_json::{Value, json};
 
 use super::choice::Choice;
 use super::privilege::{self, Modes};
-use super::task_tools::{self, Given, Takes};
+use super::task_tools::{self, Given, Takes, steers};
 use super::{
     ChildContext, Conn, Engine, Host, META, Reservation, Session, TaskEnv, TaskServer, Waiting,
     lock,
@@ -39,6 +39,7 @@ use crate::profile::{APPROVALS_AT_START, PROFILE_META};
 use crate::roles::switch::{self, CONTINUE};
 use crate::run::runner::{self, Heading};
 
+mod steer;
 mod waiting;
 
 /// The lines of a profile report. Only what a guard is known by; the rest of each line is left unread.
@@ -979,9 +980,10 @@ impl Child {
         Ok(Reached::Prompt { with_report })
     }
 
-    /// Queues `text` for the agent: the answer of its next `report` or `attach` call carries it, or else it is the next prompt,
-    /// behind the turn that runs. Words the same as ones still waiting are not queued again: a sender that gave up on the answer
-    /// sends them a second time, and the first may have arrived.
+    /// Queues `text` for the agent: its running turn is given it when the agent takes words then, or the answer of its next
+    /// `report` or `attach` call carries it, or else it is the next prompt, behind the turn that runs. Words the same as ones
+    /// still waiting are not queued again: a sender that gave up on the answer sends them a second time, and the first may have
+    /// arrived.
     ///
     /// # Errors
     ///
@@ -1032,9 +1034,28 @@ impl Child {
         told
     }
 
+    /// Queues the words sent to the run from another process. Called only where they are given to the agent next: until then
+    /// they stay in the run's file, where the same words sent again are found.
+    pub(crate) fn take_sent(&self, session: &Session) {
+        if let Some(folder) = session.run().and_then(|rule| rule.inbox.as_deref())
+            && let Err(error) =
+                crate::run::inbox::hand_over(folder, |words| self.queue(words.to_owned()).map(drop))
+        {
+            tracing::warn!(task = self.task, "words were not queued: {error}");
+        }
+    }
+
     /// Takes words again for a task that goes on with another attempt after a turn closed the queue.
-    fn take_words_again(&self) {
+    fn take_words_again(&self, session: &Session) {
         lock(&self.inbox).closed = false;
+        if let Some(folder) = session.run().and_then(|rule| rule.inbox.as_deref())
+            && let Err(error) = crate::run::inbox::reopen(folder)
+        {
+            tracing::warn!(
+                task = self.task,
+                "the run's inbox was not opened again: {error}"
+            );
+        }
     }
 
     /// Whether the agent has the task tools, so a report's answer can bring it what waits.
@@ -1706,7 +1727,7 @@ fn begin_again(
         task = child.task,
         "the carried session was not taken: {why}"
     );
-    child.take_words_again();
+    child.take_words_again(session);
     if let Some(link) = lock(&child.link).take() {
         link.end();
     }
@@ -2248,7 +2269,7 @@ fn drive(
     if !unstarted && !untaken {
         return outcome;
     }
-    child.take_words_again();
+    child.take_words_again(session);
     if let Some(link) = lock(&child.link).take() {
         link.end();
     }
@@ -2353,6 +2374,10 @@ fn attempt(
             takes: None,
             briefed: false,
             failed: false,
+            steers: false,
+            steer: None,
+            later: None,
+            steer_from: None,
         };
         let takes = work.initialize()?;
         Ok((work, takes))
@@ -2542,6 +2567,15 @@ struct Work<'a> {
     briefed: bool,
     /// Whether a request ended in an error or with no answer.
     failed: bool,
+    /// Whether the agent said it takes words in its running turn.
+    steers: bool,
+    /// Words written to the running turn whose fate the agent has not said.
+    steer: Option<steer::InFlight>,
+    /// What heads the reply of the later turn that took words written to an earlier one, until that turn is followed.
+    later: Option<Heading>,
+    /// From when what waits may be written to this turn; none once the agent did not take words in it, so they are its next
+    /// prompt.
+    steer_from: Option<Instant>,
 }
 
 /// What `session/load` and `session/resume` are sent.
@@ -2565,6 +2599,7 @@ impl Work<'_> {
         *lock(&self.child.account) = account;
         let takes = Takes::of(&result);
         self.takes = Some(takes);
+        self.steers = takes.steer;
         Ok(takes)
     }
 
@@ -2635,6 +2670,7 @@ impl Work<'_> {
             (opened, id)
         };
         *lock(&self.child.session) = Some(id.clone());
+        self.steers |= steers(opened.get("_meta"));
         let modes = privilege::modes_of(&opened);
         // A mode id means something only to the kind of agent that named it: `auto` of one provider is not another's.
         let same_kind = match (self.session.conn(), self.engine.host()) {
@@ -2731,7 +2767,7 @@ impl Work<'_> {
                 break (stop, limit_meta(&turn));
             }
             // The turn's program has background work open, or turns of its own to take: the task goes on until they end.
-            if let Some(after) = mark.after(self.watch.as_deref()) {
+            if let Some(after) = mark.after(self.watch.as_deref(), self.steering()) {
                 let over = self.wait_for_work(&id, (stop, limit_meta(&turn)), heading, after)?;
                 heading = over.heading;
                 self.child.turn_over(&self.session.store);
@@ -2790,6 +2826,7 @@ impl Work<'_> {
     /// The agent's next prompt after a turn that ended with `stop`: what waits for it; else, once, the host's asking a run
     /// whose reply does not end with its word to go on. `None` closes the task to more words.
     fn follow_on(&mut self, stop: &str) -> Option<Queued> {
+        self.child.take_sent(self.session);
         if let Some(words) = self.child.waiting_prompt() {
             return Some(words);
         }
@@ -2811,7 +2848,21 @@ impl Work<'_> {
                 },
             });
         }
-        self.child.next_prompt()
+        let Some(folder) = self.session.run().and_then(|rule| rule.inbox.as_deref()) else {
+            return self.child.next_prompt();
+        };
+        crate::run::inbox::hand_over_or_close(
+            folder,
+            |words| self.child.queue(words.to_owned()).map(drop),
+            || self.child.next_prompt(),
+        )
+        .unwrap_or_else(|error| {
+            tracing::warn!(
+                task = self.child.task,
+                "the run's inbox was not closed: {error}"
+            );
+            self.child.next_prompt()
+        })
     }
 
     /// The turn of `next`. The host's own asking to finish is never what a start on another member asks.
@@ -2892,6 +2943,9 @@ impl Work<'_> {
     /// One turn of the agent's session `session` on `text`, and `guide` as a block of its own: its answer.
     fn prompt(&mut self, session: &str, text: &str, guide: Option<&str>) -> Result<Value, Outcome> {
         self.briefed = true;
+        self.steer = None;
+        self.later = None;
+        self.steer_from = Some(Instant::now());
         self.child.briefed.store(true, Ordering::SeqCst);
         text.clone_into(&mut lock(&self.child.last_prompt));
         let block = |text| TextBlock { kind: "text", text };
@@ -2996,6 +3050,8 @@ impl Work<'_> {
                 if since.elapsed() > GRACE {
                     return Err(Outcome::Cancelled);
                 }
+            } else if method == "session/prompt" {
+                self.steer_waiting();
             }
             match self.link.receive(Some(POLL)) {
                 Ok(Some(bytes)) => {
@@ -3012,6 +3068,8 @@ impl Work<'_> {
                             Some(error) => Err(failed_request(method, error)),
                             None => Ok(message.get("result").cloned().unwrap_or(Value::Null)),
                         };
+                    } else {
+                        self.steer_answered(&message);
                     }
                 }
                 Ok(None) | Err(LinkError::Ended | LinkError::TooLong { .. }) => {
@@ -3045,6 +3103,7 @@ impl Work<'_> {
         let id = message.get("id").cloned();
         match (method, id) {
             ("session/update", None) => self.record(&message["params"]["update"]),
+            (coqui_acp::steer::NOTIFICATION, None) => self.steered(&message["params"]),
             ("session/request_permission", Some(id)) => self.permission(&id, &message["params"]),
             (_, Some(id)) => {
                 let refusal = json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601,
@@ -3076,6 +3135,9 @@ impl Work<'_> {
                 json!({"sessionId": session, "taskId": self.child.task, "update": update}),
                 true,
             );
+        }
+        if kind == "session_info_update" && steers(update.get("_meta")) {
+            self.steers = true;
         }
         // A subagent's `ask` is followed as the agent's own is.
         if (kind == "tool_call" || kind == "tool_call_update")
@@ -3268,6 +3330,8 @@ impl Work<'_> {
         } else {
             None
         };
+        // The answer may be the last thing the turn waits for.
+        self.steer_waiting();
         if self.answer_permission(id, &chosen(params, answer)) {
             waiting.arrival().settle(Fate::Had);
         }

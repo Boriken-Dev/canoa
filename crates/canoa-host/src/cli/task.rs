@@ -79,12 +79,12 @@ pub(super) struct TaskArgs {
     /// Cancel the run's task.
     #[arg(long, conflicts_with = "wait")]
     pub(super) stop: bool,
-    /// Send TEXT to the run: the answer to the question its agent asks. Else it waits for the agent: the answer of its next
-    /// report or attach call brings it, and if its turn ends first it is its next prompt, which for a run of one long turn is at
-    /// the end of its work. The command says which of the two can happen.
-    /// To a run that ended or was lost, a follow-up: a new run in the same conversation, whose id is printed. It goes on with
-    /// the login the run was on while that has room, else with another member of the role, which is given the session; with none
-    /// that has room nothing is started (status 10 when usage ran out, else 4).
+    /// Send TEXT to the run: the answer to the question its agent asks. Else it is for the agent: one
+    /// that takes words while it works (Claude Code and Codex do) is given it in the turn that runs; for another, the answer of
+    /// its next report or attach call brings it, or it is the next prompt once the turn ends, which for a run of one long turn
+    /// is at the end of its work. To a run that ended or was lost, a follow-up: a new run in the same conversation, whose id is
+    /// printed. It goes on with the login the run was on while that has room, else with another member of the role, which is
+    /// given the session; with none that has room nothing is started (status 10 when usage ran out, else 4).
     #[arg(long, value_name = "TEXT", conflicts_with_all = ["wait", "stop"])]
     pub(super) send: Option<String>,
     /// With --send to a run that ended: while no member of its role (or, for a run given to an agent, its login) has room, wait
@@ -1302,8 +1302,9 @@ pub(super) enum Delivered {
         option: Option<Choice>,
         with_report: bool,
     },
-    /// They wait for the agent: `with_report` when the answer of its next `report` or `attach` call carries them; else, or when
-    /// its turn ends first, they are its next prompt. `already` when the same words already waited, so these were not queued.
+    /// They wait for the agent: its running turn is given them when it takes words then, and `with_report` when the answer of
+    /// its next `report` or `attach` call can carry them; else, or when its turn ends first, they are its next prompt.
+    /// `already` when the same words already waited, so these were not queued.
     Queued { with_report: bool, already: bool },
     /// The run had ended: they started a follow-up.
     FollowedUp(Box<super::run::Begun>),
@@ -1489,8 +1490,8 @@ fn send(
                 }
             ),
             Delivered::Queued { already: true, .. } => "the same words already wait for the agent: they are given once, not queued again".to_owned(),
-            Delivered::Queued { with_report: true, .. } => "queued: the agent is given it in the answer of its next report or attach, or as its next prompt if its turn ends first".to_owned(),
-            _ => "queued: it is the agent's next prompt once its turn ends".to_owned(),
+            Delivered::Queued { with_report: true, .. } => "queued: the agent is given it in the turn that runs, when it takes words then, else in the answer of its next report or attach, or as its next prompt if its turn ends first".to_owned(),
+            _ => "queued: the agent is given it in the turn that runs, when it takes words then, else as its next prompt once that turn ends".to_owned(),
         };
         return print(front, &format!("run {id}: {what}"));
     }
@@ -1609,17 +1610,24 @@ pub(super) fn deliver(
         && let Sent::Text(text) = &sent
         && !text.is_empty()
     {
-        let already =
+        let posted =
             runs::inbox::post(&runs::run_dir(home.dir(), &row.id), text).map_err(|error| {
                 Failed::run(format!(
                     "run {}: the words were not queued: {error}",
                     row.id
                 ))
             })?;
-        return Ok(Delivered::Queued {
-            with_report: false,
-            already,
-        });
+        // A run whose work just ended takes none: its runner says so below, and the words start a follow-up.
+        if posted != runs::inbox::Posted::Closed {
+            return Ok(Delivered::Queued {
+                with_report: task
+                    .metadata
+                    .as_ref()
+                    .and_then(|said| said.get(crate::delegate::run::WITH_REPORT))
+                    .is_some_and(|tooled| tooled == true),
+                already: posted == runs::inbox::Posted::Already,
+            });
+        }
     }
     let message = message_of(&task, answers, &sent);
     let answered = dialled(home, &row, &message)?;

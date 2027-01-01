@@ -32,10 +32,10 @@ const ARRIVAL: core::time::Duration = core::time::Duration::from_secs(10);
 
 /// A message to a run's task, from the run's holder (the link it came over proved the home's key): with `metadata.answers`
 /// naming the question it answers (a data part `{"outcome": {"outcome": "selected", "optionId"}}` or `{"optionId"}` names an
-/// option, text answers in words), else its text is queued: the answer of the agent's next `report` or `attach` call carries it,
-/// or else it is the next prompt. The task answered says `withReport` when the agent has those tools, and `late` when the
-/// question answered was one its agent had gone on without, so the answer is queued as such words are; `onItsWay` when the
-/// answer was taken and the agent has not been seen to have it.
+/// option, text answers in words), else its text is queued: the running turn is given it when the agent takes words then, else
+/// the answer of its next `report` or `attach` call carries it, or else it is the next prompt. The task answered says
+/// `withReport` when the agent has those tools, and `late` when the question answered was one its agent had gone on without, so
+/// the answer is queued as such words are; `onItsWay` when the answer was taken and the agent has not been seen to have it.
 fn run_message(
     most: usize,
     session: &Session,

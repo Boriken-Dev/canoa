@@ -83,6 +83,16 @@ pub(crate) struct Takes {
     pub(crate) load: bool,
     /// It goes on with an earlier session without replaying it: `sessionCapabilities.resume` (`capabilities.session.resume`).
     pub(crate) resume: bool,
+    /// It takes words in its running turn: `coqui_acp::steer` in the `_meta` of its capabilities. An agent may also say so
+    /// with its session, or once a turn runs.
+    pub(crate) steer: bool,
+}
+
+/// Whether `meta`, the `_meta` of an agent's capabilities or of its session, says the agent takes words in its running turn.
+pub(crate) fn steers(meta: Option<&Value>) -> bool {
+    meta.and_then(|meta| meta.get(coqui_acp::steer::CAPABILITY))
+        .and_then(Value::as_u64)
+        == Some(u64::from(coqui_acp::steer::VERSION))
 }
 
 #[derive(serde::Deserialize, Default)]
@@ -100,12 +110,16 @@ struct AgentCapabilities {
     load: Option<Value>,
     #[serde(rename = "sessionCapabilities")]
     session: Option<SessionCapabilities>,
+    #[serde(rename = "_meta")]
+    meta: Option<Value>,
 }
 
 #[derive(serde::Deserialize, Default)]
 #[serde(default)]
 struct Capabilities {
     session: Option<SessionCapabilities>,
+    #[serde(rename = "_meta")]
+    meta: Option<Value>,
 }
 
 #[derive(serde::Deserialize, Default)]
@@ -125,10 +139,8 @@ impl Takes {
         let mcp = McpTaken::of(result);
         let agent = said.agent.unwrap_or_default();
         let v1_session = agent.session.unwrap_or_default();
-        let v2_session = said
-            .capabilities
-            .and_then(|capabilities| capabilities.session)
-            .unwrap_or_default();
+        let v2 = said.capabilities.unwrap_or_default();
+        let v2_session = v2.session.unwrap_or_default();
         let load = yes(agent.load.as_ref()) || yes(v2_session.load.as_ref());
         let resume = yes(v1_session.resume.as_ref()) || yes(v2_session.resume.as_ref());
         Self {
@@ -137,6 +149,7 @@ impl Takes {
             version: mcp.version,
             http: mcp.http,
             stdio: mcp.stdio,
+            steer: steers(agent.meta.as_ref()) || steers(v2.meta.as_ref()),
         }
     }
 
@@ -512,6 +525,7 @@ fn report(grant: &Grant, args: &Report, call: &Call) -> Result<String, String> {
 
 /// `answer`, followed by every message that waited for the agent's turn to end.
 fn with_queued(grant: &Grant, mut answer: String, call: &Call) -> String {
+    grant.child.take_sent(&grant.session);
     let (told, arrival) = grant.child.carry();
     *lock(&call.carries) = arrival;
     for words in told {

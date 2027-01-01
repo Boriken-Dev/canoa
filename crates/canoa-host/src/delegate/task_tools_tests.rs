@@ -132,6 +132,13 @@ fn what_an_agent_says_of_mcp_decides_how_a_run_gives_it_the_task_tools() {
     let reopens = v1(json!({"loadSession": true, "sessionCapabilities": {"resume": {}}}));
     assert!(reopens.load && reopens.resume);
     assert!(!plain.load && !plain.resume);
+    let key = coqui_acp::steer::CAPABILITY;
+    assert!(v1(json!({"_meta": {key: 1}})).steer && !plain.steer);
+    assert!(Takes::of(&json!({"protocolVersion": 2, "capabilities": {"_meta": {key: 1}}})).steer);
+    assert!(
+        !v1(json!({"_meta": {key: 2}})).steer,
+        "a version this host does not speak"
+    );
     // A version that is not a number is version 1, as before.
     assert_eq!(Takes::of(&json!({"protocolVersion": "x"})).version, 1);
 }

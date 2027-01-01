@@ -16,8 +16,9 @@
 //! JSON-RPC error whose message is TEXT, `fail-data TEXT` with a plain message and TEXT in the error's data, `fail-turn JSON`
 //! with the error a harness answers a failed turn with (JSON is its `TurnFailure`), and `refuse TEXT`
 //! says TEXT and ends the turn `refusal`: how a limit reaches a client from an agent that reports no usage. `--limit=TEXT` answers every prompt
-//! as `fail TEXT` does, an agent that is out of usage. `--system-prompt`
-//! says it takes a system prompt with a new session and notes the one it is given, as the session's `system`.
+//! as `fail TEXT` does, an agent that is out of usage. `--steers=now|not|refuse` announces the steer extension: words sent into
+//! a running turn are said back as `steered: WORDS` (`now`), answered as not taken (`not`), or refused (`refuse`).
+//! `--system-prompt` says it takes a system prompt with a new session and notes the one it is given, as the session's `system`.
 //!
 //! Delegation: `--mcp-http` advertises HTTP MCP servers, and `--modes=a,b,c` lists the modes of its mode option (the first is the
 //! default). A session given the host's `canoa-delegate` entry can call its tools: `Delegate SOURCE TEXT`, `DelegateIn FOLDER
@@ -126,6 +127,8 @@ struct Shared {
     forge: bool,
     /// The error every prompt is answered with (`--limit=TEXT`), for an agent that is out of usage.
     limited: Option<String>,
+    /// What becomes of words sent into a running turn (`--steers=`); none when it does not announce it.
+    steers: Option<String>,
     /// What every turn says as it ends at a usage limit, having spent and left a command running
     /// (`--spent-out=TEXT`, with `--usage`).
     spent_out: Option<String>,
@@ -1671,12 +1674,34 @@ impl Shared {
                 if self.usage.is_some() {
                     agent["_meta"] = json!({USAGE_CAPABILITY: {"version": 1, "sources": ["reported"], "spend": false}});
                 }
+                if self.steers.is_some() {
+                    agent["_meta"][coqui_acp::steer::CAPABILITY] =
+                        json!(coqui_acp::steer::VERSION);
+                }
                 let mut result = json!({"protocolVersion": 1, "agentCapabilities": agent});
                 if let Some(info) = &self.agent_info {
                     result["agentInfo"] = info.clone();
                 }
                 self.send(json!({"id": id, "result": result}));
             }
+            (coqui_acp::steer::METHOD, Some(id)) => match self.steers.as_deref() {
+                Some(how @ ("now" | "not")) => {
+                    self.note(&session, coqui_acp::steer::METHOD);
+                    self.send(json!({"id": id, "result": {}}));
+                    let outcome = if how == "now" {
+                        let words = prompt_text(&params["prompt"]);
+                        self.say(&session, &format!("steered: {words}\n"));
+                        "now"
+                    } else {
+                        "notTaken"
+                    };
+                    self.send(json!({"method": coqui_acp::steer::NOTIFICATION, "params":
+                        {"sessionId": session, "id": params["id"], "outcome": outcome}}));
+                }
+                _ => self.send(
+                    json!({"id": id, "error": {"code": -32602, "message": "no turn takes words now"}}),
+                ),
+            },
             ("_coqui_acp/usage", Some(id)) => match &self.usage {
                 Some(usage) => self.send(json!({"id": id, "result": usage.report()})),
                 None => self.send(
@@ -1879,6 +1904,7 @@ pub fn run(args: &[String]) {
         no_mcp: args.iter().any(|arg| arg == "--no-mcp"),
         forge: args.iter().any(|arg| arg == "--forge-profile"),
         limited: option_of(args, "limit"),
+        steers: option_of(args, "steers"),
         spent_out: option_of(args, "spent-out"),
         secret_tools: Mutex::new(HashMap::new()),
         store_tools: Mutex::new(HashMap::new()),

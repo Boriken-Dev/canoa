@@ -127,6 +127,8 @@ pub(super) struct After {
     finished: usize,
     /// The turn that answered the prompt was one the program began by itself, so the prompt's own is still to come.
     owed: bool,
+    /// Only words written to the turn are left to follow: once they are settled, nothing is waited for.
+    only_steer: bool,
 }
 
 impl Mark {
@@ -154,8 +156,9 @@ impl Mark {
         }
     }
 
-    /// What follows the answer of a prompt sent here, when anything does.
-    pub(super) fn after(&self, watch: Option<&Watch>) -> Option<After> {
+    /// What follows the answer of a prompt sent here, when anything does; `steering` when words were written to its turn and
+    /// what came of them is still to be heard.
+    pub(super) fn after(&self, watch: Option<&Watch>, steering: bool) -> Option<After> {
         let seen = watch?.seen();
         let (taken, owed) = self.answered(&seen);
         let more = owed
@@ -163,10 +166,11 @@ impl Mark {
             || seen.running
             || seen.ended.len() > taken
             || seen.finished.len() > self.finished;
-        more.then_some(After {
+        (more || steering).then_some(After {
             taken,
             finished: self.finished,
             owed,
+            only_steer: !more,
         })
     }
 }
@@ -234,6 +238,8 @@ impl Work<'_> {
         let mut headed = after.finished;
         // The work the agent was already asked about.
         let mut asked: Vec<String> = Vec::new();
+        // Whether the turn owed is one that took words written to an earlier turn.
+        let mut steered = false;
         self.heard = Instant::now();
         self.show(&held);
         loop {
@@ -241,6 +247,7 @@ impl Work<'_> {
                 return Err(Outcome::Cancelled);
             }
             self.hear(POLL)?;
+            self.later_owed(&mut owed, &mut steered);
             let seen = watch.seen();
             let showing: &[Open] = if seen.running { &[] } else { &seen.open };
             if showing != self.child.waits_for() {
@@ -250,6 +257,7 @@ impl Work<'_> {
             if let Some(ended) = seen.ended.get(taken) {
                 taken += 1;
                 self.drain()?;
+                self.later_owed(&mut owed, &mut steered);
                 // A policy stop is not a limit, and it does not move the run on. Only the error says so: a reply may speak of a policy.
                 if let Some(failure) = ended.error.as_deref().and_then(policy_of) {
                     return Err(Outcome::TurnFailed {
@@ -280,26 +288,56 @@ impl Work<'_> {
                     if limited {
                         break;
                     }
+                } else if steered && !ended.own {
+                    owed = None;
                 }
                 self.said = Said::default();
                 continue;
             }
             // A turn that runs ends itself, however long it says nothing, as the task's first turn does.
             if seen.running {
+                self.steer_waiting();
                 continue;
             }
             let quiet = seen.news.max(self.heard).elapsed();
+            // Words written to a turn that ended are settled before anything else is sent. A program that says nothing of its
+            // turns is heard out: what it said since is the reply to them.
+            if self.steer.is_some() || (steered && owed.is_some()) {
+                if quiet < patience {
+                    continue;
+                }
+                self.take_back(None);
+                if steered
+                    && let Some(heading) = owed.take()
+                    && !self.said.silent()
+                {
+                    let next = Held {
+                        said: core::mem::take(&mut self.said),
+                        over: Over {
+                            stop: "end_turn".to_owned(),
+                            limit: None,
+                            heading,
+                        },
+                    };
+                    self.follow(&mut held, next);
+                }
+            }
             // No turn runs, so what was sent to the task meanwhile is its agent's prompt now.
+            self.child.take_sent(self.session);
             if let Some(words) = self.child.waiting_prompt() {
                 let (next, unanswered) =
                     self.turn_on(&watch, session, &words.prompt, words.heading, &mut taken)?;
                 owed = unanswered;
+                steered = false;
                 let refused = next.over.stop == "refusal";
                 self.follow(&mut held, next);
                 if refused {
                     break;
                 }
                 continue;
+            }
+            if after.only_steer && owed.is_none() && seen.open.is_empty() && !seen.unheard {
+                break;
             }
             if seen.open.is_empty() {
                 // A message answered by a turn of the program's own has its turn still to come, and without it no turn
@@ -321,6 +359,7 @@ impl Work<'_> {
                     let (next, unanswered) =
                         self.put_to_agent(&watch, session, &question, &mut taken)?;
                     owed = unanswered;
+                    steered = false;
                     let refused = next.over.stop == "refusal";
                     // An answer of nothing takes nothing from what was said before it.
                     if refused || !next.said.silent() {
@@ -337,6 +376,7 @@ impl Work<'_> {
                 let (next, unanswered) =
                     self.put_to_agent(&watch, session, &question, &mut taken)?;
                 owed = unanswered;
+                steered = false;
                 let waits = still_waits(&next.said);
                 let refused = next.over.stop == "refusal";
                 self.follow(&mut held, next);
@@ -453,10 +493,12 @@ impl Work<'_> {
         match self.link.receive(Some(wait)) {
             Ok(Some(bytes)) => {
                 // typed-boundary: free-form an ACP message of the task's agent, which `incoming` takes whole
-                if let Ok(message) = serde_json::from_slice::<Value>(&bytes)
-                    && message.get("method").is_some()
-                {
-                    self.incoming(&message);
+                if let Ok(message) = serde_json::from_slice::<Value>(&bytes) {
+                    if message.get("method").is_some() {
+                        self.incoming(&message);
+                    } else {
+                        self.steer_answered(&message);
+                    }
                 }
                 Ok(true)
             }

@@ -222,7 +222,8 @@ pub(crate) fn bind(
         .with_limits(limits)
         .with_depth(depth)
         .with_left_out(left_out)
-        .with_ends_with(ends_with);
+        .with_ends_with(ends_with)
+        .with_inbox(runs.join(id));
     // A run opens one session: a process kept ahead for the next would be started for nothing.
     let mut config = config.clone();
     config.warm.ahead = 0;
@@ -596,8 +597,6 @@ pub(crate) struct Keeper {
     runs: Runs,
     id: String,
     holder: String,
-    /// The run's folder, `HOME/runs/ID`, where words sent while it works wait.
-    folder: PathBuf,
     lost: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
     renewing: Option<thread::JoinHandle<()>>,
@@ -629,7 +628,6 @@ impl Keeper {
             runs,
             id: id.to_owned(),
             holder: holder.to_owned(),
-            folder: dir.join(id),
             lost,
             stop,
             renewing,
@@ -919,6 +917,11 @@ pub(crate) fn drive(
                         .insert(key.to_owned(), Value::from(listed));
                 }
             }
+            if bound.seat.tooled(&task_id) {
+                task.metadata
+                    .get_or_insert_with(Map::new)
+                    .insert(crate::delegate::run::WITH_REPORT.to_owned(), true.into());
+            }
             let unanswered = bound.seat.unanswered(&task_id);
             if !unanswered.is_empty()
                 && let Ok(listed) = serde_json::to_value(unanswered)
@@ -994,8 +997,6 @@ pub(crate) fn drive(
                 unwritten = true;
             }
         }
-        // Words sent while the turn goes on. A task that just ended returned above and left them in the file for its follow-up.
-        give_waiting(keeper, bound, &task_id);
         // What the agent last sent, which `task wait --idle` reads: its kind and when, never what it said. A change of the task
         // writes the whole row, with it; the agent's updates alone write its two columns, at most once in [`ACTIVITY_EVERY`].
         activity.hear(bound.seat.activity(&task_id));
@@ -1013,29 +1014,6 @@ pub(crate) fn drive(
             row.last_at = Some(at);
         }
         thread::sleep(LOOK);
-    }
-}
-
-/// Queues the words written to the run's inbox. One the task cannot take is put back, so a follow-up still has it.
-fn give_waiting(keeper: &Keeper, bound: &Bound, task_id: &str) {
-    let lines = match super::inbox::take(&keeper.folder) {
-        Ok(lines) => lines,
-        Err(error) => {
-            tracing::warn!(run = keeper.id, "the run's inbox was not read: {error}");
-            return;
-        }
-    };
-    for (index, line) in lines.iter().enumerate() {
-        if let Err(error) = bound.seat.give(task_id, line) {
-            tracing::warn!(run = keeper.id, "words were not queued: {error}");
-            // Later lines go back first, so the one that failed stays at the front.
-            for left in lines.iter().skip(index).rev() {
-                if let Err(error) = super::inbox::restore(&keeper.folder, left) {
-                    tracing::warn!(run = keeper.id, "words could not be put back: {error}");
-                }
-            }
-            break;
-        }
     }
 }
 
