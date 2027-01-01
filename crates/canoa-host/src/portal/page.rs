@@ -33,6 +33,12 @@ pub enum Notice {
     CertificateExpired,
     /// The certificate is pinned to no account.
     CertificateUnpinned,
+    /// The certificate is trusted and no account goes by any name in it.
+    CertificateNoAccount,
+    /// The certificate is trusted and more than one account goes by the names in it.
+    CertificateSeveralAccounts,
+    /// The directory's account for the certificate is not the system's account of that name.
+    CertificateAccountDiffers,
     /// Too many failures.
     Throttled,
     /// Every sign-in slot is taken.
@@ -56,19 +62,28 @@ pub const REFUSAL: &str = "Portal-Refusal";
 /// `unavailable`, `no_certificate`, `certificate_expired`, `certificate_not_enrolled`), beside [`REFUSAL`]'s own.
 pub const REASON: &str = "Portal-Reason";
 
+/// The header that names the certificate a refused certificate try presented: its subject, at most [`MAX_SUBJECT`] characters,
+/// percent-encoded as UTF-8. It is the person's own certificate and says nothing of any account.
+pub const CERTIFICATE_SENT: &str = "Portal-Certificate";
+
+/// The most characters of a certificate's subject [`CERTIFICATE`] carries.
+pub const MAX_SUBJECT: usize = 200;
+
 /// The shared refusal a word of [`REFUSAL`] is, when it is one: `origin` is the portal's own, and a certificate that cannot be
-/// read is told apart only in [`REFUSAL`].
+/// read, or that names more than one account or a different one, is told apart only in [`REFUSAL`].
 #[must_use]
 pub fn shared(word: &str) -> Option<Refusal> {
     Some(match word {
         "credentials"
         | "certificate-refused"
         | "certificate-unreadable"
+        | "certificate-several-accounts"
+        | "certificate-account-differs"
         | "code-wrong"
         | "passkey-refused" => Refusal::Failed,
         "certificate-absent" => Refusal::NoCertificate,
         "certificate-expired" => Refusal::CertificateExpired,
-        "certificate-unpinned" => Refusal::CertificateNotEnrolled,
+        "certificate-unpinned" | "certificate-no-account" => Refusal::CertificateNotEnrolled,
         "sign-in-ended" => Refusal::Ended,
         "too-many-attempts" => Refusal::TooManyAttempts,
         "busy" | "unavailable" => Refusal::Unavailable,
@@ -79,13 +94,16 @@ pub fn shared(word: &str) -> Option<Refusal> {
 
 /// The words `Portal-Refusal` takes, a closed set: the app words each in its own language.
 #[cfg(test)]
-pub const REASONS: [&str; 14] = [
+pub const REASONS: [&str; 17] = [
     "credentials",
     "certificate-refused",
     "certificate-absent",
     "certificate-unreadable",
     "certificate-expired",
     "certificate-unpinned",
+    "certificate-no-account",
+    "certificate-several-accounts",
+    "certificate-account-differs",
     "code-wrong",
     "passkey-refused",
     "sign-in-ended",
@@ -117,6 +135,9 @@ impl Notice {
             Self::CertificateUnreadable => "certificate-unreadable",
             Self::CertificateExpired => "certificate-expired",
             Self::CertificateUnpinned => "certificate-unpinned",
+            Self::CertificateNoAccount => "certificate-no-account",
+            Self::CertificateSeveralAccounts => "certificate-several-accounts",
+            Self::CertificateAccountDiffers => "certificate-account-differs",
             Self::CodeFailed => "code-wrong",
             Self::Passkey => "passkey-refused",
             Self::Ended => "sign-in-ended",
@@ -138,6 +159,13 @@ impl Notice {
             Self::CertificateUnreadable => UNREADABLE_CERTIFICATE,
             Self::CertificateExpired => "That certificate has expired.",
             Self::CertificateUnpinned => "That certificate is not linked to an account here.",
+            Self::CertificateNoAccount => "No account here goes by the names in that certificate.",
+            Self::CertificateSeveralAccounts => {
+                "More than one account here goes by the names in that certificate. Tell an administrator."
+            }
+            Self::CertificateAccountDiffers => {
+                "The directory and this computer disagree about the account of that certificate. Tell an administrator."
+            }
             Self::Throttled => "Too many failed attempts.",
             Self::Busy => "Busy. Try again in a moment.",
             Self::Unavailable => "Sign-in cannot be checked right now. Try again later.",

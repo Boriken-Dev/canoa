@@ -805,6 +805,7 @@ The terminal chat prints plain lines when you pass `--plain`, when TERM is dumb,
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- **A refused certificate says which one it was, and why.** The sign-in page names the certificate the browser sent, and tells apart one that belongs to no account, one that fits several, and one whose account in the directory is not the computer's.
 - The Usage page asks every account's provider also when the host lists its accounts after the page opened, and says so while it waits.
 - A Grok login that is not on the computer is no longer listed as an account.
 - **A profile that asks for nothing still runs an overlay's guard.** Where it allows a pre-tool hook, the agent is opened in the mode that asks, the guard runs on each request, and a request it does not refuse is allowed with nothing shown. A folder overlay's Python dependencies are prepared when the session starts. A variable an overlay leaves because it is already set stays, and the report says so.

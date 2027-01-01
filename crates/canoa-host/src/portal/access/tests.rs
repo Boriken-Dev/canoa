@@ -805,15 +805,18 @@ fn an_email_claim_finds_the_account_the_directory_gives_it() {
 }
 
 #[test]
-fn an_ambiguous_claim_and_one_nobody_has_are_refused() {
+fn an_ambiguous_claim_and_one_nobody_has_are_told_apart() {
     let (access, _) = matching(|_| {});
+    assert_eq!(
+        access.match_claims("cert", &claims(&[("san.email", "twin@example.org")])),
+        SignIn::SeveralAccounts
+    );
     for lookup in [
-        claims(&[("san.email", "twin@example.org")]),
         claims(&[("san.email", "nobody@example.org")]),
         claims(&[("subject.cn", &my_name())]),
         claims(&[]),
     ] {
-        assert_eq!(access.match_claims("cert", &lookup), SignIn::Refused);
+        assert_eq!(access.match_claims("cert", &lookup), SignIn::NoAccount);
     }
 }
 
@@ -851,7 +854,7 @@ fn a_rule_may_strip_the_realm_only_when_it_names_it() {
             "cert",
             &claims(&[("san.upn", &format!("{me}@evil.example"))])
         ),
-        SignIn::Refused
+        SignIn::NoAccount
     );
 }
 
@@ -947,7 +950,7 @@ fn an_administrators_listing_names_who_has_a_code_and_never_shows_a_secret() {
 }
 
 #[test]
-fn a_value_with_two_ats_is_refused_before_the_realm_is_stripped() {
+fn a_value_with_two_ats_finds_no_account() {
     let (access, _) = matching(|own| {
         own.matcher = Some(vec![crate::portal::MatcherRule::new(
             "name",
@@ -971,7 +974,7 @@ fn a_value_with_two_ats_is_refused_before_the_realm_is_stripped() {
     ] {
         assert_eq!(
             access.match_claims("cert", &claims(&[("san.upn", &value)])),
-            SignIn::Refused,
+            SignIn::NoAccount,
             "{value}"
         );
     }
@@ -980,7 +983,7 @@ fn a_value_with_two_ats_is_refused_before_the_realm_is_stripped() {
             "cert",
             &claims(&[("san.email", &format!("{me}@evil@corp.example"))])
         ),
-        SignIn::Refused
+        SignIn::NoAccount
     );
 }
 
@@ -989,7 +992,7 @@ fn a_directory_that_means_another_user_id_than_the_system_does_is_not_the_accoun
     let (access, _) = matching(|_| {});
     assert_eq!(
         access.match_claims("cert", &claims(&[("san.email", "mismatch@example.org")])),
-        SignIn::Refused
+        SignIn::AccountDiffers
     );
 }
 

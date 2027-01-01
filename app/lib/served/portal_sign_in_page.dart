@@ -13,7 +13,7 @@ import 'portal_sign_in_backend.dart';
 
 /// The app's own words for caney's sign-in flow, in the person's language: caney's wording where it says the same, translated, and the
 /// app's own for what the portal says beyond it (a certificate the browser did not send, one it could not read, a busy portal).
-SignInStrings portalSignInStrings(BuildContext context) => SignInStrings(
+SignInStrings portalSignInStrings(BuildContext context, {String? Function()? certificateSubject}) => SignInStrings(
   heading: context.t('portal_signin.heading'),
   account: context.t('portal_signin.account'),
   password: context.t('portal_signin.password'),
@@ -54,11 +54,16 @@ SignInStrings portalSignInStrings(BuildContext context) => SignInStrings(
   unknownReason: context.t('portal_signin.unknown_reason'),
   continuing: context.t('portal_signin.continuing'),
   certificateMissing: context.t('portal_signin.certificate_missing'),
-  refusal: (reason, method) => portalRefusalText(context, reason, method),
+  refusal: (reason, method) {
+    final words = portalRefusalText(context, reason, method);
+    final subject = certificateSubject?.call();
+    if (words == null || subject == null || reason == 'ended') return words;
+    return '$words\n${context.t('portal_signin.certificate_sent', {'subject': subject})}';
+  },
 );
 
-/// The words for a reason of [PortalSignInBackend] (caney's, and the app's own `certificate_absent`, `certificate_unreadable`, `busy`,
-/// `origin` and `unreachable`); null for a word the app has none for.
+/// The words for a reason of [PortalSignInBackend] (caney's, and the app's own `certificate_absent`, `certificate_unreadable`,
+/// `certificate_no_account`, `certificate_several_accounts`, `certificate_account_differs`, `busy`, `origin` and `unreachable`); null for a word the app has none for.
 String? portalRefusalText(BuildContext context, String reason, SignInMethodKind? method) => switch (reason) {
   'failed' => context.t(method == null ? 'portal_signin.failed' : 'portal_signin.refused.${method.id}'),
   'unreachable' => context.t('portal_signin.unreachable'),
@@ -72,6 +77,9 @@ String? portalRefusalText(BuildContext context, String reason, SignInMethodKind?
   'disabled' ||
   'certificate_absent' ||
   'certificate_unreadable' ||
+  'certificate_no_account' ||
+  'certificate_several_accounts' ||
+  'certificate_account_differs' ||
   'busy' ||
   'origin' => context.t('portal_signin.reason.$reason'),
   _ => null,
@@ -158,7 +166,7 @@ class _PortalSignInPageState extends State<PortalSignInPage> {
           },
         ),
       ),
-      strings: portalSignInStrings(context),
+      strings: portalSignInStrings(context, certificateSubject: () => _backend.certificateSubject),
       passkeys: widget.passkeys,
       onSetUp: () => _open('portal/factor'),
       onSignedIn: _signedIn,

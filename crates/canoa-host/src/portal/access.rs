@@ -782,7 +782,7 @@ impl Access {
         }
     }
 
-    /// The account the matcher finds for the claims `link` answered; refused when none matches or more than one does.
+    /// The account the matcher finds for the claims `link` answered, or why it is none: none matches, or more than one does.
     fn match_claims(&self, provider: &str, lookup: &Lookup) -> SignIn {
         let directory: &dyn Directory = match &self.matcher_directory {
             Some(directory) => directory.as_ref(),
@@ -801,7 +801,7 @@ impl Access {
                             tracing::info!(
                                 "a certificate from {provider} matched a directory account that is not the operating system's account of that name: refused"
                             );
-                            SignIn::Refused
+                            SignIn::AccountDiffers
                         }
                         _ => admitted,
                     }
@@ -811,14 +811,14 @@ impl Access {
                         "a certificate from {} matched more than one account: refused",
                         provider
                     );
-                    SignIn::Refused
+                    SignIn::SeveralAccounts
                 }
                 _ => {
                     tracing::info!(
                         "a certificate from {} matched no account: refused",
                         provider
                     );
-                    SignIn::Refused
+                    SignIn::NoAccount
                 }
             },
             Err(error) => SignIn::Failed(error.to_string()),
@@ -991,6 +991,14 @@ impl Accounts for Access {
 
     fn carries_certificate(&self, headers: &[(String, String)]) -> bool {
         !matches!(forwarded(&self.proxies, headers), Forwarded::Absent)
+    }
+
+    fn certificate_subject(&self, headers: &[(String, String)]) -> Option<String> {
+        certs::presented(&self.proxies, headers)
+            .ok()
+            .flatten()
+            .map(|presented| presented.subject)
+            .filter(|subject| !subject.is_empty())
     }
 
     fn certificate_status(

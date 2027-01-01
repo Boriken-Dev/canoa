@@ -17,6 +17,7 @@ use coqui_access_kit::session::Marks;
 use coqui_access_kit::throttle::Limit;
 use coqui_access_signin::{Enrolment, Offered};
 use core::cell::Cell;
+use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 
 /// The header that names where the Office dialog goes once its sign-in is done, for a request that cannot follow a redirect.
 pub const HANDOFF: &str = "Portal-Handoff";
@@ -547,32 +548,62 @@ pub fn take_step(
         // Counted like any failed try; the log says which kind it was, and never the certificate.
         SignIn::NoCertificate => Err(certificate_failure(
             cx,
+            request,
             address,
             "absent",
             page::Notice::NoCertificate,
         )),
         SignIn::Unreadable => Err(certificate_failure(
             cx,
+            request,
             address,
             "unreadable",
             page::Notice::CertificateUnreadable,
         )),
         SignIn::Expired => Err(certificate_failure(
             cx,
+            request,
             address,
             "expired",
             page::Notice::CertificateExpired,
         )),
         SignIn::Unpinned => Err(certificate_failure(
             cx,
+            request,
             address,
             "pinned to no account",
             page::Notice::CertificateUnpinned,
         )),
+        SignIn::NoAccount => Err(certificate_failure(
+            cx,
+            request,
+            address,
+            "trusted and names no account",
+            page::Notice::CertificateNoAccount,
+        )),
+        SignIn::SeveralAccounts => Err(certificate_failure(
+            cx,
+            request,
+            address,
+            "trusted and names more than one account",
+            page::Notice::CertificateSeveralAccounts,
+        )),
+        SignIn::AccountDiffers => Err(certificate_failure(
+            cx,
+            request,
+            address,
+            "trusted and its account is not the system's",
+            page::Notice::CertificateAccountDiffers,
+        )),
         // An account the accounts admit that the portal does not (root, or below the lowest user id) is refused as any other.
         SignIn::Admitted { .. } | SignIn::Refused => {
             tracing::info!("a {} sign-in from {address} failed", method.id());
-            Err(refused(cx, refused_notice))
+            let answer = refused(cx, refused_notice);
+            Err(if method == Method::Certificate {
+                name_certificate(inner, request, answer)
+            } else {
+                answer
+            })
         }
         SignIn::Failed(why) => {
             tracing::warn!("the accounts could not be asked: {why}");
@@ -586,9 +617,32 @@ pub fn take_step(
 }
 
 /// The answer to a certificate try that failed in a way the person can act on; the log says which, never the certificate.
-fn certificate_failure(cx: &Cx<'_>, address: IpAddr, why: &str, notice: page::Notice) -> Response {
+fn certificate_failure(
+    cx: &Cx<'_>,
+    request: &Request,
+    address: IpAddr,
+    why: &str,
+    notice: page::Notice,
+) -> Response {
     tracing::info!("a certificate sign-in from {address} failed: the certificate is {why}");
-    after_floor(cx.inner, cx.started, (cx.fail)(401, notice, None))
+    let answer = after_floor(cx.inner, cx.started, (cx.fail)(401, notice, None));
+    name_certificate(cx.inner, request, answer)
+}
+
+/// `answer` with the subject of the certificate `request` carried ([`page::CERTIFICATE_SENT`]), when it carried one that can be read.
+fn name_certificate(inner: &Inner, request: &Request, answer: Response) -> Response {
+    match inner.accounts.certificate_subject(&presented(request)) {
+        Some(subject) => {
+            let shown: String = subject
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(page::MAX_SUBJECT)
+                .collect();
+            let value = utf8_percent_encode(&shown, NON_ALPHANUMERIC).to_string();
+            answer.with(page::CERTIFICATE_SENT, value)
+        }
+        None => answer,
+    }
 }
 
 /// `pending` with the step `taken` added: the steps passed, when a password was typed and the certificate its request carried, and

@@ -174,6 +174,9 @@ not offered here, `429` too many tries (with `Retry-After`), `503` busy or not a
 | `certificate-unreadable` | `401` | The proxy forwarded a certificate that cannot be read: its header sent twice, over 16 KiB, with more than 8 certificates or one that does not parse |
 | `certificate-expired` | `401` | The certificate is past its validity dates |
 | `certificate-unpinned` | `401` | The certificate is pinned to no account |
+| `certificate-no-account` | `401` | The certificate is trusted and no account goes by any name in it |
+| `certificate-several-accounts` | `401` | The certificate is trusted and more than one account goes by the names in it |
+| `certificate-account-differs` | `401` | The directory's account for the certificate and the system's account of that name have different user ids |
 | `code-wrong` | `401` | A one-time or recovery code was not accepted, or the account's tries are used |
 | `passkey-refused` | `401`, `404` | A passkey was not accepted, or the account has none to ask for |
 | `sign-in-ended` | `401` | A sign-in that had passed a step ran out of time or tries |
@@ -184,11 +187,16 @@ not offered here, `429` too many tries (with `Retry-After`), `503` busy or not a
 | `origin` | `403` | The request did not come from the portal's own page |
 
 Beside it, `Portal-Reason` names the same refusal in coqui-access's shared words (`coqui_access_signin::Refusal`): `failed`
-for `credentials`, `certificate-refused`, `certificate-unreadable`, `code-wrong` and `passkey-refused`; `no_certificate`,
-`certificate_expired`, `certificate_not_enrolled` (`certificate-unpinned`), `ended`, `too_many_attempts`, `unavailable` (`busy`
+for `credentials`, `certificate-refused`, `certificate-unreadable`, `certificate-several-accounts`, `certificate-account-differs`,
+`code-wrong` and `passkey-refused`; `no_certificate`, `certificate_expired`, `certificate_not_enrolled` (`certificate-unpinned` and
+`certificate-no-account`), `ended`, `too_many_attempts`, `unavailable` (`busy`
 too) and `not_offered`. `origin` has none. `Retry-After` on a `429` is the seconds until the limit that refused the try lets one
 through again, if nobody tries before; for a limit that counts other people's tries (a network's, the visitors' of unknown
 address) it is the whole `failure_window_seconds`, so that it tells nobody when others tried.
+
+A refused certificate try whose certificate can be read also carries `Portal-Certificate`: that certificate's subject, at most 200
+characters, percent-encoded as UTF-8. The app shows it under the reason, so a person with several certificates sees which one the
+browser sent.
 
 `GET /portal/methods` answers coqui-access's `Offered`, with `step` beside it: `{"methods": [...], "next": false}` at the first
 step, and for a sign-in that waits `{"step": "next", "methods": [...], "next": true, "ends_in_s": SECONDS}`, with `"setup":
@@ -223,7 +231,8 @@ chose none: Chrome and Edge remember a choice, "none" included, until the browse
 `Portal-Refusal: certificate-absent`, which the app words as a notice to check that the card is inserted and to restart the browser;
 it is not counted by the throttle and no provider is asked, so a person cannot lock themselves out by clicking again. An
 **expired** certificate and one **pinned to no account** each have their own reason, still count as failures, and name no account.
-The log says which of the three it was, never the certificate.
+So does one a provider trusts that leads to **no account**, to **more than one**, or to a directory account that is **not the
+system's** of that name; the last two are for an administrator to put right. The log says which it was, never the certificate.
 
 A pinned certificate is refused once it is past its validity dates, whatever the provider says. With `trust = "ca"` or
 `"pinned-or-ca"`, always set the provider's `san` or `subject` globs to the names your CA issues for people, and issue those

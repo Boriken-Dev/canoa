@@ -163,6 +163,11 @@ impl Accounts for Fixed {
         headers.iter().any(|(name, _)| name == "x-client-cert")
     }
 
+    fn certificate_subject(&self, headers: &[(String, String)]) -> Option<String> {
+        let (_, cert) = headers.iter().find(|(name, _)| name == "x-client-cert")?;
+        (cert != "MIIB-unreadable").then(|| format!("CN=Zoë\n{}", "x".repeat(300)))
+    }
+
     fn sign_in_certificate(
         &self,
         headers: &[(String, String)],
@@ -179,8 +184,13 @@ impl Accounts for Fixed {
         if value == Some("MIIB-expired") {
             return SignIn::Expired;
         }
-        if value == Some("MIIB-unreadable") {
-            return SignIn::Unreadable;
+        match value {
+            Some("MIIB-unreadable") => return SignIn::Unreadable,
+            Some("MIIB-no-account") => return SignIn::NoAccount,
+            Some("MIIB-several") => return SignIn::SeveralAccounts,
+            Some("MIIB-differs") => return SignIn::AccountDiffers,
+            Some("MIIB-refused") => return SignIn::Refused,
+            _ => {}
         }
         // Accepted with no pin of its fingerprint, as a certificate authority or a pin of its public key accepts one.
         if let Some(user) = value.and_then(|value| value.strip_prefix(TRUSTED))
@@ -2644,6 +2654,41 @@ fn a_certificate_that_cannot_be_read_has_its_own_notice_and_counts() {
         cert_login(&rig, Some("MIIB-test-cert"), "203.0.113.81").status,
         429
     );
+}
+
+#[test]
+fn a_refused_certificate_is_named_with_its_cause() {
+    let rig = rig(|settings| settings.max_failures_per_pair = 20, 0);
+    let named = format!("CN%3DZo%C3%AB{}", "x".repeat(page::MAX_SUBJECT - 6));
+    for (cert, reason, shared) in [
+        (
+            "MIIB-no-account",
+            "certificate-no-account",
+            "certificate_not_enrolled",
+        ),
+        ("MIIB-several", "certificate-several-accounts", "failed"),
+        ("MIIB-differs", "certificate-account-differs", "failed"),
+        (
+            "MIIB-nobody",
+            "certificate-unpinned",
+            "certificate_not_enrolled",
+        ),
+        ("MIIB-expired", "certificate-expired", "certificate_expired"),
+        ("MIIB-refused", "certificate-refused", "failed"),
+    ] {
+        let answer = cert_login(&rig, Some(cert), "203.0.113.61");
+        assert_eq!(answer.status, 401, "{cert}");
+        assert_eq!(answer.header("portal-refusal"), Some(reason));
+        assert_eq!(answer.header("portal-reason"), Some(shared));
+        assert_eq!(answer.header("portal-certificate"), Some(named.as_str()));
+        assert!(!format!("{} {:?}", answer.body, answer.headers).contains("canoatest"));
+    }
+    // One that is absent or cannot be read has no name to show.
+    for cert in [None, Some("MIIB-unreadable")] {
+        let answer = cert_login(&rig, cert, "203.0.113.61");
+        assert_eq!(answer.status, 401);
+        assert_eq!(answer.header("portal-certificate"), None);
+    }
 }
 
 #[test]

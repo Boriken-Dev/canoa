@@ -13,6 +13,9 @@ const portalReasons = <String>{
   'certificate-unreadable',
   'certificate-expired',
   'certificate-unpinned',
+  'certificate-no-account',
+  'certificate-several-accounts',
+  'certificate-account-differs',
   'code-wrong',
   'passkey-refused',
   'sign-in-ended',
@@ -68,11 +71,13 @@ final class PortalNeedsStep extends PortalOutcome {
   final SignInOffer offer;
 }
 
-/// Refused; [reason] is one of [portalReasons] or [unknownReason], [status] the answer's.
+/// Refused; [reason] is one of [portalReasons] or [unknownReason], [status] the answer's, [certificate] the subject of the
+/// certificate the browser sent, when the portal named it.
 final class PortalRefused extends PortalOutcome {
-  const PortalRefused(this.reason, this.status);
+  const PortalRefused(this.reason, this.status, {this.certificate});
   final String reason;
   final int status;
+  final String? certificate;
 }
 
 /// Too many tries: wait [seconds], for [reason].
@@ -142,7 +147,7 @@ final class PortalSignInClient {
       final wait = int.tryParse(response.headers['retry-after'] ?? '') ?? 60;
       return PortalMustWait(wait, _reason(response));
     }
-    if (response.statusCode >= 400) return PortalRefused(_reason(response), response.statusCode);
+    if (response.statusCode >= 400) return PortalRefused(_reason(response), response.statusCode, certificate: _certificate(response));
     if (response.statusCode == 200 && response.headers['portal-offer'] == 'certificate') return const PortalIn(offerCertificate: true);
     // A redirect is followed by the browser, so the answer is read from where it ended: a session, or the next step.
     final now = await state();
@@ -174,6 +179,16 @@ final class PortalSignInClient {
 
   void close() {
     if (_ownClient) _client.close();
+  }
+
+  static String? _certificate(http.Response response) {
+    final said = response.headers['portal-certificate'];
+    if (said == null || said.isEmpty) return null;
+    try {
+      return Uri.decodeComponent(said);
+    } on Object {
+      return null;
+    }
   }
 
   static String _reason(http.Response response) {

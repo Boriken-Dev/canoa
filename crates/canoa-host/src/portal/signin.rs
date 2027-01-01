@@ -31,6 +31,12 @@ pub enum SignIn {
     Expired,
     /// Every provider asked has never heard of the certificate: it is pinned to no one.
     Unpinned,
+    /// A provider trusts the certificate and no account goes by any name in it.
+    NoAccount,
+    /// A provider trusts the certificate and more than one account goes by the names in it.
+    SeveralAccounts,
+    /// The directory's account for the certificate and the system's account of that name have different user ids.
+    AccountDiffers,
     /// The accounts could not be asked; the reason is for the log, never for the browser.
     Failed(String),
 }
@@ -453,6 +459,13 @@ pub trait Accounts: Send + Sync {
     fn carries_certificate(&self, headers: &[(String, String)]) -> bool {
         let _ = headers;
         true
+    }
+
+    /// The subject of the certificate the proxy forwarded in `headers`, as text, for the person who presented it to recognise;
+    /// `None` for no certificate, one that cannot be read or one with an empty subject. The default is none.
+    fn certificate_subject(&self, headers: &[(String, String)]) -> Option<String> {
+        let _ = headers;
+        None
     }
 
     /// Checks the certificate the proxy forwarded in `headers` (the request's, in order, names in lower case) for a browser at

@@ -290,6 +290,9 @@ void main() {
     'certificate-unreadable': 'portal_signin.reason.certificate_unreadable',
     'certificate-expired': 'portal_signin.reason.certificate_expired',
     'certificate-unpinned': 'portal_signin.reason.certificate_not_enrolled',
+    'certificate-no-account': 'portal_signin.reason.certificate_no_account',
+    'certificate-several-accounts': 'portal_signin.reason.certificate_several_accounts',
+    'certificate-account-differs': 'portal_signin.reason.certificate_account_differs',
     'code-wrong': 'portal_signin.refused.password',
     'passkey-refused': 'portal_signin.refused.password',
     'sign-in-ended': 'portal_signin.reason.ended',
@@ -317,6 +320,22 @@ void main() {
       expect(find.text(_text(words)), findsWidgets);
     });
   }
+
+  testWidgets('a refused certificate is named under its reason, and not after the next try', (tester) async {
+    final portal = _Portal();
+    portal.answers
+      ..add((form) => _refused(401, 'certificate-no-account', more: {'portal-certificate': 'CN%3DZo%C3%AB%2C%20O%3DExample'}))
+      ..add((form) => _refused(401, 'certificate-refused', more: {'portal-certificate': '%E0%A4%A'}));
+    await _pump(tester, portal);
+    await _signInWithPassword(tester);
+    final words = _text('portal_signin.reason.certificate_no_account');
+    expect(find.text('$words\n${_text('portal_signin.certificate_sent', {'subject': 'CN=Zoë, O=Example'})}'), findsWidgets);
+    await _enter(tester, _secret('password'), 'pw');
+    await tester.tap(_submit);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Zoë'), findsNothing);
+    expect(find.text(_text('portal_signin.refused.password')), findsWidgets);
+  });
 
   testWidgets('a refusal with a word the app does not know, or none, says the sign-in failed', (tester) async {
     final portal = _Portal();

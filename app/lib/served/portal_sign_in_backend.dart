@@ -26,6 +26,10 @@ final class PortalSignInBackend extends SignInBackend {
   /// Whether the portal offers to pin the certificate the browser presented, after a password sign-in.
   bool get offersCertificate => _offersCertificate;
 
+  /// The subject of the certificate the last try was refused with, when the portal named it.
+  String? get certificateSubject => _certificateSubject;
+
+  String? _certificateSubject;
   String? _handoff;
   bool _offersCertificate = false;
 
@@ -36,13 +40,17 @@ final class PortalSignInBackend extends SignInBackend {
   String? _account;
 
   /// The reason the app words for the portal's [refusal]: caney's shared words where they say it, Canoa's own where the portal
-  /// has more to say (`certificate_absent`, `certificate_unreadable`, `busy`, `origin`), and `unknown` for a word the app lacks.
+  /// has more to say (`certificate_absent`, `certificate_unreadable`, `certificate_no_account`, `certificate_several_accounts`,
+  /// `certificate_account_differs`, `busy`, `origin`), and `unknown` for a word the app lacks.
   static String reasonOf(String refusal) => switch (refusal) {
     'credentials' || 'certificate-refused' || 'code-wrong' || 'passkey-refused' => 'failed',
     'certificate-absent' => 'certificate_absent',
     'certificate-unreadable' => 'certificate_unreadable',
     'certificate-expired' => 'certificate_expired',
     'certificate-unpinned' => 'certificate_not_enrolled',
+    'certificate-no-account' => 'certificate_no_account',
+    'certificate-several-accounts' => 'certificate_several_accounts',
+    'certificate-account-differs' => 'certificate_account_differs',
     'sign-in-ended' => 'ended',
     'too-many-attempts' => 'too_many_attempts',
     'busy' => 'busy',
@@ -56,6 +64,7 @@ final class PortalSignInBackend extends SignInBackend {
   Future<SignInOffer?> offer() async {
     _handoff = null;
     _offersCertificate = false;
+    _certificateSubject = null;
     final state = await client.state();
     switch (state) {
       case PortalHasSession():
@@ -128,12 +137,14 @@ final class PortalSignInBackend extends SignInBackend {
     try {
       return await _answer(await client.submit(form));
     } on Object {
+      _certificateSubject = null;
       // The portal did not answer: not a refusal, so the person is told to try again and keeps the step and what was typed.
       return const SignInDenied('unreachable');
     }
   }
 
   Future<SignInAnswer> _answer(PortalOutcome outcome) async {
+    _certificateSubject = outcome is PortalRefused ? outcome.certificate : null;
     switch (outcome) {
       case PortalIn(:final offerCertificate):
         _offersCertificate = offerCertificate;
@@ -150,7 +161,7 @@ final class PortalSignInBackend extends SignInBackend {
         final word = reasonOf(reason);
         // A refusal at a step the person was between may have used the last of its tries: the sign-in is gone, and the portal says
         // so only to the next try, so ask now and start over at once.
-        if (_waiting && word == 'failed' && await _gone()) return const SignInDenied('ended');
+        if (_waiting && (word == 'failed' || word.startsWith('certificate_')) && await _gone()) return const SignInDenied('ended');
         return SignInDenied(word);
     }
   }
