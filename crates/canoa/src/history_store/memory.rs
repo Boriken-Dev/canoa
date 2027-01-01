@@ -450,6 +450,8 @@ fn check_unique(state: &State) -> Result<(), StoreError> {
     Ok(())
 }
 
+impl super::HistoryDbOffers for MemoryDb {}
+
 impl HistoryDb for MemoryDb {
     fn schema(&self) -> Result<SchemaState, ProviderError> {
         let state = self.lock();

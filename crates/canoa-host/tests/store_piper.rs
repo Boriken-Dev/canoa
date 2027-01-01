@@ -194,6 +194,8 @@ fn archive(program: &[u8]) -> (String, Vec<u8>) {
 
 struct Prompter(Mutex<Vec<String>>);
 
+impl canoa::store::InstallPrompterOffers for Prompter {}
+
 impl InstallPrompter for Prompter {
     fn say(&self, line: &str) -> Result<(), ProviderError> {
         self.0.lock().expect("lines").push(line.to_owned());

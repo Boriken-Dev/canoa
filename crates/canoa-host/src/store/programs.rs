@@ -205,6 +205,8 @@ impl RelayPrompter {
     }
 }
 
+impl canoa::store::InstallPrompterOffers for RelayPrompter {}
+
 impl InstallPrompter for RelayPrompter {
     fn say(&self, line: &str) -> Result<(), ProviderError> {
         self.gone()?;

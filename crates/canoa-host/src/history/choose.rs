@@ -7,11 +7,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use canoa::history_store::schema::{self, Fit};
-use canoa::history_store::{
-    Aggregate, Compacted, HistoryDb, HistoryStore, Migration, OpenRequest, Rows, SchemaState,
-    Select, Sql, Stats, StoreInfo, Write, Written,
-};
-use coqui_acp_api::guatiao::library::{Object, ProviderError, Registry};
+use canoa::history_store::{HistoryDb, HistoryStore, OpenRequest, StoreInfo};
+use coqui_acp_api::guatiao::library::{Object, Registry};
 use serde_json::{Map, Value};
 
 use crate::config::HistoryConfig;
@@ -44,44 +41,12 @@ impl core::fmt::Debug for Db {
 /// A provider's opened store, as the trait the host calls.
 struct Opened(Object<dyn HistoryDb>);
 
-impl HistoryDb for Opened {
-    /// What the one this passes its calls to answers: no slot here works without it.
-    fn has_slot(&self, slot: canoa::history_store::HistoryDbSlot) -> bool {
-        self.0.has_slot(slot)
-    }
+impl canoa::history_store::HistoryDbWrapper for Opened {
+    /// Every slot to come: this changes nothing it passes on.
+    const KNOWS: u32 = u32::MAX;
 
-    fn schema(&self) -> Result<SchemaState, ProviderError> {
-        self.0.schema()
-    }
-    fn migrate(&self, migration: Migration) -> Result<(), ProviderError> {
-        self.0.migrate(migration)
-    }
-    fn select(&self, select: Select) -> Result<Rows, ProviderError> {
-        self.0.select(select)
-    }
-    fn count(&self, select: Select) -> Result<u64, ProviderError> {
-        self.0.count(select)
-    }
-    fn aggregate(&self, aggregate: Aggregate) -> Result<Rows, ProviderError> {
-        self.0.aggregate(aggregate)
-    }
-    fn write(&self, write: Write) -> Result<Written, ProviderError> {
-        self.0.write(write)
-    }
-    fn sql(&self, sql: Sql) -> Result<Rows, ProviderError> {
-        self.0.sql(sql)
-    }
-    fn revision(&self) -> Result<String, ProviderError> {
-        self.0.revision()
-    }
-    fn stats(&self) -> Result<Stats, ProviderError> {
-        self.0.stats()
-    }
-    fn compact(&self) -> Result<Compacted, ProviderError> {
-        self.0.compact()
-    }
-    fn release(&self) -> Result<(), ProviderError> {
-        self.0.release()
+    fn inner(&self) -> &dyn HistoryDb {
+        &*self.0
     }
 }
 

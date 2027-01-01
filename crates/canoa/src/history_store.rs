@@ -1042,7 +1042,7 @@ impl OpenRequest {
 }
 
 /// An opened store.
-#[coqui_acp_api::guatiao::kind(object, name = "history_db", crate = ::coqui_acp_api::guatiao)]
+#[coqui_acp_api::guatiao::kind(object, wrapper, name = "history_db", crate = ::coqui_acp_api::guatiao)]
 pub trait HistoryDb: Send + Sync {
     /// The schema the store holds.
     fn schema(&self) -> Result<SchemaState, ProviderError>;

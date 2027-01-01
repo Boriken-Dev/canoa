@@ -733,7 +733,7 @@ pub trait ProgramStore: Send + Sync {
 /// [`apply`](ProgramStore::apply); the store destroys it when the apply ends.
 ///
 /// When the person cancels, every call answers `GUATIAO_ERR_GONE` and `cancelled` is true.
-#[coqui_acp_api::guatiao::kind(object, name = "install_prompter", crate = ::coqui_acp_api::guatiao)]
+#[coqui_acp_api::guatiao::kind(object, wrapper, name = "install_prompter", crate = ::coqui_acp_api::guatiao)]
 pub trait InstallPrompter: Send + Sync {
     /// One line of output, as the program printed it.
     fn say(&self, line: &str) -> Result<(), ProviderError>;

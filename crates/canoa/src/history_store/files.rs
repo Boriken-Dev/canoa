@@ -289,6 +289,8 @@ impl FilesDb {
     }
 }
 
+impl super::HistoryDbOffers for FilesDb {}
+
 impl HistoryDb for FilesDb {
     fn schema(&self) -> Result<SchemaState, ProviderError> {
         Ok(SchemaState {

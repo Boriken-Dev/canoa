@@ -253,6 +253,8 @@ impl SuitePrompter {
     }
 }
 
+impl canoa::store::InstallPrompterOffers for SuitePrompter {}
+
 impl InstallPrompter for SuitePrompter {
     fn say(&self, line: &str) -> Result<(), ProviderError> {
         self.touch()?;
@@ -1102,26 +1104,12 @@ impl Runner<'_> {
 /// `SuitePrompter` behind an `Arc`, so the suite reads what it heard after the store has dropped its handle.
 struct ArcPrompter(Arc<SuitePrompter>);
 
-impl InstallPrompter for ArcPrompter {
-    /// What the one this passes its calls to answers: no slot here works without it.
-    fn has_slot(&self, slot: canoa::store::InstallPrompterSlot) -> bool {
-        self.0.has_slot(slot)
-    }
+impl canoa::store::InstallPrompterWrapper for ArcPrompter {
+    /// Every slot to come: this changes nothing it passes on.
+    const KNOWS: u32 = u32::MAX;
 
-    fn say(&self, line: &str) -> Result<(), ProviderError> {
-        self.0.say(line)
-    }
-
-    fn progress(&self, progress: Progress) -> Result<(), ProviderError> {
-        self.0.progress(progress)
-    }
-
-    fn ask(&self, form: LoginForm) -> Result<LoginAnswer, ProviderError> {
-        self.0.ask(form)
-    }
-
-    fn cancelled(&self) -> Result<bool, ProviderError> {
-        self.0.cancelled()
+    fn inner(&self) -> &dyn InstallPrompter {
+        &*self.0
     }
 }
 

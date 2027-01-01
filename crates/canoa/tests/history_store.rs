@@ -60,6 +60,8 @@ fn a_turn_carries_every_property_of_the_turn_record() {
 /// before it.
 struct NotAtomic(MemoryDb);
 
+impl canoa::history_store::HistoryDbOffers for NotAtomic {}
+
 impl HistoryDb for NotAtomic {
     fn schema(&self) -> Result<SchemaState, ProviderError> {
         self.0.schema()

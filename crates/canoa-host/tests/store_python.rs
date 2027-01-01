@@ -26,6 +26,8 @@ const LISTING: &str = canoa_python::testing::RELEASE;
 
 struct Prompter(Mutex<Vec<String>>);
 
+impl canoa::store::InstallPrompterOffers for Prompter {}
+
 impl InstallPrompter for Prompter {
     fn say(&self, line: &str) -> Result<(), ProviderError> {
         self.0.lock().expect("lines").push(line.to_owned());

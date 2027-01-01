@@ -486,6 +486,8 @@ impl JsonlDb {
     }
 }
 
+impl super::HistoryDbOffers for JsonlDb {}
+
 impl HistoryDb for JsonlDb {
     fn schema(&self) -> Result<SchemaState, ProviderError> {
         let mut guard = self.lock();

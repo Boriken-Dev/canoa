@@ -776,6 +776,8 @@ fn refuse_earlier_file(path: &Path, busy_ms: u64) -> Result<(), StoreError> {
     )))
 }
 
+impl canoa::history_store::HistoryDbOffers for SqliteDb {}
+
 impl HistoryDb for SqliteDb {
     fn schema(&self) -> Result<SchemaState, ProviderError> {
         self.with(|inner| {
