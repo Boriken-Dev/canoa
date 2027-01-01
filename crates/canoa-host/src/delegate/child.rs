@@ -1505,6 +1505,15 @@ fn failed_request(method: &str, error: &Value) -> Outcome {
         .ok()
         .and_then(|error| error.message);
     let said = said.as_deref().unwrap_or("an error");
+    // A prompt whose words name a policy stop is one, even with no structured failure. A usage limit named beside those words is not taken.
+    if method == "session/prompt"
+        && let Some(failure) = policy_of(said)
+    {
+        return Outcome::TurnFailed {
+            failure: Box::new(failure),
+            reported: None,
+        };
+    }
     Outcome::Failed(format!("{method} failed: {said}"))
 }
 
@@ -3272,6 +3281,34 @@ impl Work<'_> {
     }
 }
 
+/// A stop the provider's policy made, read from the words a turn or another machine carried when they carry no structured failure.
+/// A usage limit is not one, so it can still move the run.
+pub(super) fn policy_of(text: &str) -> Option<TurnFailure> {
+    let compact: String = text
+        .chars()
+        .filter(|letter| !matches!(letter, '_' | ' ' | '-'))
+        .flat_map(char::to_lowercase)
+        .collect();
+    let name = if compact.contains("cyberpolicy") {
+        Some("cyberPolicy")
+    } else if compact.contains("biopolicy") {
+        Some("bioPolicy")
+    } else if compact.contains("misalignmentpolicyviolation") {
+        Some("misalignmentPolicyViolation")
+    } else if compact.contains("providerspolicy")
+        || compact.contains("flaggedforpossiblecybersecurity")
+        || compact.contains("safetyfilter")
+    {
+        None
+    } else {
+        return None;
+    };
+    let mut failure = TurnFailure::new(text);
+    failure.name = name.map(str::to_owned);
+    failure.kind = Some(FailureKind::Policy);
+    Some(failure)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Choice, Said, chosen, ending_limit, initialize_params};
@@ -3587,5 +3624,44 @@ mod tests {
             cancelled
         );
         assert_eq!(chosen(&json!({}), picked("yes")), cancelled);
+    }
+
+    #[test]
+    fn a_policy_stop_is_known_from_its_words_and_a_usage_limit_is_not() {
+        let named = super::policy_of(
+            "This content was flagged for possible cybersecurity risk. cyberPolicy",
+        )
+        .expect("a policy stop");
+        assert_eq!(named.kind, Some(coqui_acp_api::FailureKind::Policy));
+        assert_eq!(named.name.as_deref(), Some("cyberPolicy"));
+        assert_eq!(
+            super::policy_of("cyberPolicy: usage limit reached")
+                .expect("still a policy")
+                .name
+                .as_deref(),
+            Some("cyberPolicy")
+        );
+        assert!(super::policy_of("usage limit reached").is_none());
+        assert_eq!(
+            super::policy_of("the safety filter stopped the turn")
+                .expect("a filter")
+                .kind,
+            Some(coqui_acp_api::FailureKind::Policy)
+        );
+        let flagged = json!({
+            "message": "This content was flagged for possible cybersecurity risk. cyberPolicy"
+        });
+        match super::failed_request("session/prompt", &flagged) {
+            super::Outcome::TurnFailed { failure, .. } => {
+                assert_eq!(failure.kind, Some(coqui_acp_api::FailureKind::Policy));
+                assert_eq!(failure.name.as_deref(), Some("cyberPolicy"));
+            }
+            super::Outcome::Failed(why) => panic!("a named policy was a plain failure: {why}"),
+            _ => panic!("a named policy was not a policy stop"),
+        }
+        match super::failed_request("session/prompt", &json!({"message": "Internal error"})) {
+            super::Outcome::Failed(why) => assert!(why.contains("Internal error"), "{why}"),
+            _ => panic!("an unnamed error was not left as a failure"),
+        }
     }
 }

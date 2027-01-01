@@ -15,10 +15,11 @@ use std::time::Duration;
 use cabuya::auth::{self, Proof, Sealed};
 use cabuya::mux::{Heartbeat, Limits, Mux, Side};
 use coqui_a2a::model::{
-    Artifact, CancelTaskRequest, Message, Part, Role, SendMessageRequest, StreamResponse,
+    Artifact, CancelTaskRequest, Message, Object, Part, Role, SendMessageRequest, StreamResponse,
     TaskState, TaskStatus,
 };
 use coqui_a2a::{Client, ClientError};
+use coqui_acp_api::{FailureKind, TurnFailure};
 use coqui_transport::Channel;
 use coqui_transport_web::websocket::{self, Frames};
 use coqui_transport_web::{Dialer as _, Kind};
@@ -197,6 +198,19 @@ fn mirror<C: Channel>(
     })
 }
 
+/// A policy stop carried as metadata `failure`, or named by the status words. Anything else is not one.
+fn policy_stop(metadata: Option<&Object>, said: &str) -> Option<Outcome> {
+    let from_meta = metadata
+        .and_then(|metadata| metadata.get(super::run::FAILURE))
+        .and_then(|value| serde_json::from_value::<TurnFailure>(value.clone()).ok())
+        .filter(|failure| failure.kind == Some(FailureKind::Policy));
+    let failure = from_meta.or_else(|| super::child::policy_of(said))?;
+    Some(Outcome::TurnFailed {
+        failure: Box::new(failure),
+        reported: None,
+    })
+}
+
 /// Why the other host did not carry a task through: what became of it, never a success.
 fn failed(child: &Child, error: &ClientError) -> Outcome {
     if child.cancelled() {
@@ -249,11 +263,11 @@ impl<C: Channel> Mirrored<'_, '_, '_, C> {
                             return ended;
                         }
                     }
-                    self.state(task.status)
+                    self.state(&task.status, task.metadata.as_ref())
                 }
                 Ok(StreamResponse::StatusUpdate(update)) => {
                     *lock(self.remote) = Some(update.task_id);
-                    self.state(update.status)
+                    self.state(&update.status, update.metadata.as_ref())
                 }
                 Ok(StreamResponse::ArtifactUpdate(update)) => self.artifact(
                     update.artifact,
@@ -303,7 +317,8 @@ impl<C: Channel> Mirrored<'_, '_, '_, C> {
     }
 
     /// Follows the other host's task into `status`; `Some` when the task has ended.
-    fn state(&mut self, status: TaskStatus) -> Option<Outcome> {
+    /// `metadata` is the task's or the status update's, where a policy stop is carried as `failure`.
+    fn state(&mut self, status: &TaskStatus, metadata: Option<&Object>) -> Option<Outcome> {
         let name = &self.child.source();
         let said = status
             .message
@@ -323,7 +338,10 @@ impl<C: Channel> Mirrored<'_, '_, '_, C> {
                 "{name} needs authentication this host cannot give: {said}"
             ))),
             TaskState::Completed => Some(done()),
-            TaskState::Failed => Some(Outcome::Failed(format!("{name} failed the task: {said}"))),
+            TaskState::Failed => Some(
+                policy_stop(metadata, &said)
+                    .unwrap_or_else(|| Outcome::Failed(format!("{name} failed the task: {said}"))),
+            ),
             TaskState::Rejected => Some(Outcome::Rejected(format!(
                 "{name} refused the task: {said}"
             ))),

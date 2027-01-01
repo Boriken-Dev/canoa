@@ -9,7 +9,9 @@ use std::time::{Duration, Instant};
 use coqui_acp_api::LimitHit;
 use serde_json::Value;
 
-use super::{Outcome, POLL, Said, Turn, Work, keep_progress, limit_meta, lock, named_limit};
+use super::{
+    Outcome, POLL, Said, Turn, Work, keep_progress, limit_meta, lock, named_limit, policy_of,
+};
 use crate::background::{Open, Seen, Watch};
 use crate::local::LinkError;
 use crate::run::runner::Heading;
@@ -248,6 +250,15 @@ impl Work<'_> {
             if let Some(ended) = seen.ended.get(taken) {
                 taken += 1;
                 self.drain()?;
+                // A policy stop is not a limit, and it does not move the run on, whatever the words also say.
+                if let Some(failure) = ended.error.as_deref().and_then(policy_of).or_else(|| {
+                    policy_of(self.said.last()).filter(|_| !self.said.last().is_empty())
+                }) {
+                    return Err(Outcome::TurnFailed {
+                        failure: Box::new(failure),
+                        reported: None,
+                    });
+                }
                 // The words of a limit are the error's, and a turn may end on one before it said or did anything.
                 let limit = ended.error.as_deref().and_then(|words| {
                     named_limit(words, self.phrases)
