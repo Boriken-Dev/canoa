@@ -166,7 +166,11 @@ final class AccountLimits {
     this.models,
     this.spent,
     this.unlisted = false,
+    this.asking = false,
   });
+
+  /// Whether its provider is being asked now and nothing is known of it yet.
+  final bool asking;
 
   /// What went through the hosts on a key with no allowance window; null for any other account.
   final KeySpending? spent;
@@ -209,7 +213,7 @@ final class AccountLimits {
 class UsageController extends ChangeNotifier {
   UsageController({required this.sources, this.accounts, this.now}) {
     // Providers are named by what these two list, which may arrive after the figures.
-    accounts?.addListener(_notify);
+    accounts?.addListener(_accountsChanged);
     providerCatalog.addListener(_notify);
   }
 
@@ -314,6 +318,8 @@ class UsageController extends ChangeNotifier {
     try {
       do {
         _again = false;
+        _opened = true;
+        _asked.clear();
         await Future.wait([for (final source in sources) _ask(source)]);
         _notify();
         await _readEach(fresh);
@@ -323,6 +329,29 @@ class UsageController extends ChangeNotifier {
       _notify();
     }
     if (wasLost && _view != UsageView.limits && !_disposed) await refreshSpend();
+  }
+
+  /// The accounts asked since the last refresh began, and those whose answer is still awaited, by identity.
+  final _asked = <String>{}, _asking = <String>{};
+  bool _opened = false;
+
+  Iterable<AccountInfo> get _unasked => (accounts?.listed ?? const <AccountInfo>[]).where((each) => !_asked.contains(each.id));
+
+  // A host that has just started lists its accounts after the page's first refresh: the ones that arrive late are asked then.
+  void _accountsChanged() {
+    _notify();
+    if (_opened && !_loading && !_disposed && _unasked.isNotEmpty) unawaited(_readLate());
+  }
+
+  Future<void> _readLate() async {
+    _loading = true;
+    try {
+      await _readEach(false);
+    } finally {
+      _loading = false;
+      _notify();
+    }
+    if (_again && !_disposed) await refresh(fresh: false);
   }
 
   Future<void> _ask(UsageSource source) async {
@@ -402,9 +431,24 @@ class UsageController extends ChangeNotifier {
 
   /// Asks each host that can for every account this computer lists, so an account no session has run on still says what its
   /// provider can report. A provider that reports only during a turn answers nothing, and an answer that fails leaves the account
-  /// as it was.
+  /// as it was. Accounts listed meanwhile are asked too.
   Future<void> _readEach(bool fresh) async {
-    final listed = accounts?.listed ?? const <AccountInfo>[];
+    while (!_disposed) {
+      final next = _unasked.toList();
+      if (next.isEmpty) return;
+      final ids = {for (final each in next) each.id};
+      _asked.addAll(ids);
+      if (sources.any((each) => each is UsageReader)) _asking.addAll(ids);
+      _notify();
+      try {
+        await _readAll(next, fresh);
+      } finally {
+        _asking.removeAll(ids);
+      }
+    }
+  }
+
+  Future<void> _readAll(List<AccountInfo> listed, bool fresh) async {
     await Future.wait([
       for (final source in sources)
         if (source is UsageReader)
@@ -469,7 +513,7 @@ class UsageController extends ChangeNotifier {
         }
       }
       final hosts = [for (final source in sources) if (_spent[source.name]?[each.id] != null) source.name];
-      merged.add(AccountLimits(id: each.id, name: _label(each), provider: each.groupId, hosts: hosts, report: UsageReport.parse({'supported': true})!, readAt: 0, note: note, readFailure: spent == null ? null : _failureOf(each.id), who: _whoOf(each.id), automatic: each.automatic, loginNote: each.note, models: _modelsOf(each.id), spent: spent));
+      merged.add(AccountLimits(id: each.id, name: _label(each), provider: each.groupId, hosts: hosts, report: UsageReport.parse({'supported': true})!, readAt: 0, note: note, readFailure: spent == null ? null : _failureOf(each.id), who: _whoOf(each.id), automatic: each.automatic, loginNote: each.note, models: _modelsOf(each.id), spent: spent, asking: _asking.contains(each.id)));
     }
     for (final MapEntry(:key, :value) in byId.entries) {
       var newest = value.first.$2;
@@ -820,7 +864,7 @@ class UsageController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    accounts?.removeListener(_notify);
+    accounts?.removeListener(_accountsChanged);
     providerCatalog.removeListener(_notify);
     super.dispose();
   }

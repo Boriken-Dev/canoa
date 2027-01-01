@@ -804,6 +804,8 @@ The terminal chat prints plain lines when you pass `--plain`, when TERM is dumb,
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- The Usage page asks every account's provider also when the host lists its accounts after the page opened, and says so while it waits.
+- A Grok login that is not on the computer is no longer listed as an account.
 - A failed usage reading says why in the conversation and the account view.
 - The card that shows a secret uses the app's language, including its reveal and copy controls.
 - Install appears beside the sign-in method that needs it. After installation, the same dialog keeps the account name you typed.

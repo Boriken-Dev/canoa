@@ -1,5 +1,7 @@
 // Refresh on the Usage page reads the provider of every account again: the new reading replaces what a session heard days ago,
 // and an account whose provider cannot be read says so beside the figures it still shows from an earlier reading.
+import 'dart:async';
+
 import 'package:canoa/accounts/accounts_controller.dart';
 import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/desktop/control_client.dart' show ControlFailed;
@@ -41,6 +43,9 @@ final class _Host implements UsageSource, UsageReader {
   final providers = <String, Object?>{};
   final refreshes = <bool>[];
 
+  /// What a read waits for before it answers.
+  Future<void>? held;
+
   @override
   String get name => 'Laptop';
 
@@ -53,6 +58,7 @@ final class _Host implements UsageSource, UsageReader {
   @override
   Future<Object?> read(String name, {String? harness, bool refresh = false}) async {
     refreshes.add(refresh);
+    await held;
     final answer = providers[name];
     if (answer is Exception) throw answer;
     return answer;
@@ -76,6 +82,33 @@ Future<(UsageController, _Host)> _open() async {
 }
 
 void main() {
+  test('an account listed after the page asked is read once, as on a host that has just started', () async {
+    final host = _Host()..heard.clear();
+    host.providers['a'] = _row('id-a', 300, _now);
+    final held = Completer<void>();
+    host.held = held.future;
+    final accounts = AccountsController(
+      host: FakeAccountsHost(accounts: [account('a', kind: 'claude-login', id: 'id-a')]),
+      config: () => const CanoaConfig(),
+      change: (_) async {},
+    );
+    final usage = UsageController(sources: [host], accounts: accounts, now: () => _now);
+    await usage.refresh(fresh: false);
+    expect(usage.all, isEmpty);
+
+    await accounts.refresh();
+    expect(usage.all.single.asking, isTrue);
+    held.complete();
+    await pumpEventQueue();
+    expect(_used(usage, 'id-a'), 300);
+    expect(usage.all.single.asking, isFalse);
+    expect(usage.loading, isFalse);
+
+    await accounts.refresh();
+    await pumpEventQueue();
+    expect(host.refreshes, [false]);
+  });
+
   test('refresh reads every account again and each new figure replaces the one from two days ago', () async {
     final (usage, host) = await _open();
     host.providers['a'] = _row('id-a', 300, _now);

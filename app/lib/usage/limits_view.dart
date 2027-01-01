@@ -89,6 +89,8 @@ class LimitsView extends StatelessWidget {
                       child: Text(
                         each.note != null
                             ? context.t(_noteHeading(each.note!.kind))
+                            : each.hosts.isEmpty && each.asking
+                            ? context.t('usage.asking_provider')
                             : each.hosts.isEmpty
                             ? context.t('usage.not_reported_long')
                             : context.t('usage.reported_by', {'hosts': each.hosts.map(controller.hostName).join(', ')}),
@@ -98,7 +100,7 @@ class LimitsView extends StatelessWidget {
                     ),
                     if (each.note != null)
                       Text(each.note!.text, key: Key('usage-note ${each.id}'), style: each.note!.kind == ReadNoteKind.failed ? small?.copyWith(color: scheme.error) : text.bodyMedium)
-                    else ...[
+                    else if (each.hosts.isNotEmpty || !each.asking) ...[
                       if (each.readFailure case final why?)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 8),
