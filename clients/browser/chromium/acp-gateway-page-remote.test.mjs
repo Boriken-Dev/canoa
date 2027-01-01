@@ -163,12 +163,18 @@ test("a grant made before the mark is marked too, when it connects", async () =>
   assert.deepEqual(far.made.servers, []);
 });
 
-test("Canoa's own chat with that machine is the person's, not a site's", async () => {
+test("the panel opens and resumes its own remote chat in the folder the paired host makes", async () => {
   const far = world({ origin: OWN, grant: { permissions: true } });
   const rpc = await far.attach().connect();
-  await rpc(11, "session/new", { cwd: "/x", mcpServers: [] });
+  const opened = await rpc(11, "session/new", { cwd: "/x", mcpServers: [] });
   assert.deepEqual(far.made.servers, ["canoa-edge"]);
-  assert.equal(far.made.sessions[0].folder, "/typed");
+  assert.deepEqual(far.made.got[1].params, { mcpServers: [], _meta: { [SITE]: { site: "canoa-extension", own: true } } });
+  const folder = "/docs/Canoa/scratch/canoa-extension/s1";
+  assert.equal(far.made.sessions[0].folder, folder);
+  assert.equal(opened.result._meta[SITE].folder, folder);
+  assert.deepEqual(far.grants()[0].folders, { s1: folder });
+  const reopened = await far.attach().connect();
+  assert.deepEqual((await reopened(12, "session/resume", { sessionId: "s1", cwd: "/other", mcpServers: [] })).result, {});
 });
 
 test("an Office pane's token stays on this computer", async () => {

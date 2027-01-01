@@ -1,7 +1,7 @@
 // The gateway on Chrome's APIs: storage, the windows that ask the person, and getting the two scripts into a site the person allowed.
 import { NAME, PROGRAM } from "./brand.js";
 import { METHODS, dialAgent, ownPeerId, pairWithPin, unreachable } from "./acp-dial.js";
-import { createLocalHost, fromExtensionPage, fromOwnPage, localAgents, localGrants, rememberedEntries, stoppedAgents, viewOf } from "./acp-local.js";
+import { createLocalHost, fromExtensionPage, fromOwnPage, localAgents, localControlPeer, localGrants, rememberedEntries, stoppedAgents, viewOf } from "./acp-local.js";
 import { addedMethod, lookNearby, mcpConfigCommand, offersOf, readCandidates, sameKey } from "./acp-discovery.js";
 import { createGateway, dialRecord, sameGrant, supersedes } from "./acp-gateway.js";
 import { createStanding, fromPermissionsPage } from "./acp-standing.js";
@@ -189,8 +189,8 @@ async function addAgent({ label, url, peer, method, source, webtransport, offers
 /** A proven link to the control channel of Canoa on this computer, for a paired browser. */
 async function dialControl() {
   const { state, pinned } = await refreshLocal();
-  if (!viewOf(state, pinned).paired) throw new Error(`${NAME} on this computer is not paired with this browser`);
-  return dialAgent({ native: { entry: "@control" }, peer: pinned.peer, method: pinned.method, label: NAME }, {});
+  const { peer, method } = localControlPeer(state, pinned);
+  return dialAgent({ native: { entry: "@control" }, peer, method, label: NAME }, {});
 }
 
 /** Runs one control method of Canoa on this computer, over a proven link of its own that lasts for the call. */

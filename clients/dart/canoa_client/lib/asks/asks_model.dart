@@ -9,7 +9,8 @@ import 'dart:async';
 
 import 'package:coqui_acp_chat/coqui_acp_chat.dart' show ChatNotifier;
 
-import '../control/control_client.dart' show ControlFailed, hostWords;
+import '../control/control_client.dart' show ControlFailed, LinkEnded, hostWords;
+import '../control/host_control.dart' show HostControl;
 import 'ask.dart';
 import 'asks_host.dart';
 
@@ -64,6 +65,8 @@ final class AsksModel extends ChatNotifier {
   StreamSubscription<AskChange>? _changes;
   StreamSubscription<void>? _again;
   Timer? _due;
+  Timer? _watchRetry;
+  int _watchAttempts = 0;
   Future<void>? _loading;
   bool _loaded = false;
   String? _error;
@@ -116,7 +119,14 @@ final class AsksModel extends ChatNotifier {
   }
 
   /// Reads every ask again.
-  Future<void> refresh() => _loading ??= _load().whenComplete(() {
+  Future<void> refresh() {
+    if (_loading case final loading?) return loading;
+    _watchRetry?.cancel();
+    _watchAttempts = 0;
+    return _refresh();
+  }
+
+  Future<void> _refresh() => _loading ??= _load().whenComplete(() {
     _loading = null;
     notifyListeners();
   });
@@ -128,13 +138,17 @@ final class AsksModel extends ChatNotifier {
   }
 
   Future<void> _load() async {
+    var retryWatch = false;
     try {
       // A host that gives this key no pushes still answers the list.
       try {
         await _host.subscribe();
-      } on Object {
-        // Read all the same; the next refresh tries again.
+        _watchAttempts = 0;
+      } on Object catch (error) {
+        // The panel's control bridge can stay open when the native host misses its hello.
+        retryWatch = error is TimeoutException || error is LinkEnded || error is ControlFailed && error.code == -32000;
       }
+      if (isDisposed) return;
       final list = await _host.list();
       if (isDisposed) return;
       for (final ask in list.asks) {
@@ -148,7 +162,16 @@ final class AsksModel extends ChatNotifier {
       // JSON-RPC's "method not found".
       if (error is ControlFailed && error.code == -32601) _absent = true;
       _error = hostWords(error);
+    } finally {
+      if (retryWatch && !_absent) _retryWatch();
     }
+  }
+
+  void _retryWatch() {
+    if (isDisposed || _watchAttempts >= HostControl.retries) return;
+    final delays = HostControl.retryAfter;
+    final attempt = _watchAttempts++;
+    _watchRetry = Timer(delays[attempt < delays.length ? attempt : delays.length - 1], () => unawaited(_refresh()));
   }
 
   void _moved(AskChange change) {
@@ -396,6 +419,7 @@ final class AsksModel extends ChatNotifier {
   @override
   void dispose() {
     _due?.cancel();
+    _watchRetry?.cancel();
     unawaited(_changes?.cancel());
     unawaited(_again?.cancel());
     _host.dispose();

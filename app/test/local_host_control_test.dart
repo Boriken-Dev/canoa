@@ -7,7 +7,11 @@ import 'package:canoa/desktop/control_client.dart';
 import 'package:canoa/extension/local_host.dart';
 import 'package:canoa/extension/local_host_control.dart';
 import 'package:canoa/ledger/host_ledger_backend.dart';
+import 'package:canoa_client/asks/asks_host.dart';
+import 'package:canoa_client/asks/asks_model.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'fixtures/asks_fixture.dart' show wireAsk;
 
 base class _Worker implements LocalHostBridge {
   final asked = <(String, Map<String, Object?>)>[];
@@ -46,17 +50,52 @@ base class _Worker implements LocalHostBridge {
 final class _Watching extends _Worker implements LocalHostPushes {
   final languages = <String?>[];
   final watched = StreamController<String>();
+  final subscribed = Completer<void>();
   LocalHostRefused? refusal;
+  bool lateHello = false;
+
+  @override
+  Future<Object?> control(String method, Map<String, Object?> params) async => switch (method) {
+    'asks/list' => {'asks': []},
+    'asks/read' => {'ask': wireAsk(params['id'] as String)},
+    _ => super.control(method, params),
+  };
 
   @override
   Future<Stream<String>> watch(String? language) async {
+    if (lateHello) throw const LocalHostRefused(-32000, 'The host on this computer did not answer in time');
     if (refusal case final refused?) throw refused;
     languages.add(language);
+    if (!subscribed.isCompleted) subscribed.complete();
     return watched.stream;
   }
 }
 
 void main() {
+  test('the panel subscribes again after a native hello timeout and receives pushes', () async {
+    final worker = _Watching()..lateHello = true;
+    final control = localHostControl(worker);
+    final model = AsksModel(ControlAsksHost(control));
+    try {
+      await model.start();
+      expect(model.loaded, isTrue, reason: 'the list can answer even though the watch failed');
+      expect(worker.languages, isEmpty);
+      worker.lateHello = false;
+      await worker.subscribed.future.timeout(const Duration(seconds: 3));
+      expect(worker.languages, [null]);
+      final received = Completer<void>();
+      model.addListener(() {
+        if (model['a1'] != null && !received.isCompleted) received.complete();
+      });
+      worker.watched.add(jsonEncode({'jsonrpc': '2.0', 'method': 'asks/changed', 'params': {'id': 'a1', 'revision': 1}}));
+      await received.future.timeout(const Duration(seconds: 3));
+    } finally {
+      model.dispose();
+      await control.close();
+      unawaited(worker.watched.close());
+    }
+  });
+
   test('a control client over the worker gets each answer by its number, and a refusal as an error', () async {
     final worker = _Worker();
     final client = await localHostControl(worker).ready();

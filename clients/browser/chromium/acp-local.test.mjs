@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { createLocalHost, fromOwnPage, localAgents, localGrants, readHello, rememberedEntries, stoppedAgents, viewOf } from "./acp-local.js";
+import { createLocalHost, fromOwnPage, localAgents, localControlPeer, localGrants, readHello, rememberedEntries, stoppedAgents, viewOf } from "./acp-local.js";
 
 const PEER = `sha256:${"ab".repeat(32)}`;
 const runningReply = (extra = {}) => ({
@@ -129,6 +129,8 @@ test("a host that never answers is unavailable after the wait, not for ever", as
   const silent = scripted(() => null);
   const state = await createLocalHost({ ...silent, helloMs: 20 }).hello();
   assert.equal(state.state, "unavailable");
+  assert.throws(() => localControlPeer(state, { peer: PEER, method: "noise" }), /on this computer did not answer in time/);
+  assert.throws(() => localControlPeer({ state: "running", host: { peer: PEER } }, { peer: "another" }), /not paired with this browser/);
 });
 
 test("connectNative throwing is a state too", async () => {

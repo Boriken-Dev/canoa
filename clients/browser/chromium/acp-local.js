@@ -147,7 +147,7 @@ export function createLocalHost({
         finish({ gone: String(error?.message ?? error) });
         return;
       }
-      timer = setTimeout(() => finish({ gone: "the native host did not answer in time", late: true }), ms);
+      timer = setTimeout(() => finish({ gone: `${NAME} on this computer did not answer in time` }), ms);
       port.onMessage.addListener((message) => finish({ reply: message }));
       port.onDisconnect.addListener(() => finish({ gone: lastError() ?? "the native host went away" }));
       port.postMessage(request);
@@ -248,6 +248,13 @@ export function viewOf(state, pinned) {
     changed: host !== undefined && pinned !== null && pinned !== undefined && pinned.peer !== host.peer,
     canPin: host === undefined ? undefined : host.method === "noise",
   };
+}
+
+/** The key to prove for the local control channel, or why it cannot be reached. */
+export function localControlPeer(state, pinned) {
+  if (state.state === "unavailable" && state.why) throw new Error(state.why);
+  if (!viewOf(state, pinned).paired) throw new Error(`${NAME} on this computer is not paired with this browser`);
+  return pinned;
 }
 
 /** The agents the local host serves, once this browser's key is paired with it. The key is the pinned one, never the claimed one. */

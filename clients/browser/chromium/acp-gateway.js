@@ -1,6 +1,7 @@
 // What a page may do with a person's agents: grants, the scope on every message, and the connections. No chrome.* here, so the
 // conformance checks in coqui-acp run against this very code. `origin` always comes from the browser, never from the page.
 import { Scope } from "./vendor/coqui-acp/scope.mjs";
+import { LOCAL_SITE } from "./acp-local.js";
 import { OFFER } from "./acp-tools.js";
 
 const MAX_TEXT = 400;
@@ -314,7 +315,7 @@ export function createGateway({ store, dial, askPerson, askPermission, askMode =
       // checked, before anything is dialled.
       const website = origin !== ownOrigin;
       const placedByHost = grant.folder === "provider" || (agent.local === true && website);
-      const site = website ? siteOf(origin) : grant.site;
+      const site = website ? siteOf(origin) : grant.site ?? (agent.local !== true ? LOCAL_SITE : undefined);
       if (website && site === undefined) throw NOT_ALLOWED();
       const holding = [...live].filter((held) => held.grant.origin === origin).length + (dialing.get(origin) ?? 0);
       if (origin !== ownOrigin && holding >= MAX_LINKS_PER_ORIGIN) throw NOT_ALLOWED();
@@ -349,7 +350,7 @@ export function createGateway({ store, dial, askPerson, askPermission, askMode =
       const sessions = new Set(grant.sessions ?? []);
       // The host makes the folder of a session of Canoa's own chat too, for the site its grant names, so the chat does not name one:
       // the host is given the folder it made when the session is opened again. Only a page's links are held to its mode rules.
-      const keepsFolders = website || typeof grant.site === "string";
+      const keepsFolders = site !== undefined;
       const folders = new Map(keepsFolders ? Object.entries(grant.folders ?? {}) : []);
       // Whatever the stored grant says, a site cannot approve for the agents on this computer.
       const { names, peers } = await hereOf(store);

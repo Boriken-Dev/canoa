@@ -817,6 +817,7 @@ The terminal chat prints plain lines when you pass `--plain`, when TERM is dumb,
 - **`config set` as root keeps the file's group.** A canoa.cfg that only root and a service's group may read stays readable by the service.
 - **The history and host databases are made yours alone.** On Linux and macOS a file that an earlier build or a copy left readable by others is narrowed when the host opens it, with the files SQLite keeps beside it.
 
+- **The browser side panel can start chats on paired remote hosts.** The remote host makes the workspace, and For you retries its subscription if the local host is slow to answer.
 - **A refused certificate says which one it was, and why.** The sign-in page names the certificate the browser sent, and tells apart one that belongs to no account, one that fits several, and one whose account in the directory is not the computer's.
 - The Usage page asks every account's provider also when the host lists its accounts after the page opened, and says so while it waits.
 - A Grok login that is not on the computer is no longer listed as an account.
