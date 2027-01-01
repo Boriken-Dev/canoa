@@ -278,12 +278,15 @@ class _SourcesSectionState extends State<SourcesSection> {
         ]),
         SettingsGroup(title: 'Add a source', children: [
           if (providerCatalog.localAgent case final form?) ...[
-            DraftForm(
-              key: ValueKey('source-form-$_generation'),
-              draft: _form,
-              schema: form.schema,
-              form: form.form,
-              onEnter: () => _add(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: DraftForm(
+                key: ValueKey('source-form-$_generation'),
+                draft: _form,
+                schema: form.schema,
+                form: form.form,
+                onEnter: () => _add(),
+              ),
             ),
             if (_problem != null)
               Padding(

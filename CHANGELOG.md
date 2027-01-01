@@ -804,6 +804,7 @@ The terminal chat prints plain lines when you pass `--plain`, when TERM is dumb,
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- The fields under Add a source have the same inset as the other settings cards.
 - Model choices read during sign-in or sign-out no longer carry over to the new login.
 - A served page reads installed overlays only if its key allows it, so pages such as the Office pane can open without an overlay error covering the composer.
 - **An account that serves again is no longer called refused.** A task that ends well now clears the limit its account ran into on that model, as a turn of a conversation already did, so `canoa roles` stops saying that nothing has been heard since.
