@@ -53,6 +53,8 @@ mod layers_tests;
 mod limit_notice;
 mod limits;
 mod local;
+#[cfg(test)]
+mod log_capture_tests;
 mod loopback;
 mod makers;
 mod mcp_list;

@@ -784,42 +784,9 @@ fn the_libraries_own_gateway_answers_a_session_on_its_account_in_its_own_words_w
     assert!(!accounts.held("id-local"), "the account was let go");
 }
 
-/// What the host logged while a test ran.
-#[derive(Clone, Default)]
-struct Log(Arc<Mutex<Vec<u8>>>);
-
-impl std::io::Write for Log {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Log {
-    type Writer = Self;
-
-    fn make_writer(&'a self) -> Self {
-        self.clone()
-    }
-}
-
 #[test]
 fn a_refused_sign_in_leaves_its_start_and_its_end_in_the_log() {
-    let log = Log::default();
-    let _logging = tracing::subscriber::set_default(
-        tracing_subscriber::fmt()
-            .with_writer(log.clone())
-            .with_ansi(false)
-            .with_max_level(tracing::Level::INFO)
-            .finish(),
-    );
+    let log = crate::log_capture_tests::Captured::from(tracing::Level::INFO);
     let dir = Dir::new();
     let (offer, _) = stand_in(None);
     let accounts = accounts(&dir, offer);
@@ -838,8 +805,7 @@ fn a_refused_sign_in_leaves_its_start_and_its_end_in_the_log() {
         None,
     )
     .expect_err("a model is named");
-    let text =
-        String::from_utf8_lossy(&log.0.lock().unwrap_or_else(PoisonError::into_inner)).into_owned();
+    let text = log.text();
     assert!(
         text.contains(&format!(
             "sign-in of a new {KIND} account started by {KIND}"

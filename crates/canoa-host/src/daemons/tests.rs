@@ -9,10 +9,11 @@
 )]
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use super::*;
 use crate::contributions::naming;
+use crate::log_capture_tests::Captured;
 use crate::stored_secrets::{Memory, naming as naming_secrets};
 use canoa::config_store::LayerRole;
 use canoa::contribution::{
@@ -189,35 +190,6 @@ fn registries() -> Vec<(String, Arc<Registry>)> {
     vec![("standin".to_owned(), Arc::new(registry))]
 }
 
-/// The log a test's host wrote, where its daemons' threads wrote too.
-#[derive(Clone, Default)]
-struct Log(Arc<Mutex<Vec<u8>>>);
-
-impl std::io::Write for Log {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().expect("lock").extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Log {
-    type Writer = Self;
-
-    fn make_writer(&'a self) -> Self {
-        self.clone()
-    }
-}
-
-impl Log {
-    fn text(&self) -> String {
-        String::from_utf8_lossy(&self.0.lock().expect("lock")).into_owned()
-    }
-}
-
 /// A folder of the test's own.
 struct Folder(PathBuf);
 
@@ -298,22 +270,14 @@ struct Rig {
     book: Arc<Memory>,
     supervisor: Arc<Supervisor>,
     folder: Folder,
-    log: Log,
+    log: Captured,
     _naming: crate::contributions::NamedGuard,
     _secrets: crate::stored_secrets::NamedGuard,
-    _logging: tracing::subscriber::DefaultGuard,
 }
 
 impl Rig {
     fn new(name: &str, settings: serde_json::Value, secrets: &[(&str, &str)]) -> Self {
-        let log = Log::default();
-        let logging = tracing::subscriber::set_default(
-            tracing_subscriber::fmt()
-                .with_writer(log.clone())
-                .with_ansi(false)
-                .with_max_level(tracing::Level::DEBUG)
-                .finish(),
-        );
+        let log = Captured::from(tracing::Level::DEBUG);
         let folder = Folder::new(name);
         let mut own = settings;
         own["state"] = json!(folder.0.to_string_lossy());
@@ -342,7 +306,6 @@ impl Rig {
             log,
             _naming: named,
             _secrets: held,
-            _logging: logging,
         }
     }
 

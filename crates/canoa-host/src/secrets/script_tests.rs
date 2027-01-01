@@ -507,27 +507,6 @@ fn it_keeps_nothing_and_forgets_nothing() {
     );
 }
 
-/// A shared buffer a subscriber writes its lines to, so a test can read what the host logged.
-#[derive(Clone, Default)]
-struct Log(Arc<Mutex<Vec<u8>>>);
-
-impl std::io::Write for Log {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Log {
-    type Writer = Log;
-    fn make_writer(&'a self) -> Log {
-        self.clone()
-    }
-}
-
 /// A vault whose `[secrets]` is `section`, over the bundled providers, with the stand-in for `bw` as the only program anything runs.
 fn vault(home: &Home, section: Value) -> (Arc<super::vault::Vault>, Arc<Mutex<Vec<Call>>>) {
     let (standin, calls) = StandIn::new();
@@ -565,30 +544,23 @@ fn a_vault_opens_bitwarden_with_a_key_taken_from_another_provider_and_logs_no_va
             }}
         }),
     );
-    let log = Log::default();
-    let subscriber = tracing_subscriber::fmt()
-        .with_writer(log.clone())
-        .with_max_level(tracing::Level::TRACE)
-        .with_ansi(false)
-        .finish();
-    tracing::subscriber::with_default(subscriber, || {
-        // Locked: the key is not held, so the vault is not even opened and the person is asked for the secret itself.
-        assert_eq!(recalled(&vault, "github"), None);
-        assert!(calls.lock().unwrap().is_empty(), "bw was run without a key");
-        // A wrong key is the provider's `GONE`, which the host reads as nothing held.
-        vault
-            .remember(None, "bw_session", b"not-the-key-zq9", "close")
-            .unwrap();
-        assert_eq!(recalled(&vault, "github"), None);
-        assert_eq!(calls.lock().unwrap().len(), 1);
-        // The right key, which another provider (the form) gave, opens it; an item that is not there is no value.
-        vault
-            .remember(None, "bw_session", GOOD_KEY.as_bytes(), "close")
-            .unwrap();
-        assert_eq!(recalled(&vault, "github").as_deref(), Some(VALUE));
-        assert_eq!(recalled(&vault, "ghost"), None);
-    });
-    let logged = String::from_utf8(log.0.lock().unwrap().clone()).expect("text");
+    let log = crate::log_capture_tests::Captured::from(tracing::Level::TRACE);
+    // Locked: the key is not held, so the vault is not even opened and the person is asked for the secret itself.
+    assert_eq!(recalled(&vault, "github"), None);
+    assert!(calls.lock().unwrap().is_empty(), "bw was run without a key");
+    // A wrong key is the provider's `GONE`, which the host reads as nothing held.
+    vault
+        .remember(None, "bw_session", b"not-the-key-zq9", "close")
+        .unwrap();
+    assert_eq!(recalled(&vault, "github"), None);
+    assert_eq!(calls.lock().unwrap().len(), 1);
+    // The right key, which another provider (the form) gave, opens it; an item that is not there is no value.
+    vault
+        .remember(None, "bw_session", GOOD_KEY.as_bytes(), "close")
+        .unwrap();
+    assert_eq!(recalled(&vault, "github").as_deref(), Some(VALUE));
+    assert_eq!(recalled(&vault, "ghost"), None);
+    let logged = log.text();
     assert!(!logged.is_empty(), "the host logs what it could not do");
     for secret in [VALUE, GOOD_KEY, "not-the-key-zq9"] {
         assert!(!logged.contains(secret), "the log holds a value: {logged}");

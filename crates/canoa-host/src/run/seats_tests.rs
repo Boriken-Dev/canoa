@@ -428,35 +428,16 @@ fn a_reading_one_process_kept_serves_a_login_folder_listing() {
 
 #[test]
 fn a_reading_one_process_kept_warns_once_per_login_and_reason_with_safe_text() {
-    struct Capture(Arc<std::sync::Mutex<Vec<u8>>>);
-    impl std::io::Write for Capture {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().expect("log writer").extend_from_slice(bytes);
-            Ok(bytes.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
     let dir = crate::pools::gather::tests::Dir::new();
     let first = book(&dir.0, "first");
     let second = book(&dir.0, "second");
-    let bytes = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let captured = Arc::clone(&bytes);
-    let subscriber = tracing_subscriber::fmt()
-        .without_time()
-        .with_ansi(false)
-        .with_writer(move || Capture(Arc::clone(&captured)))
-        .finish();
-    tracing::subscriber::with_default(subscriber, || {
-        let reason =
-            "the server answered status 503 at https://example.invalid/?token=sample-secret";
-        first.record_reading("ana", Err(reason));
-        second.record_reading("ana", Err(reason));
-        second.record_reading("person", Err(reason));
-        first.record_reading("ana", Err("the server answered status 502"));
-    });
-    let log = String::from_utf8(bytes.lock().expect("log").clone()).expect("text");
+    let log = crate::log_capture_tests::Captured::from(tracing::Level::INFO);
+    let reason = "the server answered status 503 at https://example.invalid/?token=sample-secret";
+    first.record_reading("ana", Err(reason));
+    second.record_reading("ana", Err(reason));
+    second.record_reading("person", Err(reason));
+    first.record_reading("ana", Err("the server answered status 502"));
+    let log = log.text();
     assert_eq!(log.matches("WARN").count(), 3, "{log}");
     assert_eq!(log.matches("status 503").count(), 2, "{log}");
     assert_eq!(log.matches("status 502").count(), 1, "{log}");
