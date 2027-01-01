@@ -198,6 +198,7 @@ git commit -m "fix: the ntfy notice says which approval it answers"
 - **Tests**: a behaviour change comes with a test that failed before it. A test that needs what a machine may lack is `#[ignore = "..."]`. Names say what the test shows (`a_cancelled_recording_ends_its_program`).
 - **Docs** name the product with the placeholders (`{{{ name }}}`, `{{{ program }}}`, and the others `tools/docs_brand.py` lists); `python -m unittest tools/test_docs_brand.py` fails on a page that names it literally.
 - **Offline**: add a dependency only when its source is on the deps branch (`python tools/build.py deps refresh`), and never make a build fetch from the network.
+- **Licences**: after a change to `Cargo.lock` or to the fonts run `python app/tool/native_notices.py` and commit `app/assets/native_notices.txt`, which About shows; `--check` fails when it is stale.
 
 ## Before you hand a change over
 
