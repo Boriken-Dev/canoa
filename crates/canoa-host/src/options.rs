@@ -116,6 +116,7 @@ struct ListingKey {
 /// What is kept of one account's listing.
 #[derive(Default)]
 struct Kept {
+    generation: u64,
     good: Option<KeptListing>,
     /// The last answer that gave no list to keep, and when.
     failed: Option<(i64, ModelListing)>,
@@ -133,15 +134,39 @@ impl Kept {
 /// Each account's last good model listing, kept for as long as the host runs: served as read just now for [`LISTED_FOR`], and
 /// after that only when a later lookup fails or comes back empty. No credential is in a key, and a listing that was not read, is
 /// empty or says nobody is signed in is never a good one.
-struct ModelCache(Mutex<BTreeMap<ListedKey, Kept>>);
+struct ModelCache(Mutex<CacheState>);
+
+struct CacheState {
+    entries: BTreeMap<ListedKey, Kept>,
+    forgets: u64,
+}
 
 impl ModelCache {
     const fn new() -> Self {
-        Self(Mutex::new(BTreeMap::new()))
+        Self(Mutex::new(CacheState {
+            entries: BTreeMap::new(),
+            forgets: 0,
+        }))
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<ListedKey, Kept>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, CacheState> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn entry<'a>(held: &'a mut CacheState, key: &ListedKey) -> &'a mut Kept {
+        let generation = held.forgets;
+        held.entries.entry(key.clone()).or_insert_with(|| Kept {
+            generation,
+            ..Kept::default()
+        })
+    }
+
+    /// The forget count assigned to this entry, sampled before asking the provider.
+    fn generation(&self, key: &ListedKey) -> u64 {
+        let mut held = self.lock();
+        let generation = Self::entry(&mut held, key).generation;
+        Self::trim(&mut held.entries, key);
+        generation
     }
 
     /// The listing read in this state less than [`LISTED_FOR`] seconds before `now`.
@@ -158,57 +183,73 @@ impl ModelCache {
 
     /// The account's last good listing, whatever its age.
     fn last_good(&self, key: &ListedKey) -> Option<KeptListing> {
-        self.lock().get(key)?.good.clone()
+        self.lock().entries.get(key)?.good.clone()
     }
 
     /// The answer that gave no list, when it is less than [`PAGE_RETRY`] seconds old at `now`.
     fn failure(&self, key: &ListedKey, now: i64) -> Option<ModelListing> {
         let held = self.lock();
-        let (at, listing) = held.get(key)?.failed.as_ref()?;
+        let (at, listing) = held.entries.get(key)?.failed.as_ref()?;
         (now.saturating_sub(*at) < PAGE_RETRY).then(|| listing.clone())
     }
 
     /// What a reading of this list for the usage page holds while it asks.
     fn turn(&self, key: &ListedKey) -> Arc<Mutex<()>> {
-        Arc::clone(&self.lock().entry(key.clone()).or_default().asking)
+        let mut held = self.lock();
+        let asking = Arc::clone(&Self::entry(&mut held, key).asking);
+        Self::trim(&mut held.entries, key);
+        asking
     }
 
     /// Keeps `listing` as the account's, read at `now`.
-    fn put(&self, key: ListingKey, listing: ModelListing, now: i64) {
+    fn put(&self, key: ListingKey, generation: u64, listing: ModelListing, now: i64) {
         let mut held = self.lock();
-        let kept = held.entry(key.listed).or_default();
+        let Some(kept) = held
+            .entries
+            .get_mut(&key.listed)
+            .filter(|kept| kept.generation == generation)
+        else {
+            return;
+        };
         kept.failed = None;
         kept.good = Some(KeptListing {
             state: key.state,
             listed_at: now,
             listing,
         });
-        Self::trim(&mut held);
     }
 
     /// Keeps that the provider gave no list at `now`; an answer that says nobody is signed in drops the good one too.
-    fn note_failure(&self, key: &ListedKey, listing: ModelListing, now: i64) {
+    fn note_failure(&self, key: &ListedKey, generation: u64, listing: ModelListing, now: i64) {
         let mut held = self.lock();
-        let kept = held.entry(key.clone()).or_default();
+        let Some(kept) = held
+            .entries
+            .get_mut(key)
+            .filter(|kept| kept.generation == generation)
+        else {
+            return;
+        };
         if listing.signed_out {
             kept.good = None;
         }
         kept.failed = Some((now, listing));
-        Self::trim(&mut held);
     }
 
     /// Drops what is kept of the account `account`, of the harness `harness` or of every one.
     fn forget(&self, harness: Option<&str>, account: &str) {
-        self.lock().retain(|key, _| {
+        let mut held = self.lock();
+        held.forgets += 1;
+        held.entries.retain(|key, _| {
             key.account != account || harness.is_some_and(|harness| key.harness != harness)
         });
     }
 
     /// Drops the entries least lately read while the cache is over its size.
-    fn trim(held: &mut BTreeMap<ListedKey, Kept>) {
+    fn trim(held: &mut BTreeMap<ListedKey, Kept>, newest: &ListedKey) {
         while held.len() > DEFAULT_MAX_ENTRIES {
             let oldest = held
                 .iter()
+                .filter(|(key, _)| *key != newest)
                 .min_by_key(|(_, kept)| kept.touched())
                 .map(|(key, _)| key.clone());
             match oldest {
@@ -1300,16 +1341,16 @@ fn guard_listing(listing: ModelListing) -> ModelListing {
 
 /// Finishes a lookup against [`LISTED_MODELS`]: stores a good listing, and on failure serves the last good listing kept in memory
 /// with its age and the failure reason.
-fn settle_listing(key: ListingKey, raw: ModelListing, now: i64) -> LookedUp {
+fn settle_listing(key: ListingKey, generation: u64, raw: ModelListing, now: i64) -> LookedUp {
     let listing = guard_listing(raw);
     if listing.known && !listing.models.is_empty() && !listing.signed_out {
-        LISTED_MODELS.put(key, listing.clone(), now);
+        LISTED_MODELS.put(key, generation, listing.clone(), now);
         return LookedUp {
             listed_at: Some(now),
             ..LookedUp::of(listing)
         };
     }
-    LISTED_MODELS.note_failure(&key.listed, listing.clone(), now);
+    LISTED_MODELS.note_failure(&key.listed, generation, listing.clone(), now);
     after_failure(&key.listed, listing, now)
 }
 
@@ -1346,10 +1387,13 @@ fn models_of_at(
     who: Who<'_>,
     (now, ask): (i64, Ask),
 ) -> LookedUp {
+    let listed = match &who {
+        Who::Local => ListedKey::of(built, &crate::config::AccountConfig::local(built.id())),
+        Who::Held(held, _) => ListedKey::of(built, held.account()),
+    };
+    let generation = LISTED_MODELS.generation(&listed);
     let turn = match (&who, ask) {
-        (Who::Held(held, _), Ask::Page) => {
-            Some(LISTED_MODELS.turn(&ListedKey::of(built, held.account())))
-        }
+        (Who::Held(..), Ask::Page) => Some(LISTED_MODELS.turn(&listed)),
         _ => None,
     };
     let _turn = turn
@@ -1360,7 +1404,7 @@ fn models_of_at(
             AccountGrant::new(LOCAL_ACCOUNT, HARNESS_LOGIN),
             None,
             ListingKey {
-                listed: ListedKey::of(built, &crate::config::AccountConfig::local(built.id())),
+                listed,
                 state: String::new(),
             },
             None,
@@ -1385,7 +1429,7 @@ fn models_of_at(
                 return after_failure(&key.listed, failure, now);
             }
             if let Some(listing) = held.gateway_models() {
-                return settle_listing(key, listing, now);
+                return settle_listing(key, generation, listing, now);
             }
             // The account's own provider, a maker included, is given every credential the account holds.
             (
@@ -1425,7 +1469,7 @@ fn models_of_at(
     if !raw.known && wanted_program.is_some_and(|asked| asked.load(Ordering::SeqCst)) {
         return LookedUp::unasked(&key.listed, NotRead::UntilChat, now);
     }
-    settle_listing(key, raw, now)
+    settle_listing(key, generation, raw, now)
 }
 
 /// Asks the account provider for the models of the account `who` names, and `harness` for its program and its version. The

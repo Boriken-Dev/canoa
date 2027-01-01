@@ -433,6 +433,8 @@ pub(crate) struct Behaviour {
     calls: AtomicU64,
     /// While set, its list is answered only after half a minute.
     pub(crate) hangs: AtomicBool,
+    /// Pauses a listing after the provider has captured its answer.
+    pause: Option<(std::sync::mpsc::SyncSender<()>, Arc<std::sync::Barrier>)>,
 }
 
 impl Behaviour {
@@ -564,7 +566,13 @@ impl coqui_acp_api::AccountProvider for ScriptedModels {
         while self.behaviour.hangs.load(Ordering::SeqCst) && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(20));
         }
-        match self.answer.lock().expect("lock").clone() {
+        let answer = self.answer.lock().expect("lock").clone();
+        if let Some((began, resume)) = &self.behaviour.pause
+            && began.send(()).is_ok()
+        {
+            resume.wait();
+        }
+        match answer {
             Ok(listing) => Ok(listing),
             Err(why) => Err(ProviderError::new(
                 coqui_acp_api::guatiao::Status::GUATIAO_ERR_GONE,
@@ -973,6 +981,44 @@ fn a_held_accounts_list_of_another_server_is_not_shown() {
         "{:?}",
         listed.listing.models
     );
+}
+
+#[test]
+fn a_model_list_read_during_sign_in_is_not_kept() {
+    let (began, waiting) = std::sync::mpsc::sync_channel(1);
+    let resume = Arc::new(std::sync::Barrier::new(2));
+    let id = "id-scripted-sign-in";
+    let (_dir, config, store, answer, _guard) = scripted_with(
+        "scripted-sign-in",
+        id,
+        Ok(ModelListing::of(vec![ModelInfo::new("old-model")])),
+        Arc::new(Behaviour {
+            pause: Some((began, Arc::clone(&resume))),
+            ..Behaviour::default()
+        }),
+    );
+    let t0 = 1_700_000_000;
+    std::thread::scope(|scope| {
+        let change_login = scope.spawn(|| {
+            waiting
+                .recv_timeout(Duration::from_secs(5))
+                .expect("provider started");
+            super::forget_listed(None, id);
+            *answer.lock().expect("lock") = Ok(ModelListing::of(vec![ModelInfo::new("new-model")]));
+            drop(waiting);
+            resume.wait();
+        });
+        assert!(composed(&config, &store, t0).known);
+        change_login.join().expect("login changed");
+    });
+    let listed = account_listing(
+        &config,
+        ("gw", &config.accounts["gw"]),
+        &store,
+        t0 + 1,
+        |_| (),
+    );
+    assert_eq!(listed.listing.models[0].id, "new-model");
 }
 
 #[test]
