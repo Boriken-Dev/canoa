@@ -68,4 +68,4 @@ From `OnConnection` the add-in offers the application it runs in (`outlook`, `wo
 - Registering and unregistering with the Office application closed: it reads the keys at start.
 - `cargo test` does not build a library's `cdylib`; `tests/dll.rs` runs `cargo build` itself (same profile, same `--target`) and loads the DLL by path. An x64 DLL cannot be loaded by an ARM64 test process: run the tests for that target to cover it (`cargo test --target x86_64-pc-windows-msvc`, emulated on ARM64).
 - `tests/webview.rs`, `tests/pane_chat.rs` and `tests/pane_follow.rs` make a real WebView2 control. In an elevated process with no desktop of its own (an ssh connection to an administrator) they fail with `0x80070578`, an invalid window handle: run them there with `runas /trustlevel:0x20000 "<command>"`.
-- The linker's `LNK4104` for the two exports is silenced in `build.rs`.
+- The linker's `LNK4104` for the two exports is silenced in `build.rs`, which also links Visual C++'s runtime library in: the DLL needs only what Windows has.

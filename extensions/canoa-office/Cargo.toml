@@ -46,8 +46,9 @@ windows = { workspace = true, features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
-# The registry, read by the registration test.
+# The registry, read by the registration test, and the imports of the built DLL.
 [target.'cfg(windows)'.dev-dependencies]
+object.workspace = true
 windows = { workspace = true, features = ["Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Pipes"] }
 
 [lints.rust]

@@ -11,6 +11,7 @@ use std::process::Command;
 
 use canoa_office::interfaces::{IDTExtensibility2, IRibbonExtensibility};
 use canoa_office::{CLSID_ADDIN, CLSID_PANE};
+use object::Object;
 use windows::Win32::Foundation::{CLASS_E_CLASSNOTAVAILABLE, FreeLibrary, S_OK};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, IClassFactory};
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
@@ -64,6 +65,25 @@ fn built_dll() -> PathBuf {
     let dll = profile_dir.join("canoa_office.dll");
     assert!(dll.is_file(), "no DLL at {}", dll.display());
     dll
+}
+
+/// A computer with Office need not have Visual C++'s runtime library, and Office says nothing when a DLL it loads lacks one.
+#[test]
+fn the_built_dll_needs_no_visual_cpp_runtime() {
+    let data = std::fs::read(built_dll()).unwrap();
+    let file = object::File::parse(&*data).unwrap();
+    let needed: std::collections::BTreeSet<String> = file
+        .imports()
+        .unwrap()
+        .map(|import| String::from_utf8_lossy(import.unwrap().library()).to_lowercase())
+        .collect();
+    assert!(needed.contains("kernel32.dll"), "{needed:?}");
+    assert!(
+        !needed
+            .iter()
+            .any(|name| name.starts_with("vcruntime") || name.starts_with("msvcp")),
+        "{needed:?}"
+    );
 }
 
 #[test]

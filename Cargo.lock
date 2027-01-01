@@ -1713,6 +1713,7 @@ dependencies = [
  "data-encoding",
  "guatiao",
  "guatiao-serde",
+ "object 0.41.0",
  "percent-encoding",
  "serde",
  "serde_json",

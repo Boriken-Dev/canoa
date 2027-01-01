@@ -815,6 +815,7 @@ The terminal chat prints plain lines when you pass `--plain`, when TERM is dumb,
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- **The Office add-in loads on a computer without Visual C++'s runtime library.** The DLL carries it, and needs only what Windows has.
 - **More than a few chats with one agent can be open at once.** An entry serves 64 connections where it served 4 when `max_peers` is not set, a question about worktrees no longer uses one of them, and past the limit the chat says so instead of losing its connection.
 - A secret that could not be kept names the vault that refused it, and the reason is said in your language.
 - **The Changes view stays quick on a large diff.** It builds only the lines on screen, where it built every line of every file.
