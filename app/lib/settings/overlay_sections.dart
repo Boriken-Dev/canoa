@@ -46,6 +46,16 @@ class _AboutSectionState extends State<AboutSection> {
           control: Text(widget.version.isEmpty ? 'development build' : widget.version, key: const Key('about-version')),
         ),
         const SettingsRow(title: 'Publisher', description: 'Boriken Dev, boriken.dev'),
+        SettingsRow(
+          key: const Key('about-licences'),
+          title: context.t('about.licences'),
+          description: context.t('about.licences.what'),
+          control: OutlinedButton(
+            key: const Key('about-licences-open'),
+            onPressed: () => showLicensePage(context: context, applicationName: Brand.name, applicationVersion: widget.version),
+            child: Text(context.t('about.licences.open')),
+          ),
+        ),
         if (widget.setup case final setup?)
           SettingsRow(
             key: const Key('about-setup'),

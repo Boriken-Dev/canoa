@@ -13,6 +13,7 @@ The terminal chat prints plain lines when you pass `--plain`, when TERM is dumb,
 
 ### Added
 
+- **About lists the licences of everything the app is built with.** Licences in Settings, About shows the texts of the Dart packages, the host's own parts and the fonts.
 - **Open chat from the command line.** The host with no command opens terminal chat in the current folder, and the `ui` command opens the installed desktop app.
 - **The terminal's input walks this conversation, and a paste stays one piece.** Up and Down on the first and last row walk what you sent. A paste of many lines shows as one line that says how many, and is sent whole.
 - **The terminal's own commands sit with the agent's.** `/model`, `/mode` and the session's other options, except an agent, open a list of what the session offers. An agent command of the same name is the one listed. `/help` lists the keys and these commands. `/new` and `/resume` open another conversation without leaving the program, when the host is the way in.

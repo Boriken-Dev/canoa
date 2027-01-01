@@ -145,6 +145,8 @@ flutter:
   assets:
     - assets/icons/canoa_tray.png
     - assets/icons/canoa.ico
+    # The licences of the host library's crates and of the fonts, written by `tool/native_notices.py`.
+    - assets/native_notices.txt
   # Roboto is the web build's default family; CanvasKit fetches it from fonts.gstatic.com unless the app declares it.
   fonts:
     - family: Roboto

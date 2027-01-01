@@ -133,6 +133,7 @@ import 'popout/item_windows.dart';
 import 'popout/open_in.dart';
 import 'package:caney/caney.dart' show AppWindows, AppWindowsScope, InlineWindows, MainWindow, PickAnswer, PickedFolder, pickFiles, pickFolder;
 import 'package:caney/instance_link.dart' show InstanceInfo, InstanceLink, LinkSide;
+import 'package:caney/licenses.dart' show addLicenses;
 import 'package:caney/shell.dart' show DeferredPart, DeferredView, NoticeAction, NoticeKind, ShellNotices, ShellNoticesScope;
 import 'popout/platform.dart' as popout_platform;
 import 'popout/popout_hub.dart';
@@ -298,6 +299,7 @@ Future<void> main(List<String> args) async {
   // not answer a host's own command by opening another window.
   if (args.firstOrNull == canoaChildFlag) throw StateError('this build has no entry for $canoaChildFlag');
   WidgetsFlutterBinding.ensureInitialized();
+  addLicenses('assets/native_notices.txt');
   LinkEnded.words = () => AppText.current('host.link_lost');
   // A page a `canoa` served uses that host for what a desktop does on its own computer; the probe says at once whether this
   // browser's key is accepted there, and a page that cannot reach its host's control channel keeps its sessions in the browser.

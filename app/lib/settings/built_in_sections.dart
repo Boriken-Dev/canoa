@@ -321,7 +321,7 @@ const builtInSectionsListing = r'''
       "icon": "info",
       "group": "About",
       "under": null,
-      "keywords": "version canoa boriken licence",
+      "keywords": "version canoa boriken licence license open source",
       "origin": "built-in",
       "stored": "config",
       "schema": null,
