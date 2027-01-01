@@ -136,6 +136,9 @@ struct KeeperSettings {
     tag: String,
 }
 
+/// The tag of a [`Keeper`] that takes no secret.
+const REFUSES: &str = "refuses";
+
 static KEPT: Mutex<Vec<(String, String, String)>> = Mutex::new(Vec::new());
 
 #[derive(Provider)]
@@ -191,6 +194,9 @@ impl SecretProvider for Keeper {
         _: Object<dyn ProcessSpawner>,
         _reach: &dyn HostReach,
     ) -> Result<(), ProviderError> {
+        if self.tag == REFUSES {
+            return Err(unsupported("it is full"));
+        }
         let mut kept = lock(&KEPT);
         kept.retain(|(tag, name, _)| !(*tag == self.tag && *name == request.name));
         kept.push((
@@ -753,6 +759,22 @@ fn a_provider_that_lists_and_keeps_nothing_has_its_entries_listed_by_name_and_no
             .map(String::as_str),
         Some(VALUE)
     );
+}
+
+#[test]
+fn a_store_that_cannot_keep_a_secret_is_named_in_what_the_person_is_told() {
+    let rig = rig(json!({
+        "store": "mine",
+        "providers": {"mine": {"provider": "keeper", "tag": REFUSES}}
+    }));
+    let refused = rig
+        .vault
+        .remember(Some("s1"), "deploy", VALUE.as_bytes(), "store")
+        .expect_err("it takes none");
+    assert!(refused.starts_with("in the vault mine: "), "{refused}");
+    assert!(!refused.contains(VALUE), "{refused}");
+    let spanish = crate::words::localize_message(&refused, "es");
+    assert!(spanish.starts_with("en la bóveda mine: "), "{spanish}");
 }
 
 #[test]

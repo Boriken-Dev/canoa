@@ -814,6 +814,7 @@ The terminal chat prints plain lines when you pass `--plain`, when TERM is dumb,
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- A secret that could not be kept names the vault that refused it, and the reason is said in your language.
 - **The Changes view stays quick on a large diff.** It builds only the lines on screen, where it built every line of every file.
 - **A prompt is no longer shown twice after a conversation is joined again** part-way through its history.
 - A message sent to an agent that has already ended says that it ended, in the words its exit is reported with everywhere else.

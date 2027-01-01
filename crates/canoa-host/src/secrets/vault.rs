@@ -657,7 +657,8 @@ impl Vault {
                     &crate::reach::host(),
                 )
             })
-            .map_err(|error| error.message().to_owned())?;
+            // The person chose to keep it, not where: the message says which vault that is.
+            .map_err(|error| format!("in the vault {entry_name}: {}", error.message()))?;
             // What the store holds is read from it from now on, so no copy of an older value stays in memory.
             lock(&self.cache).remove(name);
             tracing::debug!(entry = entry_name, "a secret was kept in its store");

@@ -561,5 +561,10 @@ pub(crate) fn pages() -> Texts {
             "`system`, `none` o la ruta de un archivo PEM con una cadena de certificados y su clave privada sin cifrar.",
         ),
         ("my-proxy --listen {listen}", "my-proxy --listen {listen}"),
+        ("in the vault {entry}: {why}", "en la bóveda {entry}: {why}"),
+        (
+            "the vault {entry} keeps the login of this account: {why}",
+            "la bóveda {entry} guarda el inicio de sesión de esta cuenta: {why}",
+        ),
     ])
 }

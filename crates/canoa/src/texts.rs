@@ -148,7 +148,7 @@ fn values_of<'a>(pieces: &[Piece<'_>], text: &'a str) -> Option<Vec<(String, &'a
 }
 
 /// `text` said by a table key that names its values: `Remove {model}` says `Remove Whisper tiny` by what its word for it makes of the
-/// value.
+/// value. A value named `why` is a message of its own, so it is said in the table's words too when it has any.
 fn by_template(table: &BTreeMap<String, String>, text: &str) -> Option<String> {
     // The key with the most words of its own is the one that says what the text is: `there is no entry {name} to remove` before
     // `there is no entry {name}`.
@@ -174,7 +174,11 @@ fn by_template(table: &BTreeMap<String, String>, text: &str) -> Option<String> {
                 let mut hole = String::from("{");
                 hole.push_str(&name);
                 hole.push('}');
-                out = out.replace(&hole, value);
+                // Shorter than the whole, so a key that is only `{why}` ends here.
+                let why = (name == "why" && value.len() < text.len())
+                    .then(|| self::said(table, value))
+                    .flatten();
+                out = out.replace(&hole, why.as_deref().unwrap_or(value));
             }
             out
         })
@@ -362,6 +366,27 @@ mod tests {
         }
         for tag in ["en", "en-US", "fr", ""] {
             assert!(table(&texts, tag).is_none(), "{tag}");
+        }
+    }
+
+    #[test]
+    fn the_reason_inside_a_message_is_said_in_the_tables_words_and_other_values_are_left() {
+        let words = language(&[
+            ("in the vault {entry}: {why}", "en la bóveda {entry}: {why}"),
+            ("it is locked", "está bloqueada"),
+            ("{why}", "{why}"),
+        ]);
+        for (text, wanted) in [
+            (
+                "in the vault work: it is locked",
+                "en la bóveda work: está bloqueada",
+            ),
+            (
+                "in the vault it is locked: no answer",
+                "en la bóveda it is locked: no answer",
+            ),
+        ] {
+            assert_eq!(said(&words, text).as_deref(), Some(wanted));
         }
     }
 
