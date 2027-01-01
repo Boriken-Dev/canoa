@@ -381,7 +381,7 @@ fn a_certificate_that_comes_with_the_password_is_tried_at_once_only_when_it_is_p
         "method=certificate",
     );
     assert_eq!(refused.status, 401);
-    assert!(refused.header("portal-certificate").is_some());
+    assert_eq!(refused.header("portal-certificate"), Some("CN%3Dbob"));
     let finished = form_holding(
         &rig,
         Some("10.1.2.3"),

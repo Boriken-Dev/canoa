@@ -532,6 +532,13 @@ impl Accounts for Flow {
         headers.iter().any(|(name, _)| name == "x-client-cert")
     }
 
+    fn certificate_subject(&self, headers: &[(String, String)]) -> Option<String> {
+        headers
+            .iter()
+            .find(|(name, _)| name == "x-client-cert")
+            .map(|(_, value)| format!("CN={value}"))
+    }
+
     fn certificate_status(
         &self,
         user: &str,
