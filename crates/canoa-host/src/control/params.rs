@@ -30,7 +30,7 @@ pub(super) fn refusal(failed: &Failed) -> Refusal {
 
 /// Reads the parameters of `method` into the struct `P`, refusing with the member that does not fit (`count is a string where an
 /// integer was needed`); an absent or null `params` is an object with no members.
-pub(super) fn read<P: coqui_acp_api::guatiao::FromValue>(
+pub(crate) fn read<P: coqui_acp_api::guatiao::FromValue>(
     method: &str,
     params: &Value,
 ) -> Result<P, Refusal> {

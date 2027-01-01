@@ -217,9 +217,9 @@ crates/canoa-host/src/layers.rs key_read 4
 crates/canoa-host/src/layers.rs value_sig 5
 crates/canoa-host/src/limits.rs json_macro 2
 crates/canoa-host/src/loopback.rs json_macro 5
-crates/canoa-host/src/mcp_list.rs json_macro 26
-crates/canoa-host/src/mcp_list.rs json_parse 5
-crates/canoa-host/src/mcp_list.rs key_read 17
+crates/canoa-host/src/mcp_list.rs json_macro 11
+crates/canoa-host/src/mcp_list.rs json_parse 3
+crates/canoa-host/src/mcp_list.rs key_read 12
 crates/canoa-host/src/native.rs json_macro 16
 crates/canoa-host/src/native.rs json_parse 5
 crates/canoa-host/src/native.rs key_read 4

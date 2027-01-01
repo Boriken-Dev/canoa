@@ -19,9 +19,12 @@ use std::thread;
 use std::time::Instant;
 
 use coqui_transport::{Channel, Failure};
-use serde_json::{Map, Value, json};
+use guatiao::{FromValue, ToValue};
+use serde_json::{Value, json};
 
 use crate::config::McpListConfig;
+use crate::control::params::{read, reply};
+use crate::control::typed_wire::Typed;
 use crate::spawn::{Command, Stdio};
 
 /// The session-channel RPC method that lists attached MCP servers' tools and resources.
@@ -125,9 +128,58 @@ impl ServerSpec {
 struct Snapshot {
     generation: u64,
     server_filter: Option<String>,
-    tools: Vec<Value>,
-    resources: Vec<Value>,
-    servers: Vec<Value>,
+    tools: Vec<ToolRow>,
+    resources: Vec<ResourceRow>,
+    servers: Vec<ServerRow>,
+}
+
+#[derive(FromValue)]
+struct ListParams {
+    #[map(rename = "sessionId")]
+    session_id: Option<String>,
+    limit: Option<u64>,
+    server: Option<String>,
+    cursor: Option<String>,
+}
+
+#[derive(ToValue)]
+struct ListPage<'a> {
+    tools: &'a [ToolRow],
+    resources: &'a [ResourceRow],
+    servers: &'a [ServerRow],
+    #[map(rename = "nextCursor")]
+    next_cursor: Option<String>,
+}
+
+#[derive(Clone, Debug, ToValue)]
+struct ToolRow {
+    server: String,
+    name: String,
+    title: Option<String>,
+    description: Option<String>,
+    #[map(rename = "inputSchema")]
+    input_schema: Option<guatiao::Value>,
+}
+
+#[derive(Clone, Debug, ToValue)]
+struct ResourceRow {
+    server: String,
+    uri: String,
+    name: String,
+    title: Option<String>,
+    description: Option<String>,
+    #[map(rename = "mimeType")]
+    mime_type: Option<String>,
+}
+
+#[derive(Clone, Debug, ToValue)]
+struct ServerRow {
+    name: String,
+    status: &'static str,
+    tools: usize,
+    resources: usize,
+    note: Option<&'static str>,
+    error: Option<String>,
 }
 
 struct Pending {
@@ -209,6 +261,7 @@ impl Inventory {
 
     /// Inspects an agent-to-client message so `session/new`, `session/load`, `session/resume`, and `session/fork` responses
     /// bind captured `mcpServers` to the resulting `sessionId`.
+    // typed-boundary: free-form ACP results can carry agent-specific fields and are forwarded intact
     fn agent_said(&self, message: &[u8]) {
         let has_pending = !lock(&self.state).pending.is_empty();
         if !has_pending {
@@ -235,6 +288,7 @@ impl Inventory {
     }
 
     /// Inspects a client-to-agent message after all server-injecting layers ran. Returns `None` when [`METHOD`] was intercepted.
+    // typed-boundary: free-form ACP requests retain agent-specific fields when forwarded
     fn client_said(self: &Arc<Self>, message: Vec<u8>) -> Option<Vec<u8>> {
         if !(contains(&message, b"session/") || contains(&message, METHOD.as_bytes())) {
             return Some(message);
@@ -310,18 +364,19 @@ impl Inventory {
     }
 
     fn answer_list(&self, params: &Value) -> Result<Value, String> {
-        let params = params
-            .as_object()
-            .ok_or_else(|| "params must be an object".to_owned())?;
-        let session_id = params
-            .get("sessionId")
-            .and_then(Value::as_str)
+        if !params.is_object() {
+            return Err("params must be an object".to_owned());
+        }
+        let asked: ListParams = read(METHOD, params).map_err(|(_, why)| why)?;
+        let session_id = asked
+            .session_id
+            .as_deref()
             .map(str::trim)
             .filter(|id| !id.is_empty())
             .ok_or_else(|| "sessionId is required".to_owned())?;
-        let limit = parse_limit(params.get("limit"))?;
-        let server_filter = parse_optional_string(params.get("server"), "server")?;
-        let cursor = parse_optional_string(params.get("cursor"), "cursor")?;
+        let limit = parse_limit(asked.limit)?;
+        let server_filter = parse_optional_string(asked.server.as_deref(), "server")?;
+        let cursor = parse_optional_string(asked.cursor.as_deref(), "cursor")?;
 
         if let Some(cursor) = cursor {
             let (generation, offset) = parse_cursor(&cursor)?;
@@ -403,34 +458,24 @@ impl Inventory {
     }
 }
 
-fn parse_limit(value: Option<&Value>) -> Result<usize, String> {
+fn parse_limit(value: Option<u64>) -> Result<usize, String> {
     match value {
-        None | Some(Value::Null) => Ok(DEFAULT_LIMIT),
-        Some(Value::Number(num)) => {
-            let raw = num
-                .as_u64()
-                .ok_or_else(|| "limit must be a positive integer".to_owned())?;
-            if raw == 0 {
-                return Err("limit must be at least 1".to_owned());
-            }
-            Ok(usize::try_from(raw).unwrap_or(usize::MAX))
-        }
-        Some(_) => Err("limit must be a positive integer".to_owned()),
+        None => Ok(DEFAULT_LIMIT),
+        Some(0) => Err("limit must be at least 1".to_owned()),
+        Some(raw) => Ok(usize::try_from(raw).unwrap_or(usize::MAX)),
     }
 }
 
-fn parse_optional_string(value: Option<&Value>, field: &str) -> Result<Option<String>, String> {
-    match value {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::String(text)) => {
+fn parse_optional_string(value: Option<&str>, field: &str) -> Result<Option<String>, String> {
+    value
+        .map(|text| {
             let trimmed = text.trim();
             if trimmed.is_empty() {
                 return Err(format!("{field} cannot be empty"));
             }
-            Ok(Some(trimmed.to_owned()))
-        }
-        Some(_) => Err(format!("{field} must be text")),
-    }
+            Ok(trimmed.to_owned())
+        })
+        .transpose()
 }
 
 fn parse_cursor(cursor: &str) -> Result<(u64, usize), String> {
@@ -458,15 +503,12 @@ fn slice_snapshot(snapshot: &Snapshot, offset: usize, limit: usize) -> Value {
     let r_start = start.saturating_sub(tool_count).min(res_count);
     let r_end = end.saturating_sub(tool_count).min(res_count);
 
-    let mut out = json!({
-        "tools": snapshot.tools[t_start..t_end],
-        "resources": snapshot.resources[r_start..r_end],
-        "servers": snapshot.servers,
-    });
-    if end < total {
-        out["nextCursor"] = json!(format!("{}:{end}", snapshot.generation));
-    }
-    out
+    reply(&Typed(ListPage {
+        tools: &snapshot.tools[t_start..t_end],
+        resources: &snapshot.resources[r_start..r_end],
+        servers: &snapshot.servers,
+        next_cursor: (end < total).then(|| format!("{}:{end}", snapshot.generation)),
+    }))
 }
 
 /// Parses `params.mcpServers` into connection specs. Never fails the session request; unrecognised servers become `Unsupported`.
@@ -586,20 +628,22 @@ fn parse_pairs(value: Option<&Value>) -> Vec<(String, String)> {
 }
 
 struct ServerResult {
-    summary: Value,
-    tools: Vec<Value>,
-    resources: Vec<Value>,
+    summary: ServerRow,
+    tools: Vec<ToolRow>,
+    resources: Vec<ResourceRow>,
 }
 
 impl ServerResult {
-    fn ok(name: &str, tools: Vec<Value>, resources: Vec<Value>) -> Self {
+    fn ok(name: &str, tools: Vec<ToolRow>, resources: Vec<ResourceRow>) -> Self {
         Self {
-            summary: json!({
-                "name": name,
-                "status": "ok",
-                "tools": tools.len(),
-                "resources": resources.len(),
-            }),
+            summary: ServerRow {
+                name: name.to_owned(),
+                status: "ok",
+                tools: tools.len(),
+                resources: resources.len(),
+                note: None,
+                error: None,
+            },
             tools,
             resources,
         }
@@ -607,13 +651,16 @@ impl ServerResult {
 
     fn pending(name: &str) -> Self {
         Self {
-            summary: json!({
-                "name": name,
-                "status": "pending",
-                "note": "the agent starts this server: its tools are listed when the agent reports them",
-                "tools": 0,
-                "resources": 0,
-            }),
+            summary: ServerRow {
+                name: name.to_owned(),
+                status: "pending",
+                tools: 0,
+                resources: 0,
+                note: Some(
+                    "the agent starts this server: its tools are listed when the agent reports them",
+                ),
+                error: None,
+            },
             tools: Vec::new(),
             resources: Vec::new(),
         }
@@ -621,13 +668,14 @@ impl ServerResult {
 
     fn error(name: &str, reason: String) -> Self {
         Self {
-            summary: json!({
-                "name": name,
-                "status": "error",
-                "error": reason,
-                "tools": 0,
-                "resources": 0,
-            }),
+            summary: ServerRow {
+                name: name.to_owned(),
+                status: "error",
+                tools: 0,
+                resources: 0,
+                note: None,
+                error: Some(reason),
+            },
             tools: Vec::new(),
             resources: Vec::new(),
         }
@@ -746,14 +794,14 @@ fn collect_mcp<T: McpRpc>(
     ServerResult::ok(server_name, tools, resources)
 }
 
-fn page_list<T: McpRpc>(
+fn page_list<T: McpRpc, Row>(
     rpc: &mut T,
     next_id: &mut u64,
     method: &str,
     field: &str,
     (server_name, max_items): (&str, usize),
-    normalize: impl Fn(&str, &Value) -> Option<Value>,
-) -> Result<Vec<Value>, String> {
+    normalize: impl Fn(&str, &Value) -> Option<Row>,
+) -> Result<Vec<Row>, String> {
     let mut items = Vec::new();
     let mut cursor: Option<String> = None;
     loop {
@@ -793,42 +841,44 @@ fn page_list<T: McpRpc>(
     Ok(items)
 }
 
-fn format_tool(server: &str, raw: &Value) -> Option<Value> {
+fn format_tool(server: &str, raw: &Value) -> Option<ToolRow> {
     let obj = raw.as_object()?;
-    let name = obj.get("name").and_then(Value::as_str)?;
-    let mut out = Map::new();
-    out.insert("server".to_owned(), json!(server));
-    out.insert("name".to_owned(), json!(name));
-    if let Some(title) = obj.get("title").and_then(Value::as_str) {
-        out.insert("title".to_owned(), json!(title));
-    }
-    if let Some(description) = obj.get("description").and_then(Value::as_str) {
-        out.insert("description".to_owned(), json!(description));
-    }
-    if let Some(schema) = obj.get("inputSchema").filter(|s| s.is_object()) {
-        out.insert("inputSchema".to_owned(), schema.clone());
-    }
-    Some(Value::Object(out))
+    Some(ToolRow {
+        server: server.to_owned(),
+        name: obj.get("name")?.as_str()?.to_owned(),
+        title: obj.get("title").and_then(Value::as_str).map(str::to_owned),
+        description: obj
+            .get("description")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        input_schema: obj
+            .get("inputSchema")
+            .filter(|schema| schema.is_object())
+            .map(canoa::config_store::value_of),
+    })
 }
 
-fn format_resource(server: &str, raw: &Value) -> Option<Value> {
+fn format_resource(server: &str, raw: &Value) -> Option<ResourceRow> {
     let obj = raw.as_object()?;
-    let uri = obj.get("uri").and_then(Value::as_str)?;
-    let mut out = Map::new();
-    out.insert("server".to_owned(), json!(server));
-    out.insert("uri".to_owned(), json!(uri));
-    let name = obj.get("name").and_then(Value::as_str).unwrap_or(uri);
-    out.insert("name".to_owned(), json!(name));
-    if let Some(title) = obj.get("title").and_then(Value::as_str) {
-        out.insert("title".to_owned(), json!(title));
-    }
-    if let Some(description) = obj.get("description").and_then(Value::as_str) {
-        out.insert("description".to_owned(), json!(description));
-    }
-    if let Some(mime) = obj.get("mimeType").and_then(Value::as_str) {
-        out.insert("mimeType".to_owned(), json!(mime));
-    }
-    Some(Value::Object(out))
+    let uri = obj.get("uri")?.as_str()?;
+    Some(ResourceRow {
+        server: server.to_owned(),
+        uri: uri.to_owned(),
+        name: obj
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or(uri)
+            .to_owned(),
+        title: obj.get("title").and_then(Value::as_str).map(str::to_owned),
+        description: obj
+            .get("description")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        mime_type: obj
+            .get("mimeType")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+    })
 }
 
 struct HttpMcp {
@@ -1295,31 +1345,42 @@ mod tests {
             given: false,
         };
         let outcome = query_server(&spec, &McpListConfig::default(), &Given::new(Vec::new()));
-        assert_eq!(outcome.summary["status"], "pending");
-        assert!(outcome.summary.get("error").is_none());
+        let summary = reply(&Typed(outcome.summary));
+        assert_eq!(summary["status"], "pending");
+        assert!(summary.get("error").is_none());
     }
 
     #[test]
     fn a_page_is_the_limit_asked_for_with_no_ceiling() {
         assert_eq!(parse_limit(None), Ok(DEFAULT_LIMIT));
-        assert_eq!(parse_limit(Some(&json!(100_000))), Ok(100_000));
-        assert!(parse_limit(Some(&json!(0))).is_err());
+        assert_eq!(parse_limit(Some(100_000)), Ok(100_000));
+        assert!(parse_limit(Some(0)).is_err());
     }
 
     #[test]
     fn slice_snapshot_pages_across_tools_then_resources_and_stops_cleanly() {
+        let tools = ["t1", "t2"]
+            .into_iter()
+            .map(|name| format_tool("a", &json!({"name": name})).expect("tool"))
+            .collect();
+        let resources = [
+            json!({"uri": "file:///1", "name": "r1"}),
+            json!({"uri": "file:///2", "name": "r2"}),
+        ]
+        .iter()
+        .map(|raw| format_resource("a", raw).expect("resource"))
+        .collect();
+        let ServerResult {
+            summary,
+            tools,
+            resources,
+        } = ServerResult::ok("a", tools, resources);
         let snap = Snapshot {
             generation: 7,
             server_filter: None,
-            tools: vec![
-                json!({"server": "a", "name": "t1"}),
-                json!({"server": "a", "name": "t2"}),
-            ],
-            resources: vec![
-                json!({"server": "a", "uri": "file:///1", "name": "r1"}),
-                json!({"server": "a", "uri": "file:///2", "name": "r2"}),
-            ],
-            servers: vec![json!({"name": "a", "status": "ok", "tools": 2, "resources": 2})],
+            tools,
+            resources,
+            servers: vec![summary],
         };
         let p1 = slice_snapshot(&snap, 0, 3);
         assert_eq!(
