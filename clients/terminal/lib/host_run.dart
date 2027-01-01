@@ -166,6 +166,18 @@ Future<int> runHost(
   } on ProgramEnded catch (error) {
     stderr.writeln(error.message);
     return 1;
+  } on LinkEnded catch (error) {
+    // The program's own line says why: a mistake in its configuration, or another host on the home.
+    stderr.writeln(
+      await link.ended.timeout(
+        const Duration(seconds: 2),
+        onTimeout: () => error.message,
+      ),
+    );
+    return 1;
+  } on ControlFailed catch (error) {
+    stderr.writeln(error.message);
+    return 1;
   } finally {
     await link.close();
   }
@@ -218,6 +230,27 @@ Future<({ListedSession? session, bool quit})> _resume(
   return (session: sessions[index], quit: false);
 }
 
+/// Ends when [session] has no turn running and nothing waiting to be sent. The end of the input
+/// waits for it, so a program that pipes its lines in reads every answer.
+Future<void> _answered(ChatSession session) async {
+  bool busy() =>
+      session.status != ChatStatus.disconnected &&
+      (session.currentTurn != null ||
+          session.queue.isNotEmpty && session.queueHeld == null);
+  while (busy()) {
+    final changed = Completer<void>();
+    void look() {
+      if (!busy() && !changed.isCompleted) changed.complete();
+    }
+
+    session.addListener(look);
+    await changed.future;
+    session.removeListener(look);
+    // A queued message leaves the queue just before its turn begins.
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+}
+
 /// The conversation [open] starts, drawn until the person leaves. `/new` and `/resume` open another
 /// on the same link. The link stays the caller's.
 Future<int> _conversation({
@@ -241,6 +274,8 @@ Future<int> _conversation({
   Object? failure;
   var left = false;
   var ending = 0;
+  final early = <Stroke>[];
+  var ready = false;
   late final TerminalProgram program;
 
   void quit(int code) {
@@ -281,16 +316,30 @@ Future<int> _conversation({
       quit(0);
       return;
     }
-    if (current == null || left) return;
+    if (left) return;
+    if (current == null || !ready) {
+      early.add(stroke);
+      return;
+    }
     if (current.exits(stroke)) {
       quit(0);
       return;
     }
     try {
       await current.press(stroke);
+      await _answered(current.session);
     } on StateError catch (error) {
       if (error.message != 'No active connected ACP session') rethrow;
     }
+  }
+
+  /// Gives the conversation what was typed while it opened, in its order, once its first frame is drawn.
+  Future<void> catchUp() async {
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    ready = true;
+    final typed = early.toList();
+    early.clear();
+    await Future.wait([for (final stroke in typed) press(stroke)]);
   }
 
   List<Line> farewell(Object? error) {
@@ -378,6 +427,7 @@ Future<int> _conversation({
       answers = null;
       chat = null;
       conversation = null;
+      ready = false;
       program.redraw();
       await previous.releaseSession();
     }
@@ -400,6 +450,7 @@ Future<int> _conversation({
         await show(back, tr(earlier == null ? 'opened' : 'resumed'));
         final why = error.toString().split('\n').first;
         conversation?.note('${tr('error')} · ${oneRow(disclose(why), 320)}');
+        await catchUp();
       } catch (_) {
         await fail(error);
       }
@@ -415,6 +466,7 @@ Future<int> _conversation({
         ? tr('resumed')
         : '${tr('resumed')}  ${oneRow(disclose(title), 200)}';
     await show(opened, banner);
+    await catchUp();
   };
 
   final code = await program.run(
@@ -431,6 +483,7 @@ Future<int> _conversation({
           return;
         }
         await show(opened, resumeId == null ? tr('opened') : tr('resumed'));
+        await catchUp();
       } catch (error) {
         await fail(error);
       }

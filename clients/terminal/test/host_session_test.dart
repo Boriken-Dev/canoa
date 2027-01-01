@@ -43,6 +43,40 @@ void main() {
     });
   }, skip: skip);
 
+  test('a configuration the host refuses is named', () async {
+    await _withHost(host!, (env, work, binary, config) async {
+      await config.writeAsString('[host]\nno_such_setting = 1\n');
+      final ran = await Process.run(
+        Platform.resolvedExecutable,
+        ['bin/canoa_tui.dart', '--host', binary, '--plain'],
+        environment: env,
+        includeParentEnvironment: false,
+      );
+      expect(ran.exitCode, 1);
+      expect(ran.stderr, contains('a setting this host does not know'));
+      expect(ran.stderr, isNot(contains('Unhandled')));
+    });
+  }, skip: skip);
+
+  test('lines typed before the conversation opens are answered', () async {
+    await _withHost(host!, (env, work, binary, config) async {
+      final ran = await Process.start(
+        Platform.resolvedExecutable,
+        ['bin/canoa_tui.dart', '--host', binary, '--plain'],
+        environment: env,
+        includeParentEnvironment: false,
+      );
+      ran.stdin.write('Say hello\nSay goodbye\n');
+      await ran.stdin.close();
+      final said = await ran.stdout.transform(utf8.decoder).join();
+      expect(await ran.exitCode, 0);
+      expect(said, startsWith(tr('opened')));
+      expect(said, contains('› Say hello\n'));
+      expect(said, contains('› Say goodbye\n'));
+      expect(said, matches(RegExp(r'^hello$[^]*^goodbye$', multiLine: true)));
+    });
+  }, skip: skip);
+
   test('the first answer settles', () async {
     await _withHost(host!, (env, work, binary, config) async {
       final first = await _open(binary, work, env, config);
