@@ -4,8 +4,10 @@
 //    the scripted agent answers, and nothing asks for a folder. Read the folder on the host's disk.
 // 2. One row for each live entry: with one entry running, the list of agents (and of hosts) shows it once, before and after a
 //    reload, and after the host was stopped and started.
-// 3. Pairing for the first time by the unmodified WebCrypto client through the portal: a fresh browser profile with no key signs
-//    in and reaches the control channel; its key is then listed as paired, once; a second profile is another key.
+// 3. Pairing for the first time by the unmodified web client through the portal: a fresh browser profile with no key signs in and
+//    reaches the control channel by the method the host is served with (Noise, unless CANOA_E2E_METHOD says webcrypto); with
+//    CANOA_E2E_PEERS_CMD the host lists its key of that method as accepted, once, and none of the other method; a second
+//    profile is another key.
 // 4. A file chosen with the real file picker (answered through CDP, `Page.setInterceptFileChooserDialog`) arrives at the agent
 //    whole, under the page policy the portal sends as shipped: no request is refused by it (watch `Log` and `Audits` for CSP
 //    reports), text and a picture.
@@ -13,7 +15,7 @@
 //   CANOA_E2E_BROWSER=path/to/chrome CANOA_E2E_PORTAL=http://localhost:PORT CANOA_E2E_USER=name CANOA_E2E_PASSWORD=secret \
 //   CANOA_E2E_ROOT=/home/name/projects CANOA_E2E_STOP_HOST="..." CANOA_E2E_START_HOST="..." \
 //   [CANOA_E2E_ENTRY=scripted] [CANOA_E2E_PEERS_CMD="..."] [CANOA_E2E_AGENT_LOG=/path/to/stdin.jsonl] \
-//   [CANOA_E2E_REPEATS=3] node e2e/hosted_page.mjs
+//   [CANOA_E2E_METHOD=noise|webcrypto] [CANOA_E2E_REPEATS=3] node e2e/hosted_page.mjs
 //
 // The password is read from the environment and never printed.
 import { execSync, spawn } from "node:child_process";
@@ -40,6 +42,8 @@ const startHost = need("CANOA_E2E_START_HOST");
 const entry = process.env.CANOA_E2E_ENTRY ?? "scripted";
 const peersCmd = process.env.CANOA_E2E_PEERS_CMD;
 const agentLog = process.env.CANOA_E2E_AGENT_LOG;
+const method = process.env.CANOA_E2E_METHOD ?? "noise";
+if (!["noise", "webcrypto"].includes(method)) throw new Error(`CANOA_E2E_METHOD is noise or webcrypto, not ${method}`);
 const repeats = Number(process.env.CANOA_E2E_REPEATS ?? "3");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -227,7 +231,23 @@ async function debugSemantics(page) {
   })()`).catch(() => "?");
 }
 
-async function webCryptoPeerId(page) {
+// The id of the page's key of the method the host is served with. A page may also make a key of the other method, which the host
+// must not have taken.
+async function pairedKey(page, name) {
+  const host = await page.run("fetch('/canoa.cfg').then((answer) => answer.text())");
+  const served = /^\s*"?method"?\s*[:=]\s*"(\w+)"/m.exec(host)?.[1];
+  if (served !== method) throw new Error(`the host is served with ${served}, not ${method}`);
+  const keys = await peerKeys(page);
+  const other = method === "noise" ? "webcrypto" : "noise";
+  if (!keys[method]?.startsWith("sha256:")) throw new Error(`${name} has no ${method} key: ${JSON.stringify(keys)}`);
+  const accepted = (key) => listHostPeers()?.filter((line) => line.includes(key) && line.includes("accepted")).length;
+  const taken = accepted(keys[method]);
+  if (taken !== undefined && taken !== 1) throw new Error(`the host accepted ${name}'s ${method} key ${taken} times`);
+  if (keys[other] && accepted(keys[other])) throw new Error(`the host accepted ${name}'s ${other} key, not only its ${method} one`);
+  return keys[method];
+}
+
+async function peerKeys(page) {
   return page.run(`(async () => {
     const readStore = (dbName) => new Promise((resolve) => {
       try {
@@ -243,7 +263,7 @@ async function webCryptoPeerId(page) {
         open.onerror = () => resolve(null);
       } catch { resolve(null); }
     });
-    return (await readStore('dev.boriken.canoa.peer-noise')) ?? (await readStore('dev.boriken.canoa.peer'));
+    return { noise: await readStore('dev.boriken.canoa.peer-noise'), webcrypto: await readStore('dev.boriken.canoa.peer') };
   })()`);
 }
 
@@ -455,11 +475,11 @@ try {
     });
   }
 
-  // Step 3: Pairing for the first time by the unmodified WebCrypto client through the portal:
+  // Step 3: Pairing for the first time by the unmodified web client through the portal:
   // a fresh browser profile with no key signs in and reaches the control channel;
   // its key is then listed as paired, once; a second profile is another key.
   for (let run = 1; run <= repeats; run++) {
-    await check(`step 3 (run ${run}/${repeats}): fresh WebCrypto profiles pair through portal and list once each as distinct keys`, async () => {
+    await check(`step 3 (run ${run}/${repeats}): fresh profiles pair by ${method} through portal and list once each as distinct keys`, async () => {
       let b1;
       let b2;
       try {
@@ -468,8 +488,7 @@ try {
         await signInAndOpenApp(p1);
         await waitFor("p1 pair and control", () => p1.requests.includes("POST /portal/pair") && p1.sockets.filter((s) => s === "/portal/ws/control").length >= 2, 45_000);
         if (p1.requests.filter((r) => r === "POST /portal/pair").length !== 1) throw new Error(`p1 paired ${p1.requests.filter((r) => r === "POST /portal/pair").length} times`);
-        const peer1 = await webCryptoPeerId(p1);
-        if (!peer1 || !peer1.startsWith("sha256:")) throw new Error(`missing WebCrypto peer1 id: ${peer1}`);
+        const peer1 = await pairedKey(p1, "p1");
         await assertNoCsp(p1, `step3 p1 run ${run}`);
 
         // Verify listed as paired once in Hosts -> Hosting -> Keys that may connect, and on host disk.
@@ -503,8 +522,7 @@ try {
         await signInAndOpenApp(p2);
         await waitFor("p2 pair and control", () => p2.requests.includes("POST /portal/pair") && p2.sockets.filter((s) => s === "/portal/ws/control").length >= 2, 45_000);
         if (p2.requests.filter((r) => r === "POST /portal/pair").length !== 1) throw new Error(`p2 paired ${p2.requests.filter((r) => r === "POST /portal/pair").length} times`);
-        const peer2 = await webCryptoPeerId(p2);
-        if (!peer2 || !peer2.startsWith("sha256:")) throw new Error(`missing WebCrypto peer2 id: ${peer2}`);
+        const peer2 = await pairedKey(p2, "p2");
         if (peer2 === peer1) throw new Error(`second profile reused first profile's key ${peer1}`);
         await assertNoCsp(p2, `step3 p2 run ${run}`);
 
