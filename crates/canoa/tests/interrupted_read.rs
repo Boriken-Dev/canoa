@@ -83,7 +83,7 @@ fn get(
     let config = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(30)))
         .build();
-    let agent = crate::network::from_settings(&settings)
+    let agent = canoa::network::from_settings(&settings)
         .unwrap()
         .agent(config)
         .unwrap();
