@@ -17,7 +17,7 @@ use coqui_acp_pool::{Ask, NoneLeft, Pool, Reason, Switchboard};
 use serde::Serialize;
 
 use super::readings::Last;
-use super::seats::{Counted, SeatBook, shown_login};
+use super::seats::{SeatBook, shown_login};
 use crate::config::{AccountConfig, Config, EntryKind, RoleConfig, RoleMember};
 use crate::control::typed_wire::Typed;
 use crate::model_families::AccountModels;
@@ -388,25 +388,16 @@ fn role_row(
                 .unwrap_or_else(|| super::seats::agent_login(&member.agent))
         })
         .collect();
-    let places: BTreeMap<String, usize> = role
-        .members
-        .iter()
-        .enumerate()
-        .map(|(at, member)| (member.id(), at))
-        .collect();
-    let room = book.and_then(|book| book.counts(&logins).ok());
+    let room = book
+        .and_then(|book| book.counts(&logins).ok())
+        .map(|room| room.with_member_ids(role.members.iter().map(|member| member.id())));
     let ask = Ask::new(crate::usage_splice::unix_now()).stick(role.stick);
     let decide = || {
         let board = Switchboard::new(pool, &*MEMORY, gather, &starter)
             .usage(gather)
             .holds(gather);
         match &room {
-            Some(room) => board
-                .occupancy(&Counted {
-                    room,
-                    places: &places,
-                })
-                .resolve(&ask),
+            Some(room) => board.occupancy(room).resolve(&ask),
             None => board.resolve(&ask),
         }
     };

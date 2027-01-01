@@ -814,6 +814,10 @@ The terminal chat prints plain lines when you pass `--plain`, when TERM is dumb,
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- **The Changes view stays quick on a large diff.** It builds only the lines on screen, where it built every line of every file.
+- **A prompt is no longer shown twice after a conversation is joined again** part-way through its history.
+- A message sent to an agent that has already ended says that it ended, in the words its exit is reported with everywhere else.
+- A Claude hook whose body is over the size limit is answered with a refusal, where the connection closed without one.
 - **A slow release list no longer reads as a download source that does not answer.** The check before an install gives the publisher's list and the files five seconds each, where both shared one wait.
 - Two settings of a network route, the ones about its login's password, are in Spanish again for a Spanish reader.
 - A mail account or vault setting whose form marks it write-only is now kept and hidden as a secret, as one marked sensitive already was.

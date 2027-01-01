@@ -63,7 +63,6 @@ mod model_scope;
 mod named;
 pub mod native;
 mod network;
-mod no_mcp;
 mod notify;
 pub mod office_addin;
 pub mod options;

@@ -38,7 +38,6 @@ use crate::limit_notice::LimitNotice;
 use crate::mcp_list::{Given, Layer as McpListLayer};
 use crate::model_scope::ModelScope;
 use crate::network::routes::unlocks::Owner;
-use crate::no_mcp::NoMcp;
 use crate::pipe;
 use crate::profile::hosted::{self, Connection, Hosted, Offer, Starting};
 use crate::profile::{Session, Who, account_words, plain_launch_line};
@@ -667,7 +666,6 @@ fn launch_agent_program<C: Channel>(
                 .unwrap_or_default(),
         );
     let identity_of = hosted::harness_identity(None, &served.name);
-    let no_mcp = crate::vendors::takes_no_mcp(identity_of);
     let end = match connection {
         Some(connection) => {
             let given = Given::for_connection(Some(connection));
@@ -683,35 +681,32 @@ fn launch_agent_program<C: Channel>(
             );
             let end = coqui_acp_bridge::relay::relay(
                 &LimitNotice::new(
-                    &NoMcp::new(
-                        &McpListLayer::new(
-                            &crate::awake::AwakeChannel::new(
-                                &coqui_acp_env::EnvLayer::new(
-                                    &environments::folder::Folders::new(
-                                        &Observing::new(
-                                            &ToolsLayer::new(
-                                                &StoreLayer::new(
-                                                    &Layer::new(
-                                                        &Delegating::new(&recording, conn),
-                                                        link,
-                                                    ),
-                                                    store,
+                    &McpListLayer::new(
+                        &crate::awake::AwakeChannel::new(
+                            &coqui_acp_env::EnvLayer::new(
+                                &environments::folder::Folders::new(
+                                    &Observing::new(
+                                        &ToolsLayer::new(
+                                            &StoreLayer::new(
+                                                &Layer::new(
+                                                    &Delegating::new(&recording, conn),
+                                                    link,
                                                 ),
-                                                tools,
+                                                store,
                                             ),
-                                            envs,
+                                            tools,
                                         ),
-                                        run_env,
+                                        envs,
                                     ),
-                                    envs.map(|each| &each.link),
+                                    run_env,
                                 ),
-                                Arc::clone(&shared.keep_awake),
-                            )
-                            .counting(Arc::clone(&shared.activity), &served.name),
-                            shared.mcp_list,
-                            given,
-                        ),
-                        no_mcp,
+                                envs.map(|each| &each.link),
+                            ),
+                            Arc::clone(&shared.keep_awake),
+                        )
+                        .counting(Arc::clone(&shared.activity), &served.name),
+                        shared.mcp_list,
+                        given,
                     ),
                     identity_of,
                 ),
@@ -737,35 +732,32 @@ fn launch_agent_program<C: Channel>(
             );
             coqui_acp_bridge::relay::relay(
                 &LimitNotice::new(
-                    &NoMcp::new(
-                        &McpListLayer::new(
-                            &crate::awake::AwakeChannel::new(
-                                &coqui_acp_env::EnvLayer::new(
-                                    &environments::folder::Folders::new(
-                                        &Observing::new(
-                                            &ToolsLayer::new(
-                                                &StoreLayer::new(
-                                                    &Layer::new(
-                                                        &Delegating::new(&recording, conn),
-                                                        link,
-                                                    ),
-                                                    store,
+                    &McpListLayer::new(
+                        &crate::awake::AwakeChannel::new(
+                            &coqui_acp_env::EnvLayer::new(
+                                &environments::folder::Folders::new(
+                                    &Observing::new(
+                                        &ToolsLayer::new(
+                                            &StoreLayer::new(
+                                                &Layer::new(
+                                                    &Delegating::new(&recording, conn),
+                                                    link,
                                                 ),
-                                                tools,
+                                                store,
                                             ),
-                                            envs,
+                                            tools,
                                         ),
-                                        run_env,
+                                        envs,
                                     ),
-                                    envs.map(|each| &each.link),
+                                    run_env,
                                 ),
-                                Arc::clone(&shared.keep_awake),
-                            )
-                            .counting(Arc::clone(&shared.activity), &served.name),
-                            shared.mcp_list,
-                            Given::for_connection(None),
-                        ),
-                        no_mcp,
+                                envs.map(|each| &each.link),
+                            ),
+                            Arc::clone(&shared.keep_awake),
+                        )
+                        .counting(Arc::clone(&shared.activity), &served.name),
+                        shared.mcp_list,
+                        Given::for_connection(None),
                     ),
                     identity_of,
                 ),
@@ -1557,7 +1549,6 @@ fn give_harness<C: Channel>(
     let to_provider = (started.request, started.spawner);
     let given = Given::for_connection(connection);
     let identity_of = hosted::harness_identity(Some(harness.id()), &served.name);
-    let no_mcp = crate::vendors::takes_no_mcp(identity_of);
     // What the account the connection runs on lists, asked with the account's own credential from the first request that opens a
     // session: the session offers the models the account lists and no others, whatever address the account is at.
     let who = account
@@ -1587,55 +1578,52 @@ fn give_harness<C: Channel>(
         match connection {
             Some(connection) => inproc::serve_kind(
                 &LimitNotice::new(
-                    &NoMcp::new(
-                        &ModelScope::new(
-                            &McpListLayer::new(
-                                &crate::awake::AwakeChannel::new(
-                                    &coqui_acp_env::EnvLayer::new(
-                                        &environments::folder::Folders::new(
-                                            &Observing::new(
-                                                &ToolsLayer::new(
-                                                    &StoreLayer::new(
-                                                        &Layer::new(
-                                                            &Delegating::new(
-                                                                &Recording::new(
-                                                                    &Hosted::in_process(
-                                                                        &gated, scope, connection,
-                                                                    )
-                                                                    .given(given.clone())
-                                                                    .notices(Arc::clone(
-                                                                        &shared.notices,
-                                                                    )),
-                                                                    &shared.history,
-                                                                    &served.name,
-                                                                    harness.id(),
-                                                                ),
-                                                                conn,
+                    &ModelScope::new(
+                        &McpListLayer::new(
+                            &crate::awake::AwakeChannel::new(
+                                &coqui_acp_env::EnvLayer::new(
+                                    &environments::folder::Folders::new(
+                                        &Observing::new(
+                                            &ToolsLayer::new(
+                                                &StoreLayer::new(
+                                                    &Layer::new(
+                                                        &Delegating::new(
+                                                            &Recording::new(
+                                                                &Hosted::in_process(
+                                                                    &gated, scope, connection,
+                                                                )
+                                                                .given(given.clone())
+                                                                .notices(Arc::clone(
+                                                                    &shared.notices,
+                                                                )),
+                                                                &shared.history,
+                                                                &served.name,
+                                                                harness.id(),
                                                             ),
-                                                            link,
+                                                            conn,
                                                         ),
-                                                        store,
+                                                        link,
                                                     ),
-                                                    tools,
+                                                    store,
                                                 ),
-                                                envs,
+                                                tools,
                                             ),
-                                            run,
+                                            envs,
                                         ),
-                                        envs.map(|each| &each.link),
+                                        run,
                                     ),
-                                    Arc::clone(&shared.keep_awake),
-                                )
-                                .counting(Arc::clone(&shared.activity), &served.name),
-                                shared.mcp_list,
-                                given,
-                            ),
-                            &catalog,
-                        )
-                        .named(model.is_some())
-                        .signing(&signed),
-                        no_mcp,
-                    ),
+                                    envs.map(|each| &each.link),
+                                ),
+                                Arc::clone(&shared.keep_awake),
+                            )
+                            .counting(Arc::clone(&shared.activity), &served.name),
+                            shared.mcp_list,
+                            given,
+                        ),
+                        &catalog,
+                    )
+                    .named(model.is_some())
+                    .signing(&signed),
                     identity_of,
                 ),
                 &*started.harness,
@@ -1646,49 +1634,46 @@ fn give_harness<C: Channel>(
             ),
             None => inproc::serve_kind(
                 &LimitNotice::new(
-                    &NoMcp::new(
-                        &ModelScope::new(
-                            &McpListLayer::new(
-                                &crate::awake::AwakeChannel::new(
-                                    &coqui_acp_env::EnvLayer::new(
-                                        &environments::folder::Folders::new(
-                                            &Observing::new(
-                                                &ToolsLayer::new(
-                                                    &StoreLayer::new(
-                                                        &Layer::new(
-                                                            &Delegating::new(
-                                                                &Recording::new(
-                                                                    &Scoped::new(&gated, scope),
-                                                                    &shared.history,
-                                                                    &served.name,
-                                                                    harness.id(),
-                                                                ),
-                                                                conn,
+                    &ModelScope::new(
+                        &McpListLayer::new(
+                            &crate::awake::AwakeChannel::new(
+                                &coqui_acp_env::EnvLayer::new(
+                                    &environments::folder::Folders::new(
+                                        &Observing::new(
+                                            &ToolsLayer::new(
+                                                &StoreLayer::new(
+                                                    &Layer::new(
+                                                        &Delegating::new(
+                                                            &Recording::new(
+                                                                &Scoped::new(&gated, scope),
+                                                                &shared.history,
+                                                                &served.name,
+                                                                harness.id(),
                                                             ),
-                                                            link,
+                                                            conn,
                                                         ),
-                                                        store,
+                                                        link,
                                                     ),
-                                                    tools,
+                                                    store,
                                                 ),
-                                                envs,
+                                                tools,
                                             ),
-                                            run,
+                                            envs,
                                         ),
-                                        envs.map(|each| &each.link),
+                                        run,
                                     ),
-                                    Arc::clone(&shared.keep_awake),
-                                )
-                                .counting(Arc::clone(&shared.activity), &served.name),
-                                shared.mcp_list,
-                                given,
-                            ),
-                            &catalog,
-                        )
-                        .named(model.is_some())
-                        .signing(&signed),
-                        no_mcp,
-                    ),
+                                    envs.map(|each| &each.link),
+                                ),
+                                Arc::clone(&shared.keep_awake),
+                            )
+                            .counting(Arc::clone(&shared.activity), &served.name),
+                            shared.mcp_list,
+                            given,
+                        ),
+                        &catalog,
+                    )
+                    .named(model.is_some())
+                    .signing(&signed),
                     identity_of,
                 ),
                 &*started.harness,

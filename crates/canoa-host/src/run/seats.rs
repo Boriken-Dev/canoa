@@ -532,31 +532,6 @@ pub(crate) fn counts_in(runs: &Runs, seats: &Seats, accounts: &[String]) -> Resu
         .map_err(|error| error.to_string())
 }
 
-/// What a pool's choice is handed of each member from a [`Room`]: its live runs and when it was last taken, by the member's place in
-/// the candidates.
-pub(crate) struct Counted<'a> {
-    pub(crate) room: &'a Room,
-    /// The place of each member id among the candidates.
-    pub(crate) places: &'a BTreeMap<String, usize>,
-}
-
-impl<T> coqui_acp_pool::Occupancy<T> for Counted<'_> {
-    fn active(&self, member: &coqui_acp_pool::Member<T>, _excluding: Option<&str>) -> u32 {
-        self.places
-            .get(&member.id)
-            .and_then(|at| self.room.accounts.get(*at))
-            .map_or(0, |occupancy| occupancy.active)
-    }
-
-    fn last_used(&self, member: &coqui_acp_pool::Member<T>) -> Option<i64> {
-        self.places
-            .get(&member.id)
-            .and_then(|at| self.room.accounts.get(*at))
-            .and_then(|occupancy| occupancy.last_taken)
-            .map(|at| at.seconds())
-    }
-}
-
 /// Keeps a seat a pick took until it is dropped: a task's attempt holds it from its pick to its end, however that end comes.
 #[derive(Debug)]
 pub(crate) struct Ticket {

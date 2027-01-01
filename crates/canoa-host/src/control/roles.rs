@@ -651,26 +651,15 @@ impl Control {
                     .unwrap_or_else(|| format!("agent:{}", member.agent))
             })
             .collect();
-        let places: std::collections::BTreeMap<String, usize> = usable
-            .members
-            .iter()
-            .enumerate()
-            .map(|(at, member)| (member.id(), at))
-            .collect();
+        let ids: Vec<String> = usable.members.iter().map(|member| member.id()).collect();
         let run = format!("task-{}", crate::run::new_id());
         let mut decided = None;
         // Usage is read outside the write, which then only counts the seats and decides; members found at their cap there send
         // the pick back to read the next level.
         let taken = loop {
             let room = book.counts(&candidates).ok();
-            let serves = match &room {
-                Some(room) => board()
-                    .occupancy(&crate::run::seats::Counted {
-                        room,
-                        places: &places,
-                    })
-                    .resolve(&ask)
-                    .is_ok(),
+            let serves = match room.map(|room| room.with_member_ids(&ids)) {
+                Some(room) => board().occupancy(&room).resolve(&ask).is_ok(),
                 None => board().resolve(&ask).is_ok(),
             };
             let read = |level: Vec<usize>| {
@@ -681,11 +670,8 @@ impl Control {
                 continue;
             }
             let taken = book.take(&run, None, &candidates, |room| {
-                let counted = crate::run::seats::Counted {
-                    room,
-                    places: &places,
-                };
-                let chosen = board().occupancy(&counted).resolve(&ask)?;
+                let room = room.clone().with_member_ids(&ids);
+                let chosen = board().occupancy(&room).resolve(&ask)?;
                 let index = chosen.index;
                 decided = Some(chosen);
                 Ok(index)
