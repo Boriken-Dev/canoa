@@ -258,6 +258,13 @@ class Conversation {
   Future<List<({String id, String label})>> Function()? listSessions;
 
   final input = InputLine(prompt: '› ');
+
+  /// A multi-line paste, shown as one counted line until the draft changes.
+  String? _paste;
+
+  /// Where [Up] and [Down] are among this conversation's own messages. Null is the draft.
+  int? _recallAt;
+  String _recallDraft = '';
   PermissionQuestion? _question;
   Choice _choice = Choice(const []);
   Choice _offer = Choice(const []);
@@ -485,7 +492,7 @@ class Conversation {
       ]);
       _syncOffers();
       _addOffers(fixed, live);
-      live.addAll(input.lines());
+      live.addAll(_inputLines());
       if (_statusLine() case final status?) live.add([Span(status)]);
     }
     paint(fixed, live);
@@ -962,6 +969,93 @@ class Conversation {
     _repaint();
   }
 
+  List<Line> _inputLines() {
+    final paste = _paste;
+    if (paste != null && input.text == paste) {
+      final count = '\n'.allMatches(paste).length + 1;
+      return [
+        [
+          Span('${input.prompt}${tr('pasted', {'count': count})}'),
+        ],
+      ];
+    }
+    return input.lines();
+  }
+
+  List<String> _ownMessages() => [
+    for (final message in session.messages)
+      if (message.role == MessageRole.user &&
+          message.tool == null &&
+          message.text.isNotEmpty)
+        message.text,
+  ];
+
+  /// Up and Down. On the first or last row they walk this conversation's messages. Between those rows they move in the draft.
+  void _walk(bool down) {
+    final collapsed = _paste != null && input.text == _paste;
+    final first = collapsed || !input.before.contains('\n');
+    final last = collapsed || !input.after.contains('\n');
+    if (!down && !first) {
+      _shiftRow(false);
+      return;
+    }
+    if (down && !last) {
+      _shiftRow(true);
+      return;
+    }
+    if (!down) {
+      _older();
+      return;
+    }
+    _newer();
+  }
+
+  void _shiftRow(bool down) {
+    if (down) {
+      final at = input.after.indexOf('\n');
+      if (at < 0) return;
+      input.before += input.after.substring(0, at + 1);
+      input.after = input.after.substring(at + 1);
+      return;
+    }
+    final at = input.before.lastIndexOf('\n');
+    if (at < 0) return;
+    input.after = input.before.substring(at) + input.after;
+    input.before = input.before.substring(0, at);
+  }
+
+  void _older() {
+    final said = _ownMessages();
+    if (said.isEmpty) return;
+    if (_recallAt == null) {
+      _recallDraft = input.text;
+      _recallAt = said.length;
+    }
+    if (_recallAt == 0) return;
+    _recallAt = _recallAt! - 1;
+    _showRecalled(said[_recallAt!]);
+  }
+
+  void _newer() {
+    final at = _recallAt;
+    if (at == null) return;
+    final said = _ownMessages();
+    final next = at + 1;
+    if (next >= said.length) {
+      _recallAt = null;
+      _showRecalled(_recallDraft);
+      return;
+    }
+    _recallAt = next;
+    _showRecalled(said[next]);
+  }
+
+  void _showRecalled(String text) {
+    _paste = null;
+    input.before = text;
+    input.after = '';
+  }
+
   /// The last waiting message, back into an empty draft. A draft that already has text is left as it is.
   void _takeBack() {
     if (session.queue.isEmpty || input.text.trim().isNotEmpty) return;
@@ -1039,6 +1133,16 @@ class Conversation {
         _repaint();
         return;
       }
+      if (stroke.pasted) {
+        if (stroke.text.isNotEmpty) {
+          input.before += stroke.text;
+          _recallAt = null;
+          _paste = input.text.contains('\n') ? input.text : null;
+          await _followInput();
+        }
+        _repaint();
+        return;
+      }
       final chord = stroke.chord;
       if (_inserts.isNotEmpty &&
           (chord == const Chord('Up') || chord == const Chord('Down'))) {
@@ -1051,7 +1155,14 @@ class Conversation {
         _repaint();
         return;
       }
+      if (id == 'recall_prompt' || id == 'next_prompt') {
+        _walk(id == 'next_prompt');
+        _repaint();
+        return;
+      }
       final prompt = input.press(stroke);
+      _recallAt = null;
+      if (_paste != null && input.text != _paste) _paste = null;
       if (prompt != null) {
         _clearOffers();
         _repaint();

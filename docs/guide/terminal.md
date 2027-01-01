@@ -22,4 +22,6 @@ Enter during that work queues what you wrote, and the lines that wait are shown.
 
 `/model`, `/mode` and the session's other options, except an agent, are listed with the agent's own commands. The agent's command wins when the name is the same. Each one opens a list of what the session offers. `/help` lists the keys and these commands. `/new` starts another conversation, and `/resume` opens an earlier one of this folder, without leaving the program. Both need the host. A line names the conversation as it opens.
 
+Up on the first row and Down on the last row walk what you sent in this conversation. In the middle of a message they move between its rows. A paste of many lines shows as one line that says how many, and Enter sends the whole paste.
+
 A permission shows the lines an edit removes and adds. One that another window answered first closes here, with a line that says so.
