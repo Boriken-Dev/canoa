@@ -1,6 +1,7 @@
 //! A run: one brief handed to an agent with nothing else running, by a process of its own (the runner) that outlives the command
 //! that started it. Its row is in `HOME/runs/runs.sqlite3`; its working files are under `HOME/runs/ID/`; while it runs it answers
-//! on a pipe only the home's own key may use. Nothing else of the home is written: the runner takes no lock of the home, binds
+//! on a pipe only the home's own key may use. Words sent to a working run are written to its inbox and the runner queues them; the
+//! pipe is still how a question is answered. Nothing else of the home is written: the runner takes no lock of the home, binds
 //! no address and keeps no host state, so it runs beside a `canoa serve` on the same home as well as alone.
 #![allow(
     clippy::std_instead_of_core,
@@ -12,6 +13,7 @@ pub(crate) mod clock;
 pub(crate) mod detach;
 #[cfg(test)]
 mod exit_tests;
+pub(crate) mod inbox;
 pub(crate) mod link;
 pub(crate) mod readings;
 pub(crate) mod records;

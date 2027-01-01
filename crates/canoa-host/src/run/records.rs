@@ -289,8 +289,10 @@ impl Runs {
     /// The write failed.
     pub(crate) fn update(&self, run: &Run, holder: &str) -> Result<bool, Error> {
         let claims = claims();
+        // The task's JSON is cloned before the write is held, so a turn's row is not copied under that lock.
+        let mut row = run.clone();
         self.store.write(|tx| {
-            let key = [Value::from(run.id.as_str())];
+            let key = [Value::from(row.id.as_str())];
             let renewed = tx.sql(|tx| claims.renew(tx, holder, &key, CLAIM))?;
             if renewed == 0 {
                 return Ok(false);
@@ -298,8 +300,7 @@ impl Runs {
             let Some(stored) = tx.get(&self.table, &key)? else {
                 return Ok(false);
             };
-            let mut row = run.clone();
-            row.claimed_by = stored.row.claimed_by;
+            row.claimed_by.clone_from(&stored.row.claimed_by);
             row.claimed_until = stored.row.claimed_until;
             tx.put(&self.table, &row)?;
             Ok(true)

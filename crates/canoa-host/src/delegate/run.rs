@@ -325,6 +325,19 @@ impl RunSeat {
         self.session.child_of(id)?.agent_session()
     }
 
+    /// Queues `text` for the agent of task `id`. The same words already waiting stay queued once.
+    ///
+    /// # Errors
+    ///
+    /// The task has not started, has ended, or already has as many messages waiting as it keeps.
+    pub(crate) fn give(&self, id: &str, text: &str) -> Result<(), String> {
+        self.session
+            .child_of(id)
+            .ok_or_else(|| "the task has not started".to_owned())?
+            .queue(text.to_owned())
+            .map(|_| ())
+    }
+
     /// The overlays the session of task `id` started without, each with why.
     pub(crate) fn left_out(&self, id: &str) -> Vec<String> {
         self.session

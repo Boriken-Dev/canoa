@@ -1527,6 +1527,7 @@ pub(super) fn deliver(
                         Some(asked) if !text.trim().is_empty() => asked.prompt(&text),
                         _ => text,
                     };
+                let text = prepend_inbox(home, &row.id, text);
                 follow_up_when(front, (home, rows), &row, (&text, wait, left_out))
                     .map(|begun| Delivered::FollowedUp(Box::new(begun)))
             }
@@ -1602,6 +1603,24 @@ pub(super) fn deliver(
         },
         (_, sent) => (sent, None),
     };
+    // Words to a working run are written and the command returns. The runner queues them. A question is still answered
+    // over the pipe, and so is an empty send.
+    if answers.is_none()
+        && let Sent::Text(text) = &sent
+        && !text.is_empty()
+    {
+        let already =
+            runs::inbox::post(&runs::run_dir(home.dir(), &row.id), text).map_err(|error| {
+                Failed::run(format!(
+                    "run {}: the words were not queued: {error}",
+                    row.id
+                ))
+            })?;
+        return Ok(Delivered::Queued {
+            with_report: false,
+            already,
+        });
+    }
     let message = message_of(&task, answers, &sent);
     let answered = dialled(home, &row, &message)?;
     let refused = match answered {
@@ -1706,6 +1725,26 @@ pub(super) fn deliver(
         runs::EXIT_USAGE,
         format!("run {} refused it: {}", row.id, said::shown(&refused)),
     ))
+}
+
+/// Words that were sent while run `id` worked, ahead of `text`. A file that cannot be read leaves `text` as it was.
+fn prepend_inbox(home: &Home, id: &str, text: String) -> String {
+    let lines = match runs::inbox::take(&runs::run_dir(home.dir(), id)) {
+        Ok(lines) => lines,
+        Err(error) => {
+            tracing::warn!("run {id}: words waiting for it were not read: {error}");
+            return text;
+        }
+    };
+    if lines.is_empty() {
+        return text;
+    }
+    let mut all = lines.join("\n\n");
+    if !text.trim().is_empty() {
+        all.push_str("\n\n");
+        all.push_str(&text);
+    }
+    all
 }
 
 /// What the runner of `row` says to `message`.
