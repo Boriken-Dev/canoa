@@ -28,7 +28,13 @@ fn child_entry() -> PathBuf {
         .skip(1)
         .find(|dir| dir.join("examples").is_dir())
         .expect("a test binary is under target/<profile>");
-    profile.join("examples").join("child_entry")
+    let entry = profile.join("examples").join("child_entry");
+    assert!(
+        entry.is_file(),
+        "build {} first: cargo build -p canoa-ffi --examples",
+        entry.display()
+    );
+    entry
 }
 
 /// The collection an application's exit handler does: any child of this process that has ended, wherever it was started.
@@ -84,9 +90,9 @@ fn the_host_reads_how_its_children_ended_while_the_application_collects_every_ch
                 .args(["-c", "sleep 0.2; exit 5"])
                 .spawn()
                 .expect("it starts");
-            // Asked once, long after it ended: the handler has had hundreds of its own turns, so there is no race between it and
-            // this call over who collects the child.
-            thread::sleep(Duration::from_secs(1));
+            // Asked once the process is gone altogether, which an ended child is only after it was collected, so there is no
+            // race between the handler and this call over who collects it.
+            assert!(gone_soon(own.id()), "the handler collects it");
             let lost = own
                 .try_wait()
                 .expect_err("collected by the application's handler");
