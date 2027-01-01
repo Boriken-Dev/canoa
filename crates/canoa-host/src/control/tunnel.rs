@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use canoa::network::{Connection, Network, SecureConnection, ServerIdentity};
+use batey_net::network::{Connection, Network, SecureConnection, ServerIdentity};
 use serde_json::{Value, json};
 
 use super::{REFUSED, bad, text_param};
@@ -80,8 +80,8 @@ impl Tunnel {
                 .filter(|seconds| *seconds >= 1)
                 .ok_or_else(|| bad("seconds is a whole number, at least 1"))?,
         };
-        let network = self.network.clone().unwrap_or_else(Network::current);
-        let refused = |error: canoa::network::NetworkError| {
+        let network = self.network.clone().unwrap_or_else(canoa::network::current);
+        let refused = |error: batey_net::settings::NetworkError| {
             (
                 REFUSED,
                 format!("The host cannot open the connection: {error}"),

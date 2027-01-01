@@ -23,7 +23,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, PoisonError, RwLock};
 
 use canoa::environment::files::{self, word};
-use canoa::reach::{self as kind, ReachScope, secret_word};
+use canoa::reach::{ReachScope, secret_word};
 use coqui_acp_api::guatiao::Secret;
 use coqui_acp_api::guatiao::library::ProviderError;
 use indexmap::IndexMap;
@@ -173,7 +173,7 @@ fn unreadable(why: &str) -> ProviderError {
     } else {
         secret_word::UNAVAILABLE
     };
-    kind::failure(word, why)
+    batey_net::http::failure(word, why)
 }
 
 impl Reach {

@@ -67,7 +67,7 @@ loopback = ["dep:httparse", "dep:serde", "dep:serde_json", "dep:sha2", "dep:rust
 # The `environment` kind: a place an agent works (a remote host, a machine over SSH, a container), which hands out the spawner programs start through and serves files.
 environment = ["dep:coqui-acp-api", "dep:agentic-host"]
 # The `host_reach` kind: what the host lets a provider reach (programs, terminals and files of this computer or an environment, and HTTP through the call's route), lent for one call.
-reach = ["typed", "environment", "network"]
+reach = ["typed", "environment", "network", "dep:batey-net"]
 # The `canoa_account_provider` kind: coqui-acp's `account_provider` with the call's `host_reach` lent to each slot that works, and the adapter that offers a coqui-acp provider as it.
 acp = ["reach", "dep:coqui-acp-api", "dep:guatiao"]
 # The `model_gateway` kind: a local model served to an agent, over the OpenAI or Anthropic API, for the session of an account.
@@ -76,11 +76,9 @@ gateway = ["reach", "dep:coqui-acp-api"]
 # standards it speaks), the `account_provider` that makes it, and the pieces any account provider of such an address needs: a request
 # through the person's network, the OpenAI model list, the sign-in form of a key.
 # How Canoa reaches the network: the system's proxy, proxy login, certificate verifier and client certificates, with the person's overrides.
-network = ["dep:coqui-syshttp", "dep:data-encoding", "dep:ureq", "dep:rustls", "dep:tracing", "dep:url"]
+network = ["dep:batey-net", "batey-net/client", "dep:coqui-syshttp", "dep:ureq", "dep:url"]
 # Every network leaves through a refusing proxy on loopback, whichever of the network and the test's own setup comes first: the guard of a test process (`network::guard`). Off, nothing of it is built.
 test-guard = ["network"]
-# The `network_route` kind: how traffic leaves this computer (the system's choice, direct, a typed proxy, a PAC script, a program, or an extension's own), set for the host, an account or a profile's sessions.
-network-route = ["network", "dep:coqui-acp-api", "dep:guatiao"]
 # The policy: coqui-builder rules over the facts about the settings Canoa compares (a plain http address, a download nothing checks), shipped as data.
 policy = ["network", "dep:coqui-builder", "dep:guatiao", "dep:guatiao-builder", "dep:guatiao-serde", "guatiao-serde/toml"]
 
@@ -91,6 +89,7 @@ local-authority = ["dep:rcgen", "dep:rustls", "dep:time", "dep:sha2", "dep:p256"
 typed = ["dep:guatiao", "dep:guatiao-serde", "dep:serde_json"]
 
 [dependencies]
+batey-net = { workspace = true, optional = true }
 coqui-acp = { workspace = true, optional = true, features = ["secret"] }
 coqui-acp-api = { workspace = true, optional = true }
 coqui-aos = { workspace = true, optional = true }
@@ -128,7 +127,7 @@ rustls-native-certs = { workspace = true, optional = true }
 rustix = { workspace = true, features = ["process", "net"], optional = true }
 
 [target.'cfg(windows)'.dependencies]
-coqui-syshttp = { workspace = true, features = ["negotiate"], optional = true }
+batey-net = { workspace = true, features = ["negotiate"], optional = true }
 
 [build-dependencies]
 serde_json = { workspace = true }
@@ -150,7 +149,7 @@ required-features = ["store"]
 
 [[test]]
 name = "script_kinds"
-required-features = ["store", "vendor", "secret", "profile-item", "settings-section", "panel-tab", "usage", "gateway", "environment", "config-store", "notifier", "file-viewer", "kb-provider", "network-route", "approver", "telemetry", "instance-controller", "reach", "contribution", "acp"]
+required-features = ["store", "vendor", "secret", "profile-item", "settings-section", "panel-tab", "usage", "gateway", "environment", "config-store", "notifier", "file-viewer", "kb-provider", "approver", "telemetry", "instance-controller", "reach", "contribution", "acp"]
 
 [[test]]
 name = "speech_kinds"

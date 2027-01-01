@@ -12,10 +12,10 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
+use batey_net::network::Network;
 use canoa::connection_layer::knowledge::{
     KbConfig, Knowledge, KnowledgeHost, KnowledgeModels, KnowledgeProviders, ModelOperation, Served,
 };
-use canoa::network::Network;
 use canoa::sdk::{ChatReply, ChatRequest, EmbedReply, EmbedRequest, RerankReply, RerankRequest};
 use serde_json::Value;
 
@@ -244,7 +244,7 @@ mod tests {
             models.backend(ModelOperation::Embed, "default").as_deref(),
             Some("stand")
         );
-        let network = Network::current();
+        let network = canoa::network::current();
         let served = models
             .embed(
                 &network,

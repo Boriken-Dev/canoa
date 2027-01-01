@@ -8,17 +8,17 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use canoa::network_route::{
+use batey_net::route::{
     Checked, LeaseStatus, NetworkRoute, OpenRequest, Reach, RouteInfo, RouteLease, Unlock,
 };
 use coqui_acp_api::guatiao::Provider;
 use coqui_acp_api::guatiao::library::{Object, ProviderError, Registry};
 
 use super::*;
-use crate::network::routes::direct::DirectSettings;
 use crate::network::routes::held;
-use crate::network::routes::shared::Lease;
 use crate::network::tests::Dir;
+use batey_net::routes::DirectSettings;
+use batey_net::routes::Lease;
 
 /// The passphrase the stand-in identity opens with.
 pub(super) const RIGHT: &str = "correct horse";

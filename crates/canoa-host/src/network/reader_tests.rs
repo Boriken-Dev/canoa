@@ -11,11 +11,12 @@ use std::net::TcpListener;
 use std::sync::Arc;
 use std::thread;
 
-use canoa::network::{Network, NetworkSettings, ProxyChoice, Secret};
+use batey_net::settings::{NetworkSettings, ProxyChoice};
 use coqui_acp_api::guatiao::Status;
 use coqui_acp_api::{AccountGrant, Credentials};
 use coqui_acp_claude::account_usage::{ReadOptions, read_limits};
 use coqui_acp_claude::accounts::OAUTH_TOKEN;
+use guatiao::Secret;
 
 use super::standins::StandInProxy;
 use super::tests::{PASSWORD, USER};
@@ -36,10 +37,10 @@ fn a_usage_read_leaves_by_the_route_of_the_calling_thread_and_directly_with_none
     let mut settings = NetworkSettings::default();
     settings.proxy = ProxyChoice::Proxy(format!("http://{}", proxy.addr));
     settings.proxy_user = Some(USER.to_owned());
-    settings.proxy_password = Some(Secret::new(PASSWORD));
-    let route = Arc::new(Network::new(&settings).expect("a network"));
+    settings.proxy_password = Some(Secret::new(PASSWORD.to_owned()));
+    let route = Arc::new(canoa::network::from_settings(&settings).expect("a network"));
     let options = ReadOptions::new().endpoint("https://usage.example.test");
-    let refused = Network::within(route, || read_limits(&grant(), &options))
+    let refused = canoa::network::within(route, || read_limits(&grant(), &options))
         .expect_err("the route refuses the tunnel");
     assert_eq!(refused.status, Status::GUATIAO_ERR_INTERNAL);
     assert_eq!(

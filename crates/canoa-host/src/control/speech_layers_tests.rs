@@ -7,7 +7,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use canoa::network::Network;
 use canoa::sdk::{Audio, SpeakRequest, TranscribeRequest};
 use serde_json::{Value, json};
 
@@ -125,7 +124,12 @@ fn a_speech_table_of_the_installed_layer_and_a_say_table_of_the_system_layer_are
     assert!(ids.contains(&"speech:office".to_owned()), "{ids:?}");
     assert!(ids.contains(&"say:hall".to_owned()), "{ids:?}");
     let done = assist
-        .transcribe(&Network::current(), "speech:office", recording(), LONG)
+        .transcribe(
+            &canoa::network::current(),
+            "speech:office",
+            recording(),
+            LONG,
+        )
         .expect("the installed copy's table serves");
     assert_eq!(done.value.text, "from the installed copy");
     assert!(received.recv_timeout(Duration::from_secs(5)).is_ok());
@@ -133,7 +137,7 @@ fn a_speech_table_of_the_installed_layer_and_a_say_table_of_the_system_layer_are
     assert!(
         assist
             .speak(
-                &Network::current(),
+                &canoa::network::current(),
                 "say:hall",
                 SpeakRequest::new("Hello."),
                 LONG
@@ -157,7 +161,12 @@ fn a_table_of_the_persons_own_file_replaces_the_lower_one_whole_and_enabled_fals
     );
     let done = rig
         .assist()
-        .transcribe(&Network::current(), "speech:office", recording(), LONG)
+        .transcribe(
+            &canoa::network::current(),
+            "speech:office",
+            recording(),
+            LONG,
+        )
         .expect("transcribed");
     assert_eq!(done.value.text, "own", "the person's table replaces it");
     let head = own_got

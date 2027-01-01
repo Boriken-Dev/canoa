@@ -12,7 +12,7 @@ use alloc::sync::Arc;
 use core::time::Duration;
 use std::sync::{Mutex, PoisonError};
 
-use canoa::network::Network;
+use batey_net::network::Network;
 
 use self::hosts::Hosts;
 use self::request::{FolderRef, well_known};

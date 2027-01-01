@@ -1125,7 +1125,7 @@ impl Connection {
     }
 
     /// The network the host's own requests for this connection's sessions use, when an item of the profile chose one.
-    pub(crate) fn network(&self) -> Option<alloc::sync::Arc<canoa::network::Network>> {
+    pub(crate) fn network(&self) -> Option<alloc::sync::Arc<batey_net::network::Network>> {
         self.session_network
             .as_ref()
             .map(|session| alloc::sync::Arc::clone(&session.network))

@@ -2,7 +2,7 @@ use alloc::sync::Arc;
 use core::sync::atomic::Ordering;
 use core::time::Duration;
 
-use canoa::network::Network;
+use batey_net::network::Network;
 use canoa::sdk::{ChatRequest, EmbedRequest, RerankRequest};
 use indexmap::IndexMap;
 
@@ -13,7 +13,7 @@ use crate::config::AssistChoice;
 const LONG: Duration = Duration::from_secs(5);
 
 fn network() -> Arc<Network> {
-    Network::current()
+    canoa::network::current()
 }
 
 fn assist(backends: Vec<Arc<StandIn>>, choices: &[(&str, Option<&str>, &[&str])]) -> Arc<Assist> {

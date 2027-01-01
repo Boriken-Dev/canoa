@@ -1,6 +1,6 @@
 //! The host's network: the default route of `[network]` installed as the process's, and the proxy variables of the programs the host starts.
 //!
-//! Every fetch the host makes builds its HTTP client from [`canoa::network::Network`], so they all follow one set of rules: the
+//! Every fetch the host makes builds its HTTP client from [`batey_net::network::Network`], so they all follow one set of rules: the
 //! system's proxy (PAC and WPAD included) and its login, the operating system's certificate verifier and the client certificates of
 //! its keystores, with the route the person chose overriding any of it. The programs the host starts (agents, runtimes, git)
 //! get the proxy as `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` when their environment names none.
@@ -8,7 +8,8 @@
 use alloc::sync::Arc;
 use std::sync::{Mutex, PoisonError, RwLock};
 
-use canoa::network::{Network, NetworkSettings};
+use batey_net::network::Network;
+use batey_net::settings::NetworkSettings;
 
 pub(crate) mod proxy_ca;
 pub(crate) mod reader;
@@ -102,7 +103,7 @@ pub(crate) fn program_variables(network: &Network) -> Vec<(String, String)> {
 /// The route has a proxy that cannot be written as variables: a program told less would go direct.
 pub(crate) fn route_variables(
     network: &Network,
-) -> Result<Vec<(String, String)>, canoa::network::NetworkError> {
+) -> Result<Vec<(String, String)>, batey_net::settings::NetworkError> {
     let variables = network.try_child_variables(&program_endpoints())?;
     Ok(if variables.is_empty() {
         session::direct_variables()

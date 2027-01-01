@@ -9,12 +9,12 @@ use canoa::reach::HostReach;
 use core::time::Duration;
 use std::sync::Arc;
 
-use canoa::network::{Network, Secret as NetworkSecret};
 use canoa_mail::mail_backend::{
     BackendInfo, MailBackend, MailError, Mailbox, OpenMailbox, PreparedAccount, ValidateRequest,
 };
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::guatiao::{FromValue, Provider, Schema, Secret, ToValue};
+use coqui_syshttp::Secret as NetworkSecret;
 use guatiao_intake::Form;
 use serde_json::{Map, Value};
 use url::Url;
@@ -389,7 +389,7 @@ impl MailBackend for EwsBackend {
                 auth: ews_auth,
                 timeout: Duration::from_secs(request.timeout_secs.max(1)),
             },
-            Network::current(),
+            canoa::network::current(),
         );
         Ok(ews.into_object())
     }
@@ -516,7 +516,7 @@ impl MailBackend for GraphBackend {
                 )
                 .allowing_send(send),
             ),
-            Network::current(),
+            canoa::network::current(),
         );
         Ok(graph.into_object())
     }

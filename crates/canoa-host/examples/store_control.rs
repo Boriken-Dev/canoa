@@ -168,7 +168,7 @@ fn has_a_standin_proxy() -> bool {
 fn main() -> ExitCode {
     // A build for the tests sends every connection to the test guard, the caller's own proxy too; this one keeps that proxy.
     if has_a_standin_proxy() {
-        canoa::network::Network::run_as_program();
+        canoa::network::run_as_program();
     }
     let Some(dir) = std::env::args_os().nth(1) else {
         eprintln!("usage: store_control <directory>");

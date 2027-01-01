@@ -32,7 +32,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Instant;
 
-use canoa::network::Network;
+use batey_net::network::Network;
 use canoa::sdk::{
     ChatReply, ChatRequest, EmbedReply, EmbedRequest, RerankReply, RerankRequest, SpeakReply,
     SpeakRequest, TranscribeReply, TranscribeRequest, capability,

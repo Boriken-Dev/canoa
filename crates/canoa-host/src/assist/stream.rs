@@ -10,7 +10,7 @@ use core::time::Duration;
 use std::sync::PoisonError;
 use std::time::Instant;
 
-use canoa::network::Network;
+use batey_net::network::Network;
 use canoa::sdk::{Audio, SpeakRequest};
 
 use super::{Answer, Assist, Call, Done, Failure, Operation};

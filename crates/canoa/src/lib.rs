@@ -112,7 +112,6 @@ pub mod setup;
     feature = "config-store",
     feature = "content",
     feature = "gateway",
-    feature = "network-route",
     feature = "panel-tab",
     feature = "profile-item",
     feature = "reach",
@@ -149,15 +148,9 @@ pub mod texts;
 #[cfg_attr(docsrs, doc(cfg(feature = "settings-section")))]
 pub mod words;
 
-#[cfg(feature = "reach")]
-#[cfg_attr(docsrs, doc(cfg(feature = "reach")))]
-pub mod egress;
 #[cfg(feature = "network")]
 #[cfg_attr(docsrs, doc(cfg(feature = "network")))]
 pub mod network;
-#[cfg(feature = "network-route")]
-#[cfg_attr(docsrs, doc(cfg(feature = "network-route")))]
-pub mod network_route;
 #[cfg(feature = "reach")]
 #[cfg_attr(docsrs, doc(cfg(feature = "reach")))]
 pub mod reach;

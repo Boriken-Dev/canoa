@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use alloc::sync::Arc;
 
 use canoa::acp::{CanoaAccountProvider, adapt};
-use canoa::reach::HostReach;
+use canoa::reach::{HostReach, HttpReplyExt};
 use coqui_acp_api::guatiao::library::Registry;
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::guatiao::{Map, Provider, TryAsRef, Value};

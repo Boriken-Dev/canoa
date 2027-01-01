@@ -1,7 +1,7 @@
 use alloc::sync::Arc;
 use core::sync::atomic::Ordering;
 
-use canoa::network::Network;
+use batey_net::network::Network;
 use serde_json::json;
 
 use super::assist_stream::Streams;
@@ -32,7 +32,7 @@ fn a_recording_in_base64_is_transcribed_by_the_first_backend_that_can() {
     let audio = data_encoding::BASE64.encode(&[0_u8; 320]);
     let answer = transcribe(
         &assist,
-        &Network::current(),
+        &canoa::network::current(),
         &json!({"audio": audio, "language": "en"}),
     )
     .expect("transcribed");
@@ -47,7 +47,7 @@ fn a_text_is_spoken_and_its_sound_comes_back_in_base64() {
     let assist = service(vec![mouth], "");
     let answer = speak(
         &assist,
-        &Network::current(),
+        &canoa::network::current(),
         &Streams::default(),
         &Caller::Owner,
         &json!({"text": "ab"}),
@@ -76,12 +76,16 @@ fn the_persons_order_and_a_named_backend_decide_who_serves_and_a_failure_falls_b
         "[assist.transcribe]\nuse = \"first\"\nfallback = [\"second\"]\n",
     );
     let audio = data_encoding::BASE64.encode(&[1_u8; 4]);
-    let answer =
-        transcribe(&assist, &Network::current(), &json!({"audio": audio})).expect("falls back");
+    let answer = transcribe(
+        &assist,
+        &canoa::network::current(),
+        &json!({"audio": audio}),
+    )
+    .expect("falls back");
     assert_eq!(answer["backend"], "second");
     let named = transcribe(
         &assist,
-        &Network::current(),
+        &canoa::network::current(),
         &json!({"audio": audio, "use": "nobody"}),
     )
     .expect_err("no such backend");
@@ -100,7 +104,12 @@ fn a_transcription_is_answered_by_the_backend_settings_chose_even_when_another_c
         "[assist.transcribe]\nuse = \"second\"\n",
     );
     let audio = data_encoding::BASE64.encode(&[1_u8; 4]);
-    let answer = transcribe(&assist, &Network::current(), &json!({"audio": audio})).expect("heard");
+    let answer = transcribe(
+        &assist,
+        &canoa::network::current(),
+        &json!({"audio": audio}),
+    )
+    .expect("heard");
     assert_eq!(answer["backend"], "second");
     assert_eq!(answer["text"], "second");
     assert!(first.asked.lock().expect("lock").is_empty());
@@ -109,7 +118,7 @@ fn a_transcription_is_answered_by_the_backend_settings_chose_even_when_another_c
 #[test]
 fn audio_that_is_not_base64_is_refused_and_a_missing_member_is_named() {
     let assist = service(vec![StandIn::new("ear", &[Operation::Transcribe])], "");
-    let network = Network::current();
+    let network = canoa::network::current();
     let bad = transcribe(&assist, &network, &json!({"audio": "***"})).expect_err("refused");
     assert_eq!(bad.0, BAD_PARAMS);
     let missing = speak(
@@ -218,7 +227,7 @@ fn a_stream_answers_its_first_chunk_before_the_last_is_made_and_ends_when_told()
         core::time::Duration::from_secs(60),
     );
     let streams = Streams::default();
-    let network = Network::current();
+    let network = canoa::network::current();
     let opened = speak(
         &assist,
         &network,
@@ -270,7 +279,7 @@ fn a_stream_is_stopped_and_a_backend_that_makes_its_sound_whole_answers_one_chun
     let mouth = StandIn::new("mouth", &[Operation::Speak]);
     let assist = service(vec![mouth], "");
     let streams = Streams::default();
-    let network = Network::current();
+    let network = canoa::network::current();
     let opened = speak(
         &assist,
         &network,

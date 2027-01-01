@@ -1,6 +1,6 @@
 //! A speech provider that is given an account's key, whose calls leave by that account's network route.
 //!
-//! A provider reaches the network through [`Network::current`](canoa::network::Network::current) and never names a route. The host
+//! A provider reaches the network through [`canoa::network::current`](canoa::network::current) and never names a route. The host
 //! runs each of its calls on the account's way, as `accounts/routed.rs` does for an account provider: what it sends leaves by the
 //! route the person attached to the account, and by the host's when it has none. A route that does not open refuses the call with
 //! the route's words, and nothing is sent by another way. A recording and an utterance keep the way they were started on.

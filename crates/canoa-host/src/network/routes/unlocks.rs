@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
-use canoa::network::Network;
+use batey_net::network::Network;
 use zeroize::Zeroizing;
 
 use super::{RouteCatalog, State, resolve_with};

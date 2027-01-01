@@ -21,13 +21,15 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use agentic_host::environment::State;
 use agentic_host::{EnvironmentInfo, unavailable};
+use batey_net::client::{self, Gate};
+use batey_net::exchange::OwnGate;
+use batey_net::http::{self, HttpReply, HttpRequest, ReachExchange};
+use batey_net::network::Network;
 use canoa::environment::files::{self, word};
 use canoa::environment::model::{ExecStart, FileStat, OpenModel, TerminalOpen, TimeModel};
 use canoa::environment::{File, Process, Terminal};
-use canoa::network::Network;
 use canoa::reach::{
-    self as kind, ConfigHeld, HostReach, HttpReply, HttpRequest, Listing, PlaceInfo, ReachExchange,
-    ReachScope, ServiceOffer, WriteModel,
+    ConfigHeld, HostReach, Listing, PlaceInfo, ReachScope, ServiceOffer, WriteModel,
 };
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::guatiao::{Bytes, Secret};
@@ -39,7 +41,6 @@ use crate::environments::Environments;
 mod egress;
 mod exchange;
 mod fileops;
-mod http;
 mod lend;
 mod scope;
 mod secret;
@@ -74,7 +75,7 @@ pub(crate) struct Reach {
     route_id: Option<String>,
     launchers: Option<PathBuf>,
     /// The declared HTTP origins of an account-provider call.
-    origins: Option<Arc<http::AccountOrigins>>,
+    gate: Option<OwnGate>,
 }
 
 impl core::fmt::Debug for Reach {
@@ -115,7 +116,7 @@ impl Reach {
             network: Mutex::new(None),
             route_id: None,
             launchers: None,
-            origins: None,
+            gate: None,
         }
     }
 
@@ -137,7 +138,19 @@ impl Reach {
         origins: Vec<url::Origin>,
     ) -> Self {
         self.scope.account_http_version = Some(canoa::acp::ACCOUNT_HTTP_VERSION);
-        self.origins = Some(Arc::new(http::AccountOrigins { account, origins }));
+        self.gate = Some(Arc::new(move |url| {
+            let origin = url.origin();
+            if origins.contains(&origin) {
+                return Ok(());
+            }
+            Err(files::failure(
+                word::DENIED,
+                &format!(
+                    "account {account} does not declare origin {}",
+                    origin.ascii_serialization()
+                ),
+            ))
+        }));
         self
     }
 
@@ -147,7 +160,7 @@ impl Reach {
         if let Some(network) = held.as_ref() {
             return Ok(Arc::clone(network));
         }
-        let network = (self.resolver)().map_err(|why| kind::failure(kind::word::ROUTE, &why))?;
+        let network = (self.resolver)().map_err(|why| http::failure(http::word::ROUTE, &why))?;
         *held = Some(Arc::clone(&network));
         Ok(network)
     }
@@ -548,21 +561,21 @@ impl HostReach for Reach {
     fn fetch(&self, request: HttpRequest) -> Result<HttpReply, ProviderError> {
         self.shared.live()?;
         let limit = smallest(
-            request.max_reply_bytes.unwrap_or(kind::MAX_REPLY_BYTES),
+            request.max_reply_bytes.unwrap_or(http::MAX_REPLY_BYTES),
             self.limits.max_buffered_bytes,
         );
         let network = self.network()?;
-        http::fetch(&network, request, limit, self.origins.as_deref())
+        fetch(&network, request, limit, self.gate.as_ref())
     }
 
     fn begin(&self, request: HttpRequest) -> Result<Object<dyn ReachExchange>, ProviderError> {
         self.shared.live()?;
         let slot = self.shared.acquire()?;
         let network = self.network()?;
-        exchange::begin(&self.shared, network, request, slot, self.origins.clone())
+        exchange::begin(&self.shared, network, request, slot, self.gate.clone())
     }
 
-    fn egress(&self, id: &str) -> Result<Object<dyn canoa::egress::Egress>, ProviderError> {
+    fn egress(&self, id: &str) -> Result<Object<dyn batey_net::egress::Egress>, ProviderError> {
         self.egress_for(id)
     }
 
@@ -594,4 +607,40 @@ fn smallest(asked: u64, host: u64) -> u64 {
         (0, other) | (other, 0) => other,
         (left, right) => left.min(right),
     }
+}
+
+/// Sends a buffered request with the account's destination policy, when it has one.
+fn fetch(
+    network: &Network,
+    request: HttpRequest,
+    limit: u64,
+    gate: Option<&OwnGate>,
+) -> Result<HttpReply, ProviderError> {
+    check_account_request(&request, gate.is_some())?;
+    client::fetch(
+        network,
+        request,
+        limit,
+        gate.map(|gate| gate.as_ref() as Gate<'_>),
+    )
+}
+
+fn check_account_request(request: &HttpRequest, account: bool) -> Result<(), ProviderError> {
+    if account {
+        let refusal = if request.method.eq_ignore_ascii_case("CONNECT") {
+            Some("account HTTP cannot open a CONNECT tunnel")
+        } else if request
+            .headers
+            .iter()
+            .any(|header| header.name.eq_ignore_ascii_case("host"))
+        {
+            Some("account HTTP takes the Host header from the URL")
+        } else {
+            None
+        };
+        if let Some(refusal) = refusal {
+            return Err(http::failure(http::word::INVALID, refusal));
+        }
+    }
+    Ok(())
 }

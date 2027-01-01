@@ -180,7 +180,7 @@ fn registry() -> Arc<Registry> {
 }
 
 fn content() -> Content {
-    let network = Arc::new(canoa::network::Network::with(
+    let network = Arc::new(canoa::network::with_resolver(
         crate::network::tests::direct(),
         coqui_syshttp::tls::TlsBuilder::default(),
     ));
@@ -211,7 +211,7 @@ impl Drop for Folder {
 }
 
 fn tools(folder: &Folder, endpoints: &[&str]) -> LocalTools {
-    let network = Arc::new(canoa::network::Network::with(
+    let network = Arc::new(canoa::network::with_resolver(
         crate::network::tests::direct(),
         coqui_syshttp::tls::TlsBuilder::default(),
     ));

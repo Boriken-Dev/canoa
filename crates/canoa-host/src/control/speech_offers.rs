@@ -372,7 +372,7 @@ impl<'a> Lend<'a> {
                 format!("no library lists the models of the account {account} for {service}")
             })?;
         let listing = backend
-            .models(&canoa::network::Network::current())
+            .models(&canoa::network::current())
             .map_err(|failure| failure.why)?;
         Ok(Listed::Models(listing.models))
     }

@@ -13,11 +13,11 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use batey_net::network::Network;
 use canoa::connection_layer::McpTaken;
 use canoa::connection_layer::knowledge::{
     Knowledge, KnowledgeCaller, KnowledgeHost, KnowledgeSource as Source,
 };
-use canoa::network::Network;
 use coqui_aos::index::Settings;
 use coqui_aos::{CallerFacts, KnowledgeOverlay, KnowledgeSettings};
 use serde_json::{Value, json};
@@ -309,7 +309,10 @@ impl Hub {
                 caller: facts_of(&knowledge.caller),
                 builder: Arc::clone(builder),
                 library: Arc::clone(&self.library),
-                network: knowledge.network.clone().unwrap_or_else(Network::current),
+                network: knowledge
+                    .network
+                    .clone()
+                    .unwrap_or_else(canoa::network::current),
                 calls: AtomicUsize::new(0),
             }),
             state: Mutex::new(State::default()),

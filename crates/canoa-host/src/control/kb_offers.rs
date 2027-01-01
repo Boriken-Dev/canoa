@@ -17,7 +17,6 @@
 use std::time::{Duration, Instant};
 
 use canoa::connection_layer::knowledge::KnowledgeProviders as _;
-use canoa::network::Network;
 use canoa::sdk::{EmbedRequest, models_for};
 use serde_json::Value;
 
@@ -96,7 +95,7 @@ pub(super) fn call(
 
 /// The models `backend` lists for `operation`, split by whether they report what it needs.
 fn models_of(backend: &dyn Backend, operation: Operation) -> Models {
-    match backend.models(&Network::current()) {
+    match backend.models(&canoa::network::current()) {
         Ok(listing) => {
             let split = models_for(&listing.models, operation.capability());
             Models::Listed {
@@ -308,7 +307,7 @@ fn tried(assist: &std::sync::Arc<Assist>, params: &TestParams) -> Outcome {
             .filter(|seconds| *seconds > 0)
             .unwrap_or(TEST_SECONDS),
     );
-    let network = Network::current();
+    let network = canoa::network::current();
     let started = Instant::now();
     let took = || u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     match role {

@@ -48,8 +48,8 @@ fn a_skill_scan_starts_git_with_the_proxy_and_its_login() {
     .map(|name| (name, std::ffi::OsString::new()))
     .collect();
     let mut settings = crate::network::tests::settings(&world, PASSWORD);
-    settings.proxy = canoa::network::ProxyChoice::Proxy(format!("http://{}", proxy.addr));
-    let network = Arc::new(canoa::network::Network::new(&settings).expect("a network"));
+    settings.proxy = batey_net::settings::ProxyChoice::Proxy(format!("http://{}", proxy.addr));
+    let network = Arc::new(canoa::network::from_settings(&settings).expect("a network"));
     let control = Control::open(
         None,
         DEFAULT_MAX_RECORDS,

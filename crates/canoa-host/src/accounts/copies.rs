@@ -13,7 +13,6 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 use std::time::Duration;
 
-use canoa::network::Network;
 use canoa_guacara::Trouble;
 use coqui_acp_api::guatiao::Status;
 use coqui_acp_api::{
@@ -155,12 +154,12 @@ impl Accounts {
             moved: Mutex::new(moved),
         });
         let of = Arc::downgrade(&copies);
-        let network = Network::try_current();
+        let network = canoa::network::try_current();
         let renew = move || run(&of, &hears);
         thread::Builder::new()
             .name("canoa-renewal".to_owned())
             .spawn(move || match network {
-                Some(network) => Network::within(network, renew),
+                Some(network) => canoa::network::within(network, renew),
                 None => renew(),
             })
             .map_err(|error| Refusal::Store(error.to_string()))?;

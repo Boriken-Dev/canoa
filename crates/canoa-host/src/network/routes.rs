@@ -18,11 +18,11 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock, Weak};
 use std::time::Duration;
 
+use batey_net::network::Network;
+use batey_net::route::{HostVariable, LeaseStatus, OpenRequest, RouteInfo, RouteLease, Sharing};
+use batey_net::settings::NetworkSettings;
 use canoa::config_store::ConfigStore;
-use canoa::network::{Network, NetworkSettings, PendingInstall};
-use canoa::network_route::{
-    HostVariable, LeaseStatus, OpenRequest, RouteInfo, RouteLease, Sharing,
-};
+use canoa::network::{GitTls, PendingInstall};
 use coqui_acp_api::guatiao::Secret;
 use coqui_acp_api::guatiao::library::Object;
 use indexmap::IndexMap;
@@ -32,23 +32,15 @@ use zeroize::Zeroizing;
 
 pub(crate) mod catalog;
 mod command;
-mod direct;
 mod follow;
-mod manual;
-mod pac;
-mod shared;
 mod startup;
-mod system;
 pub(crate) mod unlocks;
 mod way;
 
+use batey_net::routes::{DirectRoute, ManualRoute, PacRoute, SystemRoute};
 pub(crate) use catalog::RouteCatalog;
 use command::CommandRoute;
-use direct::DirectRoute;
-use manual::ManualRoute;
-use pac::PacRoute;
 pub(crate) use startup::{Opening, host_refused};
-use system::SystemRoute;
 #[cfg(test)]
 pub(crate) use way::account_resolver;
 #[cfg(test)]
@@ -182,6 +174,7 @@ impl State {
 
 /// An open lease and what is made from it.
 struct Held {
+    git_tls: GitTls,
     network: Arc<Network>,
     settings: NetworkSettings,
     status: LeaseStatus,
@@ -194,7 +187,7 @@ struct Held {
 }
 
 /// What the host knows of its routes, replaced by each [`install`]: process-wide because the network it installs
-/// (`Network::install`, the session registry) is.
+/// (`canoa::network::install`, the session registry) is.
 static STATE: RwLock<Option<Arc<State>>> = RwLock::new(None);
 /// The open leases by pool key, shared by every caller of the process and cleared by each [`install`]; a lease is a
 /// running program or connection, so two lookups of one route must find one. A lease ends with its last holder, so the pool only
@@ -273,7 +266,7 @@ fn put(state: Arc<State>) {
 /// given up, and by then the network waits for another.
 fn put_opening(state: Arc<State>) -> PendingInstall {
     let mut installed = STATE.write().unwrap_or_else(PoisonError::into_inner);
-    let pending = Network::install_pending();
+    let pending = canoa::network::install_pending();
     let previous = installed.replace(state);
     drop(installed);
     drop(previous);
@@ -442,7 +435,7 @@ fn held_with(
     std::thread::spawn(move || {
         programs.keep_what_this_thread_starts();
         let opened = match through {
-            Some(network) => Network::within(network, || opening.open(request)),
+            Some(network) => canoa::network::within(network, || opening.open(request)),
             None => opening.open(request),
         };
         let _ = sender.send(opened);
@@ -477,10 +470,11 @@ fn held_with(
     settings.send_sole_certificate = state.send_sole_certificate;
     settings.failover = state.failover;
     settings.bad_proxy_ttl = state.bad_proxy_ttl;
-    let network = Network::new(&settings)
+    let network = canoa::network::from_settings(&settings)
         .map_err(|error| failure(name, FailureKind::Settings, error.to_string()))?;
     let status = lease.status().unwrap_or_else(|_| LeaseStatus::new("open"));
     let made = Arc::new(Held {
+        git_tls: GitTls::for_route(&reach),
         network: Arc::new(network),
         settings,
         status,
@@ -585,7 +579,7 @@ impl Drop for Hold {
 /// # Errors
 ///
 /// No layer and no discovery defines the default route, or no library offers its provider. What is found only by opening it
-/// (a wrong setting, a variable not set, a program that does not start) is what `Network::current` then refuses with.
+/// (a wrong setting, a variable not set, a program that does not start) is what `canoa::network::current` then refuses with.
 #[cfg(test)]
 pub(crate) fn install(config: &Config) -> Result<(), ConfigError> {
     install_state(config, State::of(config)).map(drop)
@@ -650,7 +644,7 @@ fn install_state(config: &Config, state: State) -> Result<Opening, ConfigError> 
     super::reader::install();
     super::session::registry().set_idle(Duration::from_secs(network.idle_seconds.unwrap_or(0)));
     // The host's route is opened on a thread of its own, so nothing that does not need it waits for it. What does need it
-    // waits in `Network::current`, and is refused when it does not open: it never leaves by another route.
+    // waits in `canoa::network::current`, and is refused when it does not open: it never leaves by another route.
     let pending = put_opening(Arc::clone(&state));
     let opening = Arc::clone(&state);
     let dispatch = tracing::dispatcher::get_default(Clone::clone);
@@ -739,7 +733,7 @@ fn known() -> Option<Arc<State>> {
 pub(crate) fn network(route: Option<&str>) -> Result<Arc<Network>, RouteFailure> {
     match route {
         None => {
-            let network = Network::current();
+            let network = canoa::network::current();
             match host_refusal(&network) {
                 Some(failure) => Err(failure),
                 None => Ok(network),
@@ -783,7 +777,7 @@ pub(crate) fn resolve(
     scope: &str,
 ) -> Result<super::session::Resolved, String> {
     let Some(name) = route else {
-        let network = Network::current();
+        let network = canoa::network::current();
         if let Some(failure) = host_refusal(&network) {
             return Err(failure.to_string());
         }
@@ -1069,24 +1063,25 @@ pub(crate) fn names(config: &Config) -> Vec<String> {
 /// What a person reads in the descriptions of the routes the host offers, for the test that holds each has a Spanish word.
 #[cfg(test)]
 pub(crate) fn shown_texts() -> std::collections::BTreeSet<String> {
-    use canoa::network_route::NetworkRoute as _;
+    use batey_net::route::NetworkRoute as _;
+    use batey_net::routes::{DirectSettings, ManualSettings, PacSettings, SystemSettings};
     use canoa::texts::of_settings;
     let mut shown = std::collections::BTreeSet::new();
     for info in [
-        SystemRoute::from(system::SystemSettings::default()).describe(),
-        DirectRoute::from(direct::DirectSettings::default()).describe(),
-        ManualRoute::from(manual::ManualSettings::default()).describe(),
-        PacRoute::from(pac::PacSettings::default()).describe(),
+        SystemRoute::from(SystemSettings::default()).describe(),
+        DirectRoute::from(DirectSettings::default()).describe(),
+        ManualRoute::from(ManualSettings::default()).describe(),
+        PacRoute::from(PacSettings::default()).describe(),
         CommandRoute::from(command::CommandSettings::default()).describe(),
     ] {
         let info = info.expect("described");
         shown.insert(info.title);
         shown.extend(info.description);
     }
-    shown.extend(of_settings::<system::SystemSettings>());
-    shown.extend(of_settings::<direct::DirectSettings>());
-    shown.extend(of_settings::<manual::ManualSettings>());
-    shown.extend(of_settings::<pac::PacSettings>());
+    shown.extend(of_settings::<SystemSettings>());
+    shown.extend(of_settings::<DirectSettings>());
+    shown.extend(of_settings::<ManualSettings>());
+    shown.extend(of_settings::<PacSettings>());
     shown.extend(of_settings::<command::CommandSettings>());
     shown
 }

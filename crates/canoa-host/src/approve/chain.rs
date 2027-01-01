@@ -129,13 +129,13 @@ pub(crate) struct Chain {
     /// How long one `wait` is asked to take: at most [`MAX_WAIT_MS`].
     poll: Duration,
     /// The network the connection's sessions use for the host's own requests, which a reach lent to an approver leaves by.
-    network: Option<Arc<canoa::network::Network>>,
+    network: Option<Arc<batey_net::network::Network>>,
 }
 
 /// The reach an approver is lent for a request: the scope of the session the request is about.
 fn reach_for(
     request: &Request,
-    network: &Option<Arc<canoa::network::Network>>,
+    network: &Option<Arc<batey_net::network::Network>>,
 ) -> crate::reach::Reach {
     crate::reach::session(&request.session.id, None, network.clone())
 }
@@ -181,7 +181,10 @@ impl Chain {
     }
 
     /// The same chain, whose approvers are lent a reach that leaves by `network`, the one the connection's sessions use.
-    pub(crate) fn with_network(mut self, network: Option<Arc<canoa::network::Network>>) -> Self {
+    pub(crate) fn with_network(
+        mut self,
+        network: Option<Arc<batey_net::network::Network>>,
+    ) -> Self {
         self.network = network;
         self
     }
@@ -364,7 +367,7 @@ struct Worker {
     settle: Settle,
     poll: Duration,
     window: bool,
-    network: Option<Arc<canoa::network::Network>>,
+    network: Option<Arc<batey_net::network::Network>>,
 }
 
 /// How a worker's wait ended.

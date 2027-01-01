@@ -24,8 +24,8 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use batey_net::network::Network;
 use canoa::content::{Provenance, Refusal, RefusalKind, Stat};
-use canoa::network::Network;
 use canoa::store::{
     Check, FetchRequest, Fetched, FindRequest, Found, InstallTools, UnpackRequest, Unpacked,
 };
@@ -264,7 +264,7 @@ impl Transport for HttpTransport {
     }
 
     fn post_json(&self, url: &str, body: &str, limits: &ToolsLimits) -> Result<Reply, String> {
-        let network = self.network.clone().unwrap_or_else(Network::current);
+        let network = self.network.clone().unwrap_or_else(canoa::network::current);
         let agent = self.agent(&network)?;
         let response = agent
             .post(url)
@@ -296,7 +296,7 @@ impl Transport for HttpTransport {
     }
 
     fn first_byte(&self, url: &str, limits: &ToolsLimits) -> Result<Reply, String> {
-        let network = self.network.clone().unwrap_or_else(Network::current);
+        let network = self.network.clone().unwrap_or_else(canoa::network::current);
         let agent = self.agent(&network)?;
         let response = agent
             .get(url)
@@ -339,7 +339,7 @@ impl HttpTransport {
         start: u64,
         from: &mut u64,
     ) -> Result<Reply, String> {
-        let network = self.network.clone().unwrap_or_else(Network::current);
+        let network = self.network.clone().unwrap_or_else(canoa::network::current);
         let agent = self.agent(&network)?;
         let (connect, response) = if limits.lookup {
             (limits.lookup_connect, limits.lookup_response)

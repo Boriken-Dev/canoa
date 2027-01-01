@@ -521,6 +521,7 @@ agentic-host-bohio
 agentic-peer
 anycfg
 batey
+batey-net
 bohio
 bohio-api
 bohio-client

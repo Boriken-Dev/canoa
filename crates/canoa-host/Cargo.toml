@@ -42,6 +42,7 @@ serde_json.workspace = true
 sha2.workspace = true
 
 [dependencies]
+batey-net = { workspace = true, features = ["routes", "pac", "pkcs11"] }
 sha1.workspace = true
 md-5.workspace = true
 # A file a run's agent attaches is the one its path names once its links are followed: the identity of the opened handle is checked.
@@ -49,7 +50,7 @@ same-file.workspace = true
 # The WebSocket handshake of the portal's relay, which checks the session before it upgrades; already in the graph through
 # coqui-transport-web.
 tungstenite = { workspace = true, optional = true, features = ["handshake"] }
-canoa = { workspace = true, features = ["content", "store", "speech-builtin", "network", "network-route", "profile-item", "secret", "settings-section", "panel-tab", "usage", "gateway", "loopback", "session-service", "environment", "config-store", "history-store", "notifier", "file-viewer", "kb-provider", "approver", "telemetry", "instance-controller", "connection-layer", "reach", "contribution", "acp", "policy", "local-authority"] }
+canoa = { workspace = true, features = ["content", "store", "speech-builtin", "network", "profile-item", "secret", "settings-section", "panel-tab", "usage", "gateway", "loopback", "session-service", "environment", "config-store", "history-store", "notifier", "file-viewer", "kb-provider", "approver", "telemetry", "instance-controller", "connection-layer", "reach", "contribution", "acp", "policy", "local-authority"] }
 canoa-agentic-host = { workspace = true, features = ["node", "ssh"] }
 canoa-antigravity.workspace = true
 canoa-bitwarden.workspace = true

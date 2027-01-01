@@ -19,12 +19,12 @@ use canoa::content::{
     CatalogGeneratorProviderVtable, ContentHostVtable, ContentSourceProviderVtable,
 };
 
+use batey_net::route::{NetworkRouteVtable, RouteLeaseVtable};
 use canoa::contribution::ExtensionContributionVtable;
 use canoa::file_viewer::FileViewerVtable;
 use canoa::gateway::{GatewayLeaseVtable, ModelGatewayVtable};
 use canoa::host_daemon::HostDaemonVtable;
 use canoa::kb_provider::KbProviderVtable;
-use canoa::network_route::{NetworkRouteVtable, RouteLeaseVtable};
 use canoa::notifier::NotifierVtable;
 use canoa::panel_tab::PanelTabVtable;
 use canoa::profile_item::ProfileItemVtable;

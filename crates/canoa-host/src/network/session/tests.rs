@@ -14,8 +14,10 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use canoa::network::{BypassRules, Dialect, Network, NetworkSettings, ProxyChoice, Secret};
+use batey_net::network::{BypassRules, Dialect, Network};
+use batey_net::settings::{NetworkSettings, ProxyChoice};
 use canoa::profile_item::{RouteEffect, RouteRule};
+use guatiao::Secret;
 
 use super::{Extra, Middleman, Resolved, Services, start, start_with};
 use crate::network::standins::StandInSocks;
@@ -269,14 +271,19 @@ fn routes(
     settings: Vec<(&'static str, NetworkSettings)>,
 ) -> impl Fn(Option<&str>) -> Result<Resolved, String> {
     move |name| match name {
-        None => Ok(Resolved::of(Network::current(), NetworkSettings::default())),
+        None => Ok(Resolved::of(
+            canoa::network::current(),
+            NetworkSettings::default(),
+        )),
         Some(name) => {
             let (_, settings) = settings
                 .iter()
                 .find(|(held, _)| *held == name)
                 .ok_or_else(|| format!("route {name}: the host has no such route"))?;
             Ok(Resolved::of(
-                Arc::new(Network::new(settings).map_err(|error| error.to_string())?),
+                Arc::new(
+                    canoa::network::from_settings(settings).map_err(|error| error.to_string())?,
+                ),
                 settings.clone(),
             ))
         }
@@ -428,7 +435,7 @@ fn a_pac_route_chooses_the_proxy_for_each_destination_and_logs_in() {
     let mut pac = NetworkSettings::default();
     pac.proxy = ProxyChoice::Pac(script.to_string_lossy().into_owned());
     pac.proxy_user = Some(USER.to_owned());
-    pac.proxy_password = Some(Secret::new(PASSWORD));
+    pac.proxy_password = Some(Secret::new(PASSWORD.to_owned()));
     let session = start_with(
         &asked,
         None,
@@ -580,7 +587,7 @@ fn a_route_whose_proxy_has_no_form_as_a_variable_is_carried_by_the_sessions_own_
 #[test]
 fn the_host_route_is_the_network_the_host_installed_for_its_own_requests() {
     // The session's requests are the process's network's: nothing here installs one, so it is the system's.
-    let network: Arc<Network> = Network::current();
+    let network: Arc<Network> = canoa::network::current();
     let session = start(&RouteEffect::new(), None, &Services::default(), None).expect("starts");
     assert!(Arc::ptr_eq(&session.network, &network));
 }
@@ -772,7 +779,7 @@ fn an_account_whose_hosts_are_not_known_has_its_route_as_the_sessions_own() {
     );
     // Which hosts would be shown the certificate is not known, so none is.
     let mut identity = NetworkSettings::default();
-    identity.client_certificate = canoa::network::ClientCertificate::File("client.pem".into());
+    identity.client_certificate = batey_net::settings::ClientCertificate::File("client.pem".into());
     let named = Extra {
         hosts: Vec::new(),
         route: "identity".to_owned(),
@@ -781,7 +788,7 @@ fn an_account_whose_hosts_are_not_known_has_its_route_as_the_sessions_own() {
         &RouteEffect::new(),
         Some(&named),
         &Services::default(),
-        &|_| Ok(Resolved::of(Network::current(), identity.clone())),
+        &|_| Ok(Resolved::of(canoa::network::current(), identity.clone())),
     )
     .expect_err("refused");
     assert!(why.contains("client certificate"), "{why}");

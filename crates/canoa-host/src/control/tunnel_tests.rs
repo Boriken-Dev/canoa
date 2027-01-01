@@ -12,8 +12,10 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use canoa::network::{ClientCertificate, Network, NetworkSettings, ProxyChoice, Secret};
+use batey_net::network::Network;
+use batey_net::settings::{ClientCertificate, NetworkSettings, ProxyChoice};
 use coqui_syshttp::tls::{ClientCertificates, Identity, Selector, TlsBuilder, Trust};
+use guatiao::Secret;
 
 use super::overlays_tests::ask;
 use super::*;
@@ -44,8 +46,8 @@ fn through(proxy: &StandInProxy, password: &str) -> Arc<Network> {
     let mut settings = NetworkSettings::default();
     settings.proxy = ProxyChoice::Proxy(format!("http://{}", proxy.addr));
     settings.proxy_user = Some(USER.to_owned());
-    settings.proxy_password = Some(Secret::new(password));
-    Arc::new(Network::new(&settings).expect("a network"))
+    settings.proxy_password = Some(Secret::new(password.to_owned()));
+    Arc::new(canoa::network::from_settings(&settings).expect("a network"))
 }
 
 fn control(network: Arc<Network>) -> Control {
@@ -136,7 +138,9 @@ fn with_no_proxy_an_http_address_is_told_to_connect_itself_and_the_proxy_is_not_
     let proxy = StandInProxy::start(USER, PASSWORD, Some(echo()));
     let mut settings = NetworkSettings::default();
     settings.proxy = ProxyChoice::None;
-    let control = control(Arc::new(Network::new(&settings).expect("a network")));
+    let control = control(Arc::new(
+        canoa::network::from_settings(&settings).expect("a network"),
+    ));
     let answer = ask(
         &control,
         &Caller::Owner,
@@ -204,7 +208,7 @@ fn a_server_certified_by_a_ca_only_this_hosts_network_trusts_is_verified_and_car
  {
     let world = world("tunnel-ca", &["remote.example.test"], b"the remote host");
     let control = control(Arc::new(
-        Network::new(&settings(&world, PASSWORD)).expect("a network"),
+        canoa::network::from_settings(&settings(&world, PASSWORD)).expect("a network"),
     ));
     let answer = ask(
         &control,
@@ -240,7 +244,9 @@ fn a_server_this_hosts_network_does_not_trust_is_refused_before_the_app_connects
     // The operating system's trust, which does not hold this test's CA.
     let mut untrusting = settings(&world, PASSWORD);
     untrusting.ca_file = None;
-    let control = control(Arc::new(Network::new(&untrusting).expect("a network")));
+    let control = control(Arc::new(
+        canoa::network::from_settings(&untrusting).expect("a network"),
+    ));
     let answer = ask(
         &control,
         &Caller::Owner,
@@ -272,7 +278,9 @@ fn a_server_reached_with_no_proxy_is_verified_by_the_host_too() {
     let mut settings = NetworkSettings::default();
     settings.proxy = ProxyChoice::None;
     settings.ca_file = Some(ca_file);
-    let control = control(Arc::new(Network::new(&settings).expect("a network")));
+    let control = control(Arc::new(
+        canoa::network::from_settings(&settings).expect("a network"),
+    ));
     let answer = ask(
         &control,
         &Caller::Owner,
@@ -324,7 +332,9 @@ fn a_server_that_asks_for_a_client_certificate_gets_the_one_host_network_selects
     settings.proxy = ProxyChoice::None;
     settings.ca_file = Some(ca_file);
     settings.client_certificate = ClientCertificate::File(identity_file);
-    let control_with = control(Arc::new(Network::new(&settings).expect("a network")));
+    let control_with = control(Arc::new(
+        canoa::network::from_settings(&settings).expect("a network"),
+    ));
     let answer = ask(
         &control_with,
         &Caller::Owner,
@@ -343,7 +353,9 @@ fn a_server_that_asks_for_a_client_certificate_gets_the_one_host_network_selects
 
     // With none selected the server that insists answers nothing: the setting is what made the difference.
     settings.client_certificate = ClientCertificate::None;
-    let control_without = control(Arc::new(Network::new(&settings).expect("a network")));
+    let control_without = control(Arc::new(
+        canoa::network::from_settings(&settings).expect("a network"),
+    ));
     let answer = ask(
         &control_without,
         &Caller::Owner,
@@ -377,7 +389,7 @@ fn a_server_that_asks_for_a_client_certificate_gets_the_keystores_one() {
     let tls = TlsBuilder::default()
         .trust(Trust::Roots(vec![ca.der()]))
         .client_certificates(ClientCertificates::Selector(Arc::new(selector)));
-    let control = control(Arc::new(Network::with(direct(), tls)));
+    let control = control(Arc::new(canoa::network::with_resolver(direct(), tls)));
     let answer = ask(&control, &Caller::Owner, "network/tunnel", url_of(&origin));
     let (port, token) = answered(&answer);
     assert!(

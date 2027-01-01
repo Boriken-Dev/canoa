@@ -2,7 +2,7 @@ use std::io::{BufRead as _, BufReader, Write as _};
 use std::net::TcpListener;
 use std::thread;
 
-use canoa::network::{NetworkSettings, ProxyChoice};
+use batey_net::settings::{NetworkSettings, ProxyChoice};
 
 use super::*;
 
@@ -108,7 +108,7 @@ fn tree_continuations_keep_the_commit_and_distinguish_lfs_and_blob_digests() {
     let target = Target::own("hf://datasets/owner/name/docs?ref=main");
     let mut settings = NetworkSettings::default();
     settings.proxy = ProxyChoice::None;
-    let read = Read::new(&Network::new(&settings).unwrap(), &target).unwrap();
+    let read = Read::new(&canoa::network::from_settings(&settings).unwrap(), &target).unwrap();
     let hub = Hub {
         repo: Repo::parse(&target.uri).unwrap(),
         read: &read,

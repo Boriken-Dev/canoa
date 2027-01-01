@@ -7,7 +7,6 @@ use canoa::content::{
     ListRequest, Listing, OpenAnswer, OpenRequest, Opened, Refusal, RefusalKind, ResolveAnswer,
     Resolved, SchemeInfo, Stat, StatAnswer, Target, is_component, scheme_of, without_query,
 };
-use canoa::network::Network;
 use canoa::reach::HostReach;
 use coqui_acp_api::guatiao::Provider;
 use coqui_acp_api::guatiao::library::ProviderError;
@@ -402,7 +401,7 @@ fn with_hub<T>(
     let repo = Repo::parse(&target.uri)?;
     let base = Url::parse(ORIGIN)
         .map_err(|_| Refusal::new(RefusalKind::BadReply, "invalid Hugging Face endpoint"))?;
-    let read = Read::new(&Network::current(), target)?;
+    let read = Read::new(&canoa::network::current(), target)?;
     run(Hub {
         repo,
         read: &read,
@@ -459,7 +458,7 @@ impl ContentSourceProvider for HuggingFace {
         let base = Url::parse(ORIGIN).expect("Hugging Face endpoint");
         if let Some(index) = model_index(&base, &request.target.uri) {
             return Ok(
-                match Read::new(&Network::current(), &request.target)
+                match Read::new(&canoa::network::current(), &request.target)
                     .and_then(|read| open_json(&read, &index, &request))
                 {
                     Ok(opened) => OpenAnswer::found(opened),

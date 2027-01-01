@@ -122,7 +122,7 @@ fn control(dir: &std::path::Path) -> Control {
     registry
         .register_local("fetches-library", library)
         .expect("registered");
-    let network = Arc::new(canoa::network::Network::with(
+    let network = Arc::new(canoa::network::with_resolver(
         crate::network::tests::direct(),
         TlsBuilder::default(),
     ));

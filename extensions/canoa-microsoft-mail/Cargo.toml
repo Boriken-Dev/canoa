@@ -18,9 +18,11 @@ publish = false
 standin = ["dep:httparse"]
 
 [dependencies]
+batey-net = { workspace = true, features = ["client"] }
 canoa = { workspace = true, features = ["settings-section", "network"] }
 canoa-mail.workspace = true
 coqui-acp-api.workspace = true
+coqui-syshttp.workspace = true
 data-encoding.workspace = true
 guatiao.workspace = true
 guatiao-intake.workspace = true
@@ -33,7 +35,6 @@ url.workspace = true
 [dev-dependencies]
 # Every network a test makes leaves through the guard that refuses all but loopback.
 canoa = { workspace = true, features = ["test-guard"] }
-coqui-syshttp.workspace = true
 guatiao-serde.workspace = true
 httparse.workspace = true
 

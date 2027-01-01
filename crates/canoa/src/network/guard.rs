@@ -1,4 +1,4 @@
-//! The guard of a test process: every [`Network`](super::Network) made while the `test-guard` feature is on leaves through a
+//! The guard of a test process: every [`Network`](batey_net::network::Network) made while the `test-guard` feature is on leaves through a
 //! proxy on loopback that refuses everyone, whichever comes first, the network or the test's own setup of its environment.
 //!
 //! A resolver reads the proxy variables once, when it is built, so a network made before the variables were set would go straight
@@ -11,7 +11,7 @@
 //! The refusing proxy ends the process on its first request and names it, with the test that made it when that is known (the
 //! thread's name when the resolver was asked, which is the test's own thread for the one thread that makes the request). With
 //! `CANOA_DIAL_LOG` set to a file it writes each request there instead, answers `403` and goes on, so one run finds every test that
-//! dials. [`variables`] are what a process sets so that a client which does not use a [`Network`](super::Network) (a bare `ureq`
+//! dials. [`variables`] are what a process sets so that a client which does not use a [`Network`](batey_net::network::Network) (a bare `ureq`
 //! agent, a program a test starts) reaches the same proxy.
 //!
 //! A suite that would rather have the one test fail holds a [`watch`] in each of its tests: while any is held, a request is answered
@@ -37,7 +37,7 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 use coqui_syshttp::proxy::{Error, ProxySource};
 use coqui_syshttp::{BypassRules, Dialect, Proxy, Resolver, ResolverBuilder};
 
-use super::ProxyChoice;
+use batey_net::settings::ProxyChoice;
 
 /// The names a test reaches directly.
 pub const EXEMPT: [&str; 4] = ["localhost", "127.0.0.1", "::1", "[::1]"];
@@ -445,7 +445,6 @@ fn loopback(text: &str) -> bool {
 /// Whether a setting's proxy is replaced by the guard: all but a proxy on loopback.
 pub fn substitutes(choice: &ProxyChoice) -> bool {
     match choice {
-        ProxyChoice::System | ProxyChoice::None => true,
         ProxyChoice::Proxy(text) => !loopback(text),
         ProxyChoice::Each { http, https, all } => ![http, https, all]
             .into_iter()
@@ -453,5 +452,6 @@ pub fn substitutes(choice: &ProxyChoice) -> bool {
             .all(|text| loopback(text)),
         // A PAC script is the test's own; whether it names a real proxy is not looked at.
         ProxyChoice::Pac(_) => false,
+        _ => true,
     }
 }

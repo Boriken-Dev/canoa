@@ -8,8 +8,6 @@ use std::sync::{Arc, Mutex};
 use std::thread::Builder;
 use std::time::Instant;
 
-use canoa::network::Network;
-
 use super::{Vault, lock};
 use crate::secrets::settings::{Entry, Settings};
 
@@ -37,7 +35,7 @@ impl Vault {
         let (sender, answers) = mpsc::channel();
         // One that is still opening is not waited for here: only an entry that needs it waits, within its own time. It may be
         // opening behind a locked entry of these.
-        let network = Network::try_current();
+        let network = canoa::network::try_current();
         let mut waiting: HashMap<String, Arc<()>> = HashMap::new();
         for entry in entries {
             if self.is_late(what, settings, &entry) {
@@ -52,7 +50,7 @@ impl Vault {
                 .spawn(move || {
                     let asked = || ask(&vault, &settings, &name);
                     let answer = match network {
-                        Some(network) => Network::within(network, asked),
+                        Some(network) => canoa::network::within(network, asked),
                         None => asked(),
                     };
                     drop(held);

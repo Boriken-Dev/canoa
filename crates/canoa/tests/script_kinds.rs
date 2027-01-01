@@ -1,7 +1,7 @@
 //! The description of the kinds a library written in Python or JavaScript may serve (`agent_vendor`, `store_extension`, `model_store`,
 //! `secret_provider`, `profile_item`, `settings_section`, `panel_tab`, `file_viewer`, `kb_provider`, `usage_reader`, `model_gateway` and
 //! `account_provider` and `canoa_account_provider`), and their models' schemas: what such a library is built against. Regenerate the files with
-//! `CANOA_WRITE_KINDS=1 cargo test -p canoa --features store,vendor,secret,profile-item,settings-section,panel-tab,file-viewer,kb-provider,usage,gateway,environment,config-store,notifier,network-route,approver,telemetry,instance-controller,reach,contribution,acp --test script_kinds`.
+//! `CANOA_WRITE_KINDS=1 cargo test -p canoa --features store,vendor,secret,profile-item,settings-section,panel-tab,file-viewer,kb-provider,usage,gateway,environment,config-store,notifier,approver,telemetry,instance-controller,reach,contribution,acp --test script_kinds`.
 #![cfg(all(
     feature = "store",
     feature = "vendor",
@@ -16,7 +16,6 @@
     feature = "environment",
     feature = "config-store",
     feature = "notifier",
-    feature = "network-route",
     feature = "approver",
     feature = "telemetry",
     feature = "instance-controller",
@@ -32,6 +31,11 @@
 
 use std::path::PathBuf;
 
+use batey_net::http::{Header, HttpHead, HttpReply, HttpRequest, ReachExchangeVtable};
+use batey_net::route::{
+    Checked, HostVariable, LeaseStatus, LeaseVariable, NetworkRouteVtable, OpenRequest, Reach,
+    RouteInfo, RouteLeaseVtable, Trust, Urls,
+};
 use canoa::acp::CanoaAccountProviderVtable;
 use canoa::approver::{
     Answer as ApproverAnswer, ApproverInfo, ApproverVtable, Authority, Choice, OptionRef,
@@ -68,10 +72,6 @@ use canoa::instance_controller::{
 use canoa::kb_provider::{
     KbDocument, KbHit, KbHits, KbProviderInfo, KbProviderVtable, KbReadRequest, KbSearchRequest,
 };
-use canoa::network_route::{
-    Checked, HostVariable, LeaseStatus, LeaseVariable, NetworkRouteVtable, OpenRequest, Reach,
-    RouteInfo, RouteLeaseVtable, Trust, Urls,
-};
 use canoa::notifier::{
     Action, Delivery, Notice, NotifierInfo, NotifierVtable, Reply, ReplyRequest, ReplyTo,
     SendRequest, SessionRef, Urgency, WithdrawRequest,
@@ -84,8 +84,8 @@ use canoa::profile_item::{
     RouteRule, Setting, Variable,
 };
 use canoa::reach::{
-    ConfigHeld as ReachHeld, Header, HostReachVtable, HttpHead, HttpReply, HttpRequest, Listing,
-    PlaceInfo, ReachExchangeVtable, ReachScope, ServiceOffer, WriteModel,
+    ConfigHeld as ReachHeld, HostReachVtable, Listing, PlaceInfo, ReachScope, ServiceOffer,
+    WriteModel,
 };
 use canoa::secret_provider::{
     Held, Keeping, Lock, Named, Names, ProviderInfo, SecretProviderVtable, Unlocking, VaultMark,
@@ -756,7 +756,7 @@ fn the_committed_reach_description_is_what_this_build_describes() {
     let kinds = [
         HostReachVtable::description(),
         ReachExchangeVtable::description(),
-        canoa::egress::EgressVtable::description(),
+        batey_net::egress::EgressVtable::description(),
         ProcessVtable::description(),
         FileVtable::description(),
         TerminalVtable::description(),
@@ -792,7 +792,7 @@ fn the_committed_reach_schemas_are_what_this_build_describes() {
             ("OpenModel", schema_of::<OpenModel>()),
             ("ServiceOffer", schema_of::<ServiceOffer>()),
             ("ConfigHeld", schema_of::<ReachHeld>()),
-            ("EgressInfo", schema_of::<canoa::egress::EgressInfo>()),
+            ("EgressInfo", schema_of::<batey_net::egress::EgressInfo>()),
         ]),
     );
 }

@@ -6,7 +6,6 @@ use canoa::content::{
     OpenRequest, Opened, Refusal, RefusalKind, ResolveAnswer, Resolved, SchemeInfo, Stat,
     StatAnswer, Target, scheme_of, without_query,
 };
-use canoa::network::Network;
 use canoa::reach::HostReach;
 use coqui_acp_api::guatiao::library::ProviderError;
 use coqui_acp_api::guatiao::{Provider, Status};
@@ -191,7 +190,7 @@ fn with_registry<T>(
     let package = Package::parse(&target.uri)?;
     let registry = Url::parse(REGISTRY)
         .map_err(|_| Refusal::new(RefusalKind::BadReply, "invalid npm registry endpoint"))?;
-    let read = Read::new(&Network::current(), target)?;
+    let read = Read::new(&canoa::network::current(), target)?;
     run(&package, &read, &registry)
 }
 

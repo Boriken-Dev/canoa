@@ -18,7 +18,6 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
 use std::thread;
 use std::time::Instant;
 
-use canoa::network::Network;
 use coqui_transport::{Channel, Failure};
 use serde_json::{Map, Value, json};
 
@@ -856,7 +855,7 @@ impl HttpMcp {
             .http_status_as_error(false)
             .timeout_global(Some(query))
             .build();
-        let agent = Network::current()
+        let agent = canoa::network::current()
             .agent(config)
             .map_err(|error| format!("network unavailable: {error}"))?;
         Ok(Self {

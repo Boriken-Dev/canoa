@@ -17,8 +17,9 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use canoa::network::{Network, guard};
-use canoa::network::{NetworkSettings, ProxyChoice};
+use batey_net::network::Network;
+use batey_net::settings::{NetworkSettings, ProxyChoice};
+use canoa::network::guard;
 
 /// The variable that makes a run of this file the one that dials with the guard ending the process.
 const CHILD: &str = "CANOA_DIAL_GUARD_CHILD";
@@ -103,7 +104,7 @@ fn caught_for(port: u16) -> Vec<guard::Dial> {
 #[test]
 fn a_network_made_before_the_isolation_goes_to_the_guard() {
     guard::record();
-    let early = Network::current();
+    let early = canoa::network::current();
     support::memory_credentials();
     let Some(address) = own_address() else {
         return;
@@ -127,13 +128,13 @@ fn a_network_made_after_the_isolation_goes_to_the_guard() {
     };
     let (port, seen) = stand_in(address);
     drop(get(
-        &Network::system(),
+        &canoa::network::system(),
         &format!("http://{address}:{port}/"),
     ));
     let mut settings = NetworkSettings::default();
     settings.proxy = ProxyChoice::None;
     // No proxy at all is a setting the guard replaces: it is a request that leaves directly.
-    let none = Network::new(&settings).expect("a network");
+    let none = canoa::network::from_settings(&settings).expect("a network");
     drop(get(&none, &format!("http://{address}:{port}/")));
     assert_eq!(seen.load(Ordering::SeqCst), 0);
     assert_eq!(caught_for(port).len(), 2, "{:?}", guard::caught());
@@ -144,8 +145,16 @@ fn a_request_to_loopback_is_not_caught() {
     guard::record();
     support::memory_credentials();
     let (port, seen) = listener("127.0.0.1".parse().expect("an address"));
-    get(&Network::current(), &format!("http://127.0.0.1:{port}/")).expect("answered");
-    get(&Network::system(), &format!("http://localhost:{port}/")).expect("answered");
+    get(
+        &canoa::network::current(),
+        &format!("http://127.0.0.1:{port}/"),
+    )
+    .expect("answered");
+    get(
+        &canoa::network::system(),
+        &format!("http://localhost:{port}/"),
+    )
+    .expect("answered");
     assert_eq!(seen.load(Ordering::SeqCst), 2);
     assert!(caught_for(port).is_empty(), "{:?}", guard::caught());
 }
@@ -156,7 +165,7 @@ fn a_proxy_on_loopback_a_test_made_is_kept() {
     let (port, seen) = listener("127.0.0.1".parse().expect("an address"));
     let mut settings = NetworkSettings::default();
     settings.proxy = ProxyChoice::Proxy(format!("http://127.0.0.1:{port}"));
-    let network = Network::new(&settings).expect("a network");
+    let network = canoa::network::from_settings(&settings).expect("a network");
     drop(get(&network, "http://198.51.100.1:81/"));
     assert_eq!(
         seen.load(Ordering::SeqCst),
@@ -178,7 +187,7 @@ fn a_thread_a_test_started_is_named_when_it_dials() {
     let url = format!("http://{address}:{port}/");
     std::thread::Builder::new()
         .name("a-worker-of-the-test".into())
-        .spawn(move || drop(get(&Network::current(), &url)))
+        .spawn(move || drop(get(&canoa::network::current(), &url)))
         .expect("a thread")
         .join()
         .expect("it ends");
@@ -196,7 +205,7 @@ fn the_dial_of_the_child() {
     }
     support::memory_credentials();
     let url = "http://203.0.113.7:8080/";
-    drop(get(&Network::current(), url));
+    drop(get(&canoa::network::current(), url));
     std::thread::sleep(std::time::Duration::from_secs(30));
 }
 
@@ -305,7 +314,7 @@ fn a_setting_cannot_send_a_real_name_straight_out_past_the_guard() {
     let (port, seen) = stand_in(address);
     let mut settings = NetworkSettings::default();
     settings.no_proxy = Some(vec![address.to_string(), "*".into(), "127.0.0.1".into()]);
-    let network = Network::new(&settings).expect("a network");
+    let network = canoa::network::from_settings(&settings).expect("a network");
     drop(get(&network, &format!("http://{address}:{port}/")));
     assert_eq!(seen.load(Ordering::SeqCst), 0, "went straight out");
     assert_eq!(caught_for(port).len(), 1, "{:?}", guard::caught());
@@ -329,7 +338,8 @@ fn a_network_made_with_a_resolver_of_the_tests_goes_to_the_guard() {
         .environment(coqui_syshttp::Environment::from_pairs([("PATH", "x")]))
         .system(false)
         .build();
-    let network = Network::with(resolver, coqui_syshttp::tls::TlsBuilder::default());
+    let network =
+        canoa::network::with_resolver(resolver, coqui_syshttp::tls::TlsBuilder::default());
     drop(get(&network, &format!("http://{address}:{port}/")));
     assert_eq!(seen.load(Ordering::SeqCst), 0, "went straight out");
     assert_eq!(caught_for(port).len(), 1, "{:?}", guard::caught());

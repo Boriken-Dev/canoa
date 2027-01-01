@@ -10,7 +10,7 @@ use std::io::Read as _;
 use std::sync::Arc;
 use std::time::Duration;
 
-use canoa::network::Network;
+use batey_net::network::Network;
 use data_encoding::BASE64;
 use serde_json::{Value, json};
 
@@ -99,7 +99,7 @@ impl Fetch {
             .http_status_as_error(false)
             .timeout_global(Some(Duration::from_secs(seconds)))
             .build();
-        let network = self.network.clone().unwrap_or_else(Network::current);
+        let network = self.network.clone().unwrap_or_else(canoa::network::current);
         let agent = network
             .agent(config)
             .map_err(|error| (REFUSED, format!("The network cannot be used: {error}")))?;

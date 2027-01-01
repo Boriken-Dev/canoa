@@ -9,7 +9,8 @@
 use core::time::Duration;
 use std::sync::Arc;
 
-use canoa::network::{Network, Secret};
+use batey_net::network::Network;
+use coqui_syshttp::Secret;
 use coqui_syshttp::tls::TlsBuilder;
 use coqui_syshttp::{Environment, Resolver};
 
@@ -23,7 +24,10 @@ pub(super) fn direct() -> Arc<Network> {
         .environment(Environment::from_pairs([("PATH", "x")]))
         .system(false)
         .build();
-    Arc::new(Network::with(resolver, TlsBuilder::default()))
+    Arc::new(canoa::network::with_resolver(
+        resolver,
+        TlsBuilder::default(),
+    ))
 }
 
 pub(super) fn basic(password: &str) -> Auth {

@@ -6,7 +6,7 @@ use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use core::time::Duration;
 use std::sync::Mutex;
 
-use canoa::network::Network;
+use batey_net::network::Network;
 use canoa::reach::HostReach;
 use canoa::sdk::{
     Audio, AudioStream, Capability, LentHttp, OpenRequest, Sdk, SdkInfo, SdkProvider, SpeakChunk,
@@ -162,7 +162,7 @@ fn registry() -> Arc<Registry> {
 }
 
 fn network() -> Arc<Network> {
-    Network::current()
+    canoa::network::current()
 }
 
 fn recording() -> TranscribeRequest {

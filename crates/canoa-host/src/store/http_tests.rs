@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use canoa::network::Network;
+use batey_net::network::Network;
 use canoa::store::InstallTools;
 use coqui_syshttp::tls::TlsBuilder;
 
@@ -156,7 +156,10 @@ fn connection(
 }
 
 fn plain() -> Arc<Network> {
-    Arc::new(Network::with(direct(), TlsBuilder::default()))
+    Arc::new(canoa::network::with_resolver(
+        direct(),
+        TlsBuilder::default(),
+    ))
 }
 
 fn ok(etag: Option<&str>, body: &[u8]) -> Answer {

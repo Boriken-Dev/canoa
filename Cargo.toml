@@ -19,6 +19,7 @@ std_instead_of_alloc = "warn"
 alloc_instead_of_core = "warn"
 
 [workspace.dependencies]
+batey-net = { git = "https://github.com/Boriken-Dev/batey", rev = "23d06d2efc4dfa5041d4d367763d0f15b9286084" }
 # The command line.
 clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "env"] }
 # canoa.cfg: typed through serde, its entries kept in the document's order.

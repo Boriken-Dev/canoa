@@ -12,7 +12,6 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
 use std::thread;
 use std::time::Duration;
 
-use canoa::network::Network;
 use canoa_guacara::Trouble;
 use canoa_guacara::hold::{Held as Answer, HoldAct, HoldPurpose, Holder, Holding};
 use coqui_acp_api::guatiao::Secret;
@@ -150,12 +149,12 @@ pub(super) fn take(
         given_back: Condvar::new(),
     });
     let extends = Arc::clone(&shared);
-    let network = Network::try_current();
+    let network = canoa::network::try_current();
     let claim = Claim(shared);
     thread::Builder::new()
         .name("canoa-hold".to_owned())
         .spawn(move || match network {
-            Some(network) => Network::within(network, || extends.keep()),
+            Some(network) => canoa::network::within(network, || extends.keep()),
             None => extends.keep(),
         })
         .map_err(|error| Trouble::Failed(format!("the hold cannot be kept: {error}")))?;

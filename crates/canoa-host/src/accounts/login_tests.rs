@@ -61,14 +61,14 @@ fn unproxied() -> SpawnSpec {
 }
 
 /// A network whose one proxy, for `https` addresses, has no form as a variable.
-fn with_no_form() -> Arc<canoa::network::Network> {
-    let mut settings = canoa::network::NetworkSettings::default();
-    settings.proxy = canoa::network::ProxyChoice::Each {
+fn with_no_form() -> Arc<batey_net::network::Network> {
+    let mut settings = batey_net::settings::NetworkSettings::default();
+    settings.proxy = batey_net::settings::ProxyChoice::Each {
         http: None,
         https: Some("socks5://socks.test:1080".to_owned()),
         all: None,
     };
-    Arc::new(canoa::network::Network::new(&settings).expect("a network"))
+    Arc::new(canoa::network::from_settings(&settings).expect("a network"))
 }
 
 /// What `spec`'s program prints of its proxy variables, started through `spawner`.
@@ -138,7 +138,7 @@ impl AccountProvider for Printing {
         } else {
             format!(
                 "{:?}",
-                crate::network::program_variables(&canoa::network::Network::current())
+                crate::network::program_variables(&canoa::network::current())
             )
         };
         let mut outcome = LoginOutcome::new("stand-in", Credentials::new());
@@ -468,11 +468,9 @@ fn a_program_that_cannot_be_given_the_accounts_route_is_not_started() {
 /// Nothing but the wrapping gives it to them where the host starts a provider's programs by no starter of its own.
 #[test]
 fn the_programs_of_an_account_with_no_route_leave_by_the_hosts_network_in_force() {
-    use canoa::network::Network;
-
     let dir = Dir::new("started-host-network");
     let config = Config::from_str_in("", &dir.0).expect("parses");
-    let given = Network::within(crate::network::tests::proxied(&dir.0), || {
+    let given = canoa::network::within(crate::network::tests::proxied(&dir.0), || {
         let mut given = started(&config, unproxied());
         given.push(signed_in(&config, &account(None), unproxied()));
         given
@@ -492,14 +490,12 @@ fn the_programs_of_an_account_with_no_route_leave_by_the_hosts_network_in_force(
 
 #[test]
 fn a_host_proxy_with_no_form_refuses_the_program_when_a_route_is_configured_and_only_then() {
-    use canoa::network::Network;
-
     let dir = Dir::new("started-no-form");
     let corp = "[network]\nroute = \"corp\"\n[network.routes.corp]\nprovider = \"manual\"\n\
                 settings = { https_proxy = \"socks5://socks.test:1080\" }\n";
     let named = Config::from_str_in(corp, &dir.0).expect("parses");
     let unnamed = Config::from_str_in("", &dir.0).expect("parses");
-    Network::within(with_no_form(), || {
+    canoa::network::within(with_no_form(), || {
         let mut refused = started(&named, unproxied());
         refused.push(signed_in(&named, &account(None), unproxied()));
         for refused in refused {

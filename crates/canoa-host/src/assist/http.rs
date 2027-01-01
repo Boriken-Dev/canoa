@@ -7,7 +7,7 @@ use core::time::Duration;
 use std::io::Read;
 use std::sync::{Mutex, PoisonError};
 
-use canoa::network::Network;
+use batey_net::network::Network;
 use canoa::sdk::{Auth, BodyChunk, BodyHead, HttpReply, HttpRequest, LentBody, LentHttp};
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 
@@ -263,7 +263,7 @@ mod tests {
             address,
             Auth::bearer(),
             Some("secret".to_owned()),
-            Network::current(),
+            canoa::network::current(),
             Duration::from_secs(5),
         )
     }
@@ -390,7 +390,7 @@ mod tests {
             address,
             info.auth.clone(),
             Some(key.to_owned()),
-            Network::current(),
+            canoa::network::current(),
             Duration::from_secs(10),
         );
         provider

@@ -7,15 +7,16 @@ use alloc::vec::Vec;
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::guatiao::{Bytes, FromValue, ToValue};
 
-use super::{Header, HostReach, HttpReply, HttpRequest};
-use crate::egress::Egress;
+use super::HostReach;
+use batey_net::egress::Egress;
+use batey_net::http::{Header, HttpReply, HttpRequest};
 
 /// An HTTP client over one call's reach. It sends one request per call and never retries; the route, proxy, login and client
-/// certificate are the person's configuration for the scope. A status is a reply (see [`HttpReply::ok`]); only a request that could
-/// not be made is an error, with the word ([`word`](super::word)) at the start of its message.
+/// certificate are the person's configuration for the scope. A status is a reply (see [`HttpReplyExt::ok`]); only a request that could
+/// not be made is an error, with the word ([`word`](batey_net::http::word)) at the start of its message.
 ///
 /// Redirects are not followed unless [`redirects`](Self::redirects) says so, and replies are held whole (at most
-/// [`MAX_REPLY_BYTES`](super::MAX_REPLY_BYTES) unless [`max_reply_bytes`](Self::max_reply_bytes) says otherwise).
+/// [`MAX_REPLY_BYTES`](batey_net::http::MAX_REPLY_BYTES) unless [`max_reply_bytes`](Self::max_reply_bytes) says otherwise).
 ///
 /// ```
 /// use canoa::reach::{NoReach, ReachClient};
@@ -148,9 +149,8 @@ impl<'a> ReachClient<'a> {
     ///
     /// `invalid` for a value that has no JSON form, otherwise as [`get`](Self::get).
     pub fn post_value<T: ToValue>(&self, url: &str, value: &T) -> Result<HttpReply, ProviderError> {
-        let text = crate::typed::to_json(value).map_err(|why| {
-            crate::environment::files::failure(crate::environment::files::word::INVALID, &why)
-        })?;
+        let text = crate::typed::to_json(value)
+            .map_err(|why| batey_net::http::failure(batey_net::http::word::INVALID, &why))?;
         self.post_json(url, &text)
     }
 
@@ -206,43 +206,30 @@ impl<'a> ReachClient<'a> {
     }
 }
 
-impl HttpReply {
+/// Helpers for reading a buffered reply returned by the lent HTTP client.
+pub trait HttpReplyExt: Sized {
     /// Whether the status is 200 to 299.
     #[must_use]
-    pub fn ok(&self) -> bool {
-        (200..300).contains(&self.head.status)
-    }
+    fn ok(&self) -> bool;
 
     /// The first header called `name` (case aside), as the host's reply carried it.
     #[must_use]
-    pub fn header(&self, name: &str) -> Option<&str> {
-        self.head
-            .headers
-            .iter()
-            .find(|each| each.name.eq_ignore_ascii_case(name))
-            .map(|each| each.value.expose().as_str())
-    }
+    fn header(&self, name: &str) -> Option<&str>;
 
     /// The `Content-Type` header.
     #[must_use]
-    pub fn content_type(&self) -> Option<&str> {
-        self.header("content-type")
-    }
+    fn content_type(&self) -> Option<&str>;
 
     /// The body as text, with what is not UTF-8 replaced.
     #[must_use]
-    pub fn text(&self) -> String {
-        String::from_utf8_lossy(&self.body.0).into_owned()
-    }
+    fn text(&self) -> String;
 
     /// The body read as JSON into `T`.
     ///
     /// # Errors
     ///
     /// The member that does not fit, in words.
-    pub fn json<T: FromValue>(&self) -> Result<T, String> {
-        crate::typed::from_json(&self.text())
-    }
+    fn json<T: FromValue>(&self) -> Result<T, String>;
 
     /// The reply itself when its status is 200 to 299, else a `status: <code> <reason>` failure that holds no body (a body may hold what
     /// the server was sent).
@@ -250,11 +237,43 @@ impl HttpReply {
     /// # Errors
     ///
     /// `status: <code> <reason>`.
-    pub fn require_ok(self) -> Result<Self, ProviderError> {
+    fn require_ok(self) -> Result<Self, ProviderError>;
+}
+
+impl HttpReplyExt for HttpReply {
+    fn ok(&self) -> bool {
+        (200..300).contains(&self.head.status)
+    }
+
+    fn header(&self, name: &str) -> Option<&str> {
+        self.head
+            .headers
+            .iter()
+            .find(|each| each.name.eq_ignore_ascii_case(name))
+            .map(|each| each.value.expose().as_str())
+    }
+
+    fn content_type(&self) -> Option<&str> {
+        self.header("content-type")
+    }
+
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.body.0).into_owned()
+    }
+
+    ///
+    ///
+    fn json<T: FromValue>(&self) -> Result<T, String> {
+        crate::typed::from_json(&self.text())
+    }
+
+    ///
+    ///
+    fn require_ok(self) -> Result<Self, ProviderError> {
         if self.ok() {
             Ok(self)
         } else {
-            Err(super::failure(
+            Err(batey_net::http::failure(
                 "status",
                 &alloc::format!("{} {}", self.head.status, self.head.reason),
             ))

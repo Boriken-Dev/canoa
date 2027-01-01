@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, LazyLock};
 
-use canoa::network::{Network, NetworkSettings, ProxyChoice};
+use batey_net::settings::{NetworkSettings, ProxyChoice};
 use canoa::reach::NoReach;
 use canoa::secret_provider::{Keeping, LockState, Named, SecretProvider, Unlocking};
 use canoa_guacara::{GuacaraSecrets, Offered, SWITCHES, built_in, offered};
@@ -469,7 +469,7 @@ fn a_server_is_reached_through_the_network_of_whoever_asks_and_sees_one_device()
     let mut through = NetworkSettings::default();
     through.proxy = ProxyChoice::Proxy(address);
     through.no_proxy = Some(Vec::new());
-    let network = Arc::new(Network::new(&through).expect("a network"));
+    let network = Arc::new(canoa::network::from_settings(&through).expect("a network"));
     let entry = settings(&json!({
         "server": "http://vault.example.test", "allow_http": true, "email": "ana@example.test",
         "password": MARKER, "client_id": "user.1", "client_secret": "key",
@@ -480,7 +480,8 @@ fn a_server_is_reached_through_the_network_of_whoever_asks_and_sees_one_device()
     assert!(!file.exists(), "a check keeps nothing");
     let device = |place: &str| {
         let vault = bitwarden.open(place, Some(&dir.0), &entry).expect("opens");
-        let refused = Network::within(Arc::clone(&network), || vault.names(spawner(), &NoReach));
+        let refused =
+            canoa::network::within(Arc::clone(&network), || vault.names(spawner(), &NoReach));
         let why = refused.expect_err("the sign-in is refused");
         assert!(!why.message().contains(MARKER), "{}", why.message());
         let seen = asked.recv_timeout(Duration::from_secs(10)).expect("asked");
@@ -542,7 +543,7 @@ fn signs_in_with(answer: &'static str) -> (String, Arc<AtomicUsize>) {
 fn what_does_not_finish_the_sign_in_is_sent_once_however_often_the_page_asks() {
     let mut direct = NetworkSettings::default();
     direct.proxy = ProxyChoice::None;
-    let network = Arc::new(Network::new(&direct).expect("a network"));
+    let network = Arc::new(canoa::network::from_settings(&direct).expect("a network"));
     let texts = canoa::texts::in_language("es", canoa_guacara::SPANISH);
     let spanish = canoa::texts::table(&texts, "es").expect("Spanish");
     let is_exact = |text: &str| spanish.contains_key(text);
@@ -571,7 +572,7 @@ fn what_does_not_finish_the_sign_in_is_sent_once_however_often_the_page_asks() {
         }
         let entry = settings(&entry);
         let sign_ins = || count.load(Ordering::SeqCst);
-        Network::within(Arc::clone(&network), || {
+        canoa::network::within(Arc::clone(&network), || {
             for _ in 0..2 {
                 // The host opens the entry anew for each question.
                 let vault = || {

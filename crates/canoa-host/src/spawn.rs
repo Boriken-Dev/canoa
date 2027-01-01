@@ -78,7 +78,7 @@ pub struct Command {
     /// The URLs the program will use, when the caller knows them: a PAC script is asked about these for its proxy variables.
     reaches: Option<Vec<String>>,
     /// The network whose proxy it is given; the process's when `None`.
-    network: Option<alloc::sync::Arc<canoa::network::Network>>,
+    network: Option<alloc::sync::Arc<batey_net::network::Network>>,
     #[cfg(windows)]
     flags: u32,
 }
@@ -210,7 +210,7 @@ impl Command {
     }
 
     /// Gives it the proxy of `network` instead of the process's, when it has none of its own.
-    pub fn network(&mut self, network: alloc::sync::Arc<canoa::network::Network>) -> &mut Self {
+    pub fn network(&mut self, network: alloc::sync::Arc<batey_net::network::Network>) -> &mut Self {
         self.network = Some(network);
         self
     }
@@ -430,10 +430,7 @@ impl Command {
         if self.proxy_is_said() {
             return;
         }
-        let network = self
-            .network
-            .clone()
-            .unwrap_or_else(canoa::network::Network::current);
+        let network = self.network.clone().unwrap_or_else(canoa::network::current);
         let variables = match &self.reaches {
             Some(urls) => crate::network::variables_for(&network, urls),
             None => crate::network::program_variables(&network),
@@ -970,7 +967,7 @@ mod tests {
             command.env_remove(name);
             command.env_remove(name.to_ascii_uppercase());
         }
-        command.network(alloc::sync::Arc::new(canoa::network::Network::refused(
+        command.network(alloc::sync::Arc::new(batey_net::network::Network::refused(
             "the route did not open",
         )));
         let said = command.output().expect("the program runs");

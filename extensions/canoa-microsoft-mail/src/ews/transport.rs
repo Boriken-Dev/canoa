@@ -13,7 +13,8 @@ use core::time::Duration;
 use std::io::ErrorKind;
 use std::sync::Arc;
 
-use canoa::network::{Network, OriginAuth, Secret};
+use batey_net::network::{Network, OriginAuth};
+use coqui_syshttp::Secret;
 use data_encoding::BASE64;
 use ureq::http::Request;
 use url::Url;

@@ -573,6 +573,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "batey-net"
+version = "0.0.0-alpha.0"
+source = "git+https://github.com/Boriken-Dev/batey?rev=23d06d2efc4dfa5041d4d367763d0f15b9286084#23d06d2efc4dfa5041d4d367763d0f15b9286084"
+dependencies = [
+ "coqui-syshttp",
+ "data-encoding",
+ "flate2",
+ "guatiao",
+ "guatiao-intake",
+ "rustls",
+ "tracing",
+ "ureq",
+ "url",
+]
+
+[[package]]
 name = "bcrypt-pbkdf"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1168,6 +1184,7 @@ name = "canoa"
 version = "0.0.0-alpha.0"
 dependencies = [
  "agentic-host",
+ "batey-net",
  "canoa",
  "coqui-acp",
  "coqui-acp-api",
@@ -1299,6 +1316,7 @@ dependencies = [
 name = "canoa-containers"
 version = "0.0.0-alpha.0"
 dependencies = [
+ "batey-net",
  "canoa",
  "coqui-acp-api",
  "data-encoding",
@@ -1352,6 +1370,7 @@ dependencies = [
 name = "canoa-forge"
 version = "0.0.0-alpha.0"
 dependencies = [
+ "batey-net",
  "canoa",
  "coqui-acp-api",
  "guatiao",
@@ -1364,6 +1383,7 @@ dependencies = [
 name = "canoa-foundry"
 version = "0.0.0-alpha.0"
 dependencies = [
+ "batey-net",
  "canoa",
  "coqui-acp-api",
  "coqui-acp-harness",
@@ -1405,6 +1425,7 @@ dependencies = [
 name = "canoa-guacara"
 version = "0.0.0-alpha.0"
 dependencies = [
+ "batey-net",
  "canoa",
  "coqui-acp-api",
  "coqui-acp-harness",
@@ -1426,6 +1447,7 @@ dependencies = [
  "agentic-peer",
  "anycfg",
  "async-trait",
+ "batey-net",
  "cabuya",
  "canoa",
  "canoa-agentic-host",
@@ -1562,6 +1584,7 @@ dependencies = [
 name = "canoa-huggingface"
 version = "0.0.0-alpha.0"
 dependencies = [
+ "batey-net",
  "canoa",
  "coqui-acp-api",
  "guatiao",
@@ -1573,6 +1596,7 @@ dependencies = [
 name = "canoa-kb"
 version = "0.0.0-alpha.0"
 dependencies = [
+ "batey-net",
  "canoa",
  "coqui-acp-api",
  "coqui-aos",
@@ -1605,6 +1629,7 @@ dependencies = [
  "canoa",
  "canoa-microsoft-mail",
  "coqui-acp-api",
+ "coqui-syshttp",
  "data-encoding",
  "guatiao",
  "guatiao-intake",
@@ -1632,6 +1657,7 @@ dependencies = [
 name = "canoa-microsoft-mail"
 version = "0.0.0-alpha.0"
 dependencies = [
+ "batey-net",
  "canoa",
  "canoa-mail",
  "coqui-acp-api",
@@ -1652,6 +1678,7 @@ dependencies = [
 name = "canoa-node"
 version = "0.0.0-alpha.0"
 dependencies = [
+ "batey-net",
  "canoa",
  "coqui-acp-api",
  "data-encoding",
@@ -1667,6 +1694,7 @@ dependencies = [
 name = "canoa-ntfy"
 version = "0.0.0-alpha.0"
 dependencies = [
+ "batey-net",
  "canoa",
  "coqui-acp-api",
  "guatiao",

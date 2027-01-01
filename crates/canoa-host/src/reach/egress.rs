@@ -17,14 +17,15 @@
 
 use std::sync::Arc;
 
-use canoa::egress::{Egress, EgressInfo};
+use batey_net::egress::{Egress, EgressInfo};
+use batey_net::exchange::OwnGate;
+use batey_net::http::{self, HttpReply, HttpRequest, ReachExchange};
+use batey_net::network::Network;
 use canoa::environment::files::{self, word};
-use canoa::network::Network;
-use canoa::reach::{self as kind, HttpReply, HttpRequest, ReachExchange};
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 
 use super::track::Shared;
-use super::{Reach, exchange, http, smallest};
+use super::{Reach, exchange, fetch, smallest};
 use crate::network::routes;
 
 /// The scope as the routes' `share_with` names it: `host`, `account:NAME` or `session:ID`.
@@ -51,7 +52,7 @@ struct Handle {
     network: Arc<Network>,
     shared: Arc<Shared>,
     max_buffered: u64,
-    origins: Option<Arc<http::AccountOrigins>>,
+    gate: Option<OwnGate>,
     /// The lease of a route the scope was granted, held for the length of the call.
     _hold: Option<routes::Hold>,
 }
@@ -65,10 +66,10 @@ impl Egress for Handle {
     fn fetch(&self, request: HttpRequest) -> Result<HttpReply, ProviderError> {
         self.shared.live()?;
         let limit = smallest(
-            request.max_reply_bytes.unwrap_or(kind::MAX_REPLY_BYTES),
+            request.max_reply_bytes.unwrap_or(http::MAX_REPLY_BYTES),
             self.max_buffered,
         );
-        http::fetch(&self.network, request, limit, self.origins.as_deref())
+        fetch(&self.network, request, limit, self.gate.as_ref())
     }
 
     fn begin(&self, request: HttpRequest) -> Result<Object<dyn ReachExchange>, ProviderError> {
@@ -79,7 +80,7 @@ impl Egress for Handle {
             Arc::clone(&self.network),
             request,
             slot,
-            self.origins.clone(),
+            self.gate.clone(),
         )
     }
 }
@@ -104,7 +105,7 @@ impl Reach {
             (info, self.network()?, None)
         } else {
             let resolved = routes::resolve(Some(id), &key)
-                .map_err(|why| kind::failure(kind::word::ROUTE, &why))?;
+                .map_err(|why| http::failure(http::word::ROUTE, &why))?;
             let provider = routes::provider_of(id).unwrap_or_default();
             let info = EgressInfo::new(id, id, format!("the route {id}, made by {provider}"));
             (info, resolved.network, resolved.hold)
@@ -114,7 +115,7 @@ impl Reach {
             network,
             shared: Arc::clone(&self.shared),
             max_buffered: self.limits.max_buffered_bytes,
-            origins: self.origins.clone(),
+            gate: self.gate.clone(),
             _hold: hold,
         }
         .into_object())

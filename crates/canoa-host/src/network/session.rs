@@ -3,7 +3,7 @@
 //!
 //! A route that follows the system or a PAC script, several rules, or a client certificate run a proxy on the loopback address (a
 //! single proxy route is given to the programs as it is, and a direct one is `NO_PROXY=*`). A program that understands only a plain
-//! proxy then behaves as the system does: each connection it asks for is sent through the [`canoa::network::Network`] of the route that
+//! proxy then behaves as the system does: each connection it asks for is sent through the [`batey_net::network::Network`] of the route that
 //! carries its destination, which chooses the proxy by the system's settings or the PAC script per destination, logs in to it (Basic,
 //! Negotiate, NTLM) and carries it through a CONNECT tunnel. Hosts on
 //! the bypass list go direct. Only a program that has the proxy's secret may use it: the address handed to the session's programs
@@ -32,10 +32,8 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use canoa::network::{
-    BypassRules, ClientCertificate, Connection, Dialect, Network, NetworkSettings, ProxyChoice,
-    SecureConnection,
-};
+use batey_net::network::{BypassRules, Connection, Dialect, Network, SecureConnection};
+use batey_net::settings::{ClientCertificate, NetworkSettings, ProxyChoice};
 use canoa::profile_item::{ClientCertificateHost, HostPattern, RouteEffect};
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 
@@ -422,7 +420,8 @@ fn start_over(
     } else {
         let mut settings = resolved.settings.clone();
         settings.no_proxy = Some(effect.bypass.clone());
-        let copy = Arc::new(Network::new(&settings).map_err(|error| error.to_string())?);
+        let copy =
+            Arc::new(canoa::network::from_settings(&settings).map_err(|error| error.to_string())?);
         if let Some(revocation) = &resolved.revocation {
             revocation.watch(&copy);
         }

@@ -11,8 +11,8 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
+use batey_net::network::Network;
 use canoa::connection_layer::knowledge::{KnowledgeModels, ModelOperation};
-use canoa::network::Network;
 use canoa::sdk::{ChatRequest, RerankRequest};
 
 /// How long an ordering is remembered, so the same search from two sessions asks once.

@@ -308,11 +308,9 @@ impl SpeechOutput for EndpointSay {
             .timeout_recv_response(Some(wait))
             .timeout_recv_body(Some(Duration::from_secs(BODY_SECONDS)))
             .build();
-        let agent = crate::network::Network::current()
-            .agent(config)
-            .map_err(|error| {
-                internal(alloc::format!("the endpoint could not be reached: {error}"))
-            })?;
+        let agent = crate::network::current().agent(config).map_err(|error| {
+            internal(alloc::format!("the endpoint could not be reached: {error}"))
+        })?;
         let mut call = agent
             .post(&settings.url)
             .header("Content-Type", "application/json");

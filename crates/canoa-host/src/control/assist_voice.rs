@@ -12,7 +12,7 @@
 
 use std::time::Duration;
 
-use canoa::network::Network;
+use batey_net::network::Network;
 use canoa::sdk::{Audio, SpeakRequest, TranscribeRequest};
 use coqui_acp_api::guatiao::FromValue;
 use serde::Serialize;
@@ -139,7 +139,7 @@ pub(super) fn call(
         Some(live) => live.fresh(&config, from, stores),
         None => Assist::of(&config, from),
     };
-    let network = Network::current();
+    let network = canoa::network::current();
     let outcome = match method {
         "assist/transcribe" => transcribe(&assist, &network, params),
         "assist/speak" => speak(&assist, &network, streams, caller, params),

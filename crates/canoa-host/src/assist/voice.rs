@@ -9,7 +9,7 @@
 use alloc::sync::Arc;
 use core::time::Duration;
 
-use canoa::network::Network;
+use batey_net::network::Network;
 use canoa::sdk::{Audio, SpeakReply, SpeakRequest, TranscribeReply, TranscribeRequest};
 use canoa::speech::output::{READ_TIMED_OUT, SayRequest, SpeechOutput, SpeechUtterance};
 use canoa::speech::{AudioFormat, OpenRequest, PCM_S16LE, SpeechProvider};

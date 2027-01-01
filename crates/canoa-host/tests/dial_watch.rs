@@ -12,12 +12,12 @@ use std::io::{Read as _, Write as _};
 use std::net::TcpStream;
 use std::process::Command;
 
-use canoa::network::{Network, guard};
+use canoa::network::guard;
 
 /// Asks for `port` of an address kept for documentation, which is no machine's.
 fn dial(port: u16) -> Result<(), String> {
     support::memory_credentials();
-    let agent = Network::current()
+    let agent = canoa::network::current()
         .agent(ureq::Agent::config_builder().build())
         .map_err(|error| error.to_string())?;
     agent

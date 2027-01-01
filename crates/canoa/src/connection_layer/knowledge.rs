@@ -14,8 +14,8 @@ use std::path::PathBuf;
 use coqui_aos::{Document, OverlayTree};
 
 use crate::kb_provider::{KbDocument, KbHits, KbProviderInfo, KbReadRequest, KbSearchRequest};
-use crate::network::Network;
 use crate::sdk::{ChatReply, ChatRequest, EmbedReply, EmbedRequest, RerankReply, RerankRequest};
+use batey_net::network::Network;
 
 /// An installed overlay as one connection applies it.
 #[derive(Clone, Debug)]

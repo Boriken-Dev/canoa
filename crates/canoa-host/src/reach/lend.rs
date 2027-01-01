@@ -5,7 +5,7 @@
 
 use std::sync::{Arc, PoisonError, RwLock};
 
-use canoa::network::Network;
+use batey_net::network::Network;
 
 use super::Reach;
 use crate::config::{Config, ReachConfig};

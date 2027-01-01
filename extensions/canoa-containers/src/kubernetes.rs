@@ -359,7 +359,7 @@ fn connect_under(
             crate::tls::network_of_pem(ca_pem.as_deref(), held)?
         } else {
             Some(alloc::sync::Arc::new(
-                canoa::network::Network::unverified(held).map_err(|error| error.to_string())?,
+                canoa::network::without_verification(held).map_err(|error| error.to_string())?,
             ))
         };
         if let Some(network) = network {

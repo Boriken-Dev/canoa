@@ -119,7 +119,7 @@ pub trait CanoaAccountProvider: Send + Sync {
 /// A coqui-acp account provider as [`CanoaAccountProvider`]: every call is passed on and the reach is dropped.
 ///
 /// The provider's requests are made by coqui-acp's own client, which the host reaches by running the call on the account's network
-/// (`Network::within`), so a provider of coqui-acp's kind needs no copy of its code to be offered as Canoa's.
+/// (`crate::network::within`), so a provider of coqui-acp's kind needs no copy of its code to be offered as Canoa's.
 pub struct Adapted {
     inner: Arc<dyn AccountProvider>,
 }

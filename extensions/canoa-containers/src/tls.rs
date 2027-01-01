@@ -3,7 +3,7 @@
 use alloc::sync::Arc;
 use std::path::Path;
 
-use canoa::network::Network;
+use batey_net::network::Network;
 
 fn read(setting: &str, path: &str) -> Result<Vec<u8>, String> {
     if !Path::new(path).is_absolute() {
@@ -45,7 +45,7 @@ pub fn network(
             Some((chain, key))
         }
     };
-    Network::pinned(
+    canoa::network::with_pinned_trust(
         ca.as_deref(),
         client.as_ref().map(|(chain, key)| (&chain[..], &key[..])),
     )
@@ -65,7 +65,7 @@ pub fn network_of_pem(
     if ca.is_none() && client.is_none() {
         return Ok(None);
     }
-    Network::pinned(ca, client)
+    canoa::network::with_pinned_trust(ca, client)
         .map(|network| Some(Arc::new(network)))
         .map_err(|error| error.to_string())
 }

@@ -2,7 +2,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::thread::{self, JoinHandle};
 
-use canoa::network::{NetworkSettings, ProxyChoice};
+use batey_net::settings::{NetworkSettings, ProxyChoice};
 
 use super::*;
 
@@ -53,7 +53,7 @@ fn serve(replies: Vec<(&'static str, u16, String, String)>) -> (Url, JoinHandle<
 fn read(target: &Target) -> Read {
     let mut settings = NetworkSettings::default();
     settings.proxy = ProxyChoice::None;
-    Read::new(&Network::new(&settings).unwrap(), target).unwrap()
+    Read::new(&canoa::network::from_settings(&settings).unwrap(), target).unwrap()
 }
 
 #[test]

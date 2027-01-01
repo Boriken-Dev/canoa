@@ -129,7 +129,7 @@ struct UnlockRow {
 
 impl UnlockRow {
     fn of(
-        info: &canoa::network_route::RouteInfo,
+        info: &batey_net::route::RouteInfo,
         unlocked: &dyn Fn(&str) -> bool,
         name: &str,
     ) -> Option<Self> {
@@ -634,7 +634,9 @@ pub(super) fn test(config: &Config, params: &Value) -> Result<Value, Refusal> {
 pub(super) fn test_over(
     config: &Config,
     params: &Value,
-    open: &dyn Fn(&str) -> Result<std::sync::Arc<canoa::network::Network>, routes::RouteFailure>,
+    open: &dyn Fn(
+        &str,
+    ) -> Result<std::sync::Arc<batey_net::network::Network>, routes::RouteFailure>,
 ) -> Result<Value, Refusal> {
     let TestParams { name, url } = read("routes/test", params)?;
     let name = name.as_str();
@@ -677,7 +679,7 @@ pub(super) fn test_over(
                 found
                     .iter()
                     .map(|route| match route {
-                        canoa::network::ProxyRoute::Proxy(proxy) => proxy.to_string(),
+                        batey_net::network::ProxyRoute::Proxy(proxy) => proxy.to_string(),
                         _ => "direct".to_owned(),
                     })
                     .collect(),

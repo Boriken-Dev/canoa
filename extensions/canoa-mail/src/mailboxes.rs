@@ -15,11 +15,11 @@ use crate::mail_backend::{
     BackendInfo, Change, Draft, Folder, MailBackend, MailError, Mailbox, Message, OpenMailbox,
     Page, PreparedAccount, Query, Summary, ValidateRequest,
 };
-use canoa::network::Secret as AccountSecret;
 use canoa::session_service::ServiceHost;
 use coqui_acp_api::guatiao::Secret;
 use coqui_acp_api::guatiao::library::kind::Kind;
 use coqui_acp_api::guatiao::library::{Object, ProviderError, Registry};
+use coqui_syshttp::Secret as AccountSecret;
 use serde_json::{Map, Value};
 
 use crate::config::{MailAccount, MailConfig};

@@ -10,6 +10,7 @@ readme = "README.md"
 publish = false
 
 [dependencies]
+batey-net = { workspace = true, features = ["client"] }
 canoa = { workspace = true, features = ["content", "network"] }
 coqui-acp-api.workspace = true
 guatiao.workspace = true

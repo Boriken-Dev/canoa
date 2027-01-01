@@ -16,11 +16,11 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
 
+use batey_net::settings::NetworkSettings;
 use canoa::connection_layer::knowledge::{
     KbConfig, KbEmbedder, KbRanker, KbSearch, Knowledge, KnowledgeCaller, KnowledgeSource as Source,
 };
 use canoa::kb_provider::{KbDocument, KbHit, KbHits, KbProviderInfo};
-use canoa::network::{Network, NetworkSettings};
 use coqui_aos::OverlayTree;
 use serde_json::{Value, json};
 
@@ -858,7 +858,8 @@ fn the_model_that_orders_passages_is_reached_through_the_network_the_connections
     let scratch = Scratch::new();
     let (models, _asked) = chat_models();
     let hub = hub_over(&scratch.0, &ranker_config(30), Arc::clone(&models));
-    let network = Arc::new(Network::new(&NetworkSettings::default()).expect("a network"));
+    let network =
+        Arc::new(canoa::network::from_settings(&NetworkSettings::default()).expect("a network"));
     let link = hub
         .for_connection(
             &Knowledge::new(
@@ -885,17 +886,16 @@ fn the_model_that_orders_passages_is_reached_through_the_network_the_connections
     // Another query, since an ordering already made is remembered whoever asked.
     let _ = searched(&url, &token, "cargo test", "llm");
     let carried = models.networks.lock().unwrap();
-    assert!(
-        carried.last().is_some_and(
-            |last| Arc::ptr_eq(last, &Network::current()) && !Arc::ptr_eq(last, &network)
-        )
-    );
+    assert!(carried.last().is_some_and(
+        |last| Arc::ptr_eq(last, &canoa::network::current()) && !Arc::ptr_eq(last, &network)
+    ));
 }
 
 #[test]
 fn a_query_is_embedded_through_the_network_the_connections_profile_chose() {
     let models = hashed_models();
-    let network = Arc::new(Network::new(&NetworkSettings::default()).expect("a network"));
+    let network =
+        Arc::new(canoa::network::from_settings(&NetworkSettings::default()).expect("a network"));
     let through = embedder::AssistEmbedder::new(
         Arc::clone(&models) as Arc<dyn canoa::connection_layer::knowledge::KnowledgeModels>,
         "stub",

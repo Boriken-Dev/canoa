@@ -14,6 +14,7 @@ exclude = [".*", "*.local.*"]
 publish = false
 
 [dependencies]
+batey-net = { workspace = true, features = ["client"] }
 canoa = { workspace = true, features = ["connection-layer", "loopback"] }
 coqui-acp-api = { workspace = true, features = ["rpc"] }
 coqui-aos = { workspace = true, features = ["index", "embeddings"] }

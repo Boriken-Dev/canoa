@@ -14,7 +14,6 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use canoa::network::Network;
 use serde_json::Value;
 
 use crate::{Cancel, Engine, EngineError, ModelInfo, is_cut_tool_call, running_endpoint};
@@ -70,7 +69,7 @@ fn new_agent(base: &str, answer: Duration) -> Result<(ureq::Agent, bool), Engine
         .http_status_as_error(false)
         .timeout_global(Some(answer))
         .build();
-    let network = Network::current();
+    let network = canoa::network::current();
     let secure = base
         .get(..6)
         .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https:"));

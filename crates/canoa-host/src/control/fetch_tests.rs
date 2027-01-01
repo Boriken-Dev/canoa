@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use canoa::network::Network;
+use batey_net::network::Network;
 use data_encoding::BASE64;
 
 use super::overlays_tests::ask;
@@ -48,7 +48,8 @@ fn a_request_goes_through_the_proxy_with_its_login_and_the_answer_comes_back() {
 #[test]
 fn a_proxy_that_refuses_the_login_leaves_the_request_without_an_answer() {
     let world = world("net-fetch-refused", &["host.example.test"], b"never");
-    let network = Arc::new(Network::new(&settings(&world, "wrong")).expect("a network"));
+    let network =
+        Arc::new(canoa::network::from_settings(&settings(&world, "wrong")).expect("a network"));
     let control = control(network);
     let answer = ask(
         &control,

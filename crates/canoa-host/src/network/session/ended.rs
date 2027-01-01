@@ -16,7 +16,8 @@ use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
 
-use canoa::network::{BypassRules, ClientCertificate, Network, NetworkSettings, ProxyChoice};
+use batey_net::network::{BypassRules, Network};
+use batey_net::settings::{ClientCertificate, NetworkSettings, ProxyChoice};
 use canoa::profile_item::{ClientCertificateHost, RouteEffect};
 use coqui_syshttp::tls::{ClientCertificates, Identity, Selector, TlsBuilder, Trust};
 use rustls::pki_types::pem::PemObject as _;
@@ -102,7 +103,7 @@ fn with_file(ca: &Ca, client: &Leaf, dir: &Dir) -> Arc<Network> {
     settings.proxy = ProxyChoice::None;
     settings.ca_file = Some(roots);
     settings.client_certificate = ClientCertificate::File(identity);
-    Arc::new(Network::new(&settings).expect("a network"))
+    Arc::new(canoa::network::from_settings(&settings).expect("a network"))
 }
 
 fn named(hosts: &[&str]) -> Vec<String> {
@@ -182,7 +183,7 @@ fn a_destination_the_profile_names_gets_the_keystores_certificate_the_origin_nam
         .client_certificates(ClientCertificates::Selector(Arc::new(selector)));
     let session_ca = authority_for(&["*.localhost", "other.example.test"]);
     let proxy = Middleman::start(
-        Arc::new(Network::with(direct(), tls)),
+        Arc::new(canoa::network::with_resolver(direct(), tls)),
         BypassRules::none(),
         TOKEN,
         naming(&["*.localhost", "other.example.test"], &session_ca),
@@ -214,7 +215,7 @@ fn an_origin_that_wants_a_certificate_the_person_has_none_for_never_sees_one_nor
     settings.client_certificate = ClientCertificate::None;
     let session_ca = authority_for(&["localhost"]);
     let proxy = Middleman::start(
-        Arc::new(Network::new(&settings).expect("a network")),
+        Arc::new(canoa::network::from_settings(&settings).expect("a network")),
         BypassRules::none(),
         TOKEN,
         naming(&["localhost"], &session_ca),
@@ -243,7 +244,7 @@ fn an_origin_the_networks_trust_does_not_vouch_for_is_never_reached_and_gets_no_
     settings.proxy = ProxyChoice::None;
     let session_ca = authority_for(&["localhost"]);
     let proxy = Middleman::start(
-        Arc::new(Network::new(&settings).expect("a network")),
+        Arc::new(canoa::network::from_settings(&settings).expect("a network")),
         BypassRules::none(),
         TOKEN,
         naming(&["localhost"], &session_ca),
@@ -614,7 +615,11 @@ fn two_identities(ca: &Ca) -> (Arc<Network>, Identity, Identity) {
     let tls = TlsBuilder::default()
         .trust(Trust::Roots(vec![ca.der()]))
         .client_certificates(ClientCertificates::Selector(Arc::new(selector)));
-    (Arc::new(Network::with(direct(), tls)), alice, bob)
+    (
+        Arc::new(canoa::network::with_resolver(direct(), tls)),
+        alice,
+        bob,
+    )
 }
 
 fn thumbprint(identity: &Identity) -> String {
@@ -866,7 +871,7 @@ fn sessions_whose_proxy_settings_are_equal_share_one_proxy_and_its_secret_and_di
 
 fn running_proxy() -> Result<super::Running, String> {
     let token = coqui_access_kit::secret::identifier()?;
-    let network = Network::current();
+    let network = canoa::network::current();
     let proxy = Middleman::start(Arc::clone(&network), BypassRules::none(), &token, None)
         .map_err(|error| error.to_string())?;
     Ok(super::Running {
@@ -883,7 +888,7 @@ fn a_proxy_no_session_uses_is_kept_for_the_idle_time_for_the_next_session_and_th
     registry.set_idle(std::time::Duration::from_secs(2));
     let mut asked = RouteEffect::new();
     asked.bypass = vec!["idle.example.test".to_owned()];
-    let key = super::ProxyKey::of(&asked, &[], &asked.intercept, &Network::current());
+    let key = super::ProxyKey::of(&asked, &[], &asked.intercept, &canoa::network::current());
     let first = registry.acquire(key.clone(), running_proxy).expect("made");
     let address = first.running.proxy.addr;
     drop(first);
@@ -941,7 +946,7 @@ fn an_account_route_with_trust_settings_applies_them_only_to_the_accounts_declar
     let mut host_settings = NetworkSettings::default();
     host_settings.proxy = ProxyChoice::None;
     host_settings.client_certificate = ClientCertificate::None;
-    let host_network = Arc::new(Network::new(&host_settings).expect("host"));
+    let host_network = Arc::new(canoa::network::from_settings(&host_settings).expect("host"));
 
     let private = Dir::new("account-trust-private");
     let extra = super::Extra {

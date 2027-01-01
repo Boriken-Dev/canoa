@@ -156,7 +156,7 @@ fn opening_the_store_reaches_a_publisher_once_and_costs_no_body_when_it_has_not_
     registry
         .register_local("reads-library", library)
         .expect("registered");
-    let network = Arc::new(canoa::network::Network::with(
+    let network = Arc::new(canoa::network::with_resolver(
         crate::network::tests::direct(),
         TlsBuilder::default(),
     ));

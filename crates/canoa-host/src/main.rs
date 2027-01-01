@@ -108,7 +108,7 @@ fn main() -> ExitCode {
         Cli::exit_with_command_help();
     }
     // A person runs this program: no test guard unless the environment says it is a test's.
-    canoa::network::Network::run_as_program();
+    canoa::network::run_as_program();
     canoa_host::bundle_js!();
     let ansi = std::io::stderr().is_terminal()
         && std::env::var_os("NO_COLOR").is_none_or(|value| value.is_empty());

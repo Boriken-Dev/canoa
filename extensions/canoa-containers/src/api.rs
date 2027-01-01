@@ -14,7 +14,7 @@ use std::net::{TcpStream, ToSocketAddrs as _};
 use std::path::PathBuf;
 use std::time::Instant;
 
-use canoa::network::Network;
+use batey_net::network::Network;
 
 use serde_json::Value;
 
@@ -451,7 +451,7 @@ impl Api {
             .http_status_as_error(false)
             .timeout_global(Some(self.timeout))
             .build();
-        let network = self.network.clone().unwrap_or_else(Network::current);
+        let network = self.network.clone().unwrap_or_else(canoa::network::current);
         let agent = network
             .agent(config)
             .map_err(|error| ApiError::Unreachable(error.to_string()))?;

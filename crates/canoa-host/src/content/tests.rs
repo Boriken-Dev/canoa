@@ -504,7 +504,7 @@ fn the_command_generator_answers_with_what_the_program_prints_and_says_why_it_fa
 }
 
 fn plain_fetching() -> Fetching {
-    let network = Arc::new(canoa::network::Network::with(
+    let network = Arc::new(canoa::network::with_resolver(
         crate::network::tests::direct(),
         coqui_syshttp::tls::TlsBuilder::default(),
     ));

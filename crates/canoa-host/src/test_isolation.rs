@@ -16,7 +16,7 @@
 //! `NO_PROXY` naming loopback. A request to a loopback address goes straight to it, as before; one to any other address reaches
 //! the proxy, which names the address (and the test, when it can be known) on standard error and aborts the process, so a test
 //! that dials out fails, loudly, instead of spending a real account's quota or passing on the network. The proxy is
-//! `canoa::network::guard`'s, which also holds for every `canoa::network::Network` whichever of the network and this call came
+//! `canoa::network::guard`'s, which also holds for every `batey_net::network::Network` whichever of the network and this call came
 //! first: a network does not read these variables. A client that ignores them and does not use a `Network` (a raw socket, a client
 //! built with its own proxy setting) is not covered; see that module.
 //!

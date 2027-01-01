@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use canoa::network::Network;
+use batey_net::network::Network;
 use serde_json::{Value, json};
 
 /// The certificates of the network the host presents them from.
@@ -34,7 +34,7 @@ impl ClientCertificates {
     /// the Unix epoch; `source` says where it is held (the operating system's keystore, a PKCS#11 token, or the file
     /// a route's `client_certificate` names).
     pub(crate) fn list(&self) -> Value {
-        let network = self.network.clone().unwrap_or_else(Network::current);
+        let network = self.network.clone().unwrap_or_else(canoa::network::current);
         let certificates: Vec<Value> = network
             .client_identities()
             .into_iter()

@@ -5,11 +5,12 @@
     reason = "a test fixture names what it uses from std"
 )]
 
-use canoa::network_route::{
+use batey_net::http::HttpRequest;
+use batey_net::route::{
     Checked, LeaseStatus, LeaseVariable, NetworkRoute, OpenRequest, Reach, RouteInfo, RouteLease,
     Trust, Urls,
 };
-use canoa::reach::{HostReach, HttpRequest};
+use canoa::reach::HostReach;
 use canoa::secret_provider::{
     Held, Keeping, Lock, Named, Names, ProviderInfo, SecretProvider, Unlocking,
 };

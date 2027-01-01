@@ -556,7 +556,7 @@ fn an_approver_is_lent_a_reach_of_the_session_the_request_is_about() {
     assert_eq!(kept[0].route, "the host's route");
 
     // A connection whose profile chose a network for its sessions: requests leave by it.
-    let own = canoa::network::Network::current();
+    let own = canoa::network::current();
     let chain = Chain::of(
         vec![(
             entry("scoped"),

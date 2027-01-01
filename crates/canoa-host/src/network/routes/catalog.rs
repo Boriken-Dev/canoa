@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use canoa::network_route::{NetworkRoute, RouteInfo};
+use batey_net::route::{NetworkRoute, RouteInfo};
 use coqui_acp_api::guatiao::library::Registry;
 use serde_json::Value;
 

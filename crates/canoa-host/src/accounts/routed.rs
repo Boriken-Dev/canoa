@@ -1,7 +1,7 @@
 //! An account provider whose calls for an account leave by that account's network route.
 //!
-//! A provider reaches the network through [`Network::current`]; it never names a route and never sees one. The host runs each call
-//! that names an account with that account's network as this thread's own ([`Network::within`]), so what the provider asks of the
+//! A provider reaches the network through [`canoa::network::current`]; it never names a route and never sees one. The host runs each call
+//! that names an account with that account's network as this thread's own ([`canoa::network::within`]), so what the provider asks of the
 //! service leaves by the route the person attached to the account, and by the host's when it has none. The programs the provider
 //! starts, from any thread, are given that route too. A route that does not open refuses the call with the route's words: the
 //! account's traffic never leaves by a path the person did not name.
@@ -142,13 +142,11 @@ mod tests {
     use coqui_acp_api::guatiao::library::Object;
     use coqui_acp_harness::LocalSpawner;
 
-    use canoa::network::Network;
-
     use super::*;
     use crate::accounts::NoAccounts;
     use crate::network::routes::{FailureKind, RouteFailure};
 
-    /// A provider that says which network it was asked on: the address of the one `Network::current()` answered when it listed models.
+    /// A provider that says which network it was asked on: the address of the one `canoa::network::current()` answered when it listed models.
     struct Asking {
         seen: Mutex<Vec<usize>>,
     }
@@ -209,7 +207,7 @@ mod tests {
             self.seen
                 .lock()
                 .expect("a lock")
-                .push(Arc::as_ptr(&Network::current()) as usize);
+                .push(Arc::as_ptr(&canoa::network::current()) as usize);
             Ok(ModelListing::unknown("a stand-in"))
         }
         fn signed_in(&self, _: SignedInQuery) -> Result<SignedInCheck, ProviderError> {
@@ -230,7 +228,7 @@ mod tests {
 
     #[test]
     fn an_accounts_calls_run_on_its_route_and_another_accounts_on_the_hosts() {
-        let route = Arc::new(Network::system());
+        let route = Arc::new(canoa::network::system());
         let held = Arc::clone(&route);
         let inner = Arc::new(Asking {
             seen: Mutex::new(Vec::new()),
@@ -251,7 +249,7 @@ mod tests {
         assert_eq!(seen[0], Arc::as_ptr(&route) as usize, "the account's route");
         assert_eq!(
             seen[1],
-            Arc::as_ptr(&Network::current()) as usize,
+            Arc::as_ptr(&canoa::network::current()) as usize,
             "the host's route"
         );
         assert_ne!(seen[0], seen[1]);
@@ -283,14 +281,16 @@ mod tests {
 
     #[test]
     fn within_makes_a_network_this_threads_own_and_gives_it_back() {
-        let other = Arc::new(Network::system());
-        let before = Network::current();
-        let seen = Network::within(Arc::clone(&other), || Arc::as_ptr(&Network::current()));
+        let other = Arc::new(canoa::network::system());
+        let before = canoa::network::current();
+        let seen = canoa::network::within(Arc::clone(&other), || {
+            Arc::as_ptr(&canoa::network::current())
+        });
         assert_eq!(seen, Arc::as_ptr(&other));
-        assert!(Arc::ptr_eq(&Network::current(), &before));
+        assert!(Arc::ptr_eq(&canoa::network::current(), &before));
         // A thread the call starts has the process's network.
-        let from_thread = Network::within(Arc::clone(&other), || {
-            std::thread::spawn(|| Arc::as_ptr(&Network::current()) as usize)
+        let from_thread = canoa::network::within(Arc::clone(&other), || {
+            std::thread::spawn(|| Arc::as_ptr(&canoa::network::current()) as usize)
                 .join()
                 .expect("a thread")
         });

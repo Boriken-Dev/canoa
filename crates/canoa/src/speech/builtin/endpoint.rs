@@ -267,7 +267,7 @@ impl Recording {
                 self.settings.timeout_seconds,
             ))))
             .build();
-        crate::network::Network::current()
+        crate::network::current()
             .agent(config)
             .map_err(|error| internal(alloc::format!("the endpoint could not be reached: {error}")))
     }

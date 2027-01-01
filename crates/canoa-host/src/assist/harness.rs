@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use canoa::network::Network;
+use batey_net::network::Network;
 use canoa::sdk::{ChatReply, ChatRequest, capability};
 use coqui_acp_api::{CapabilitiesSource, ModelInfo, ModelListing};
 use serde_json::{Value, json};

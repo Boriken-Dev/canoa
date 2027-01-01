@@ -12,7 +12,7 @@ use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use canoa::network::{GitTls, Network};
+use canoa::network::GitTls;
 
 use crate::profile::full_commit_id;
 use crate::spawn::{Command, Stdio};
@@ -459,8 +459,13 @@ impl Overlays {
         // Git reaches the network as everything else here does: the system's proxy for the remote it is asked about (as variables,
         // which a person's own `http.proxy` still overrides) and, on Windows, the operating system's TLS library, so the system's
         // certificate store and client certificates are used.
-        let network = self.network.clone().unwrap_or_else(Network::current);
-        if cfg!(windows) && network.git_tls() == GitTls::System {
+        let (network, git_tls) = self
+            .network
+            .as_ref()
+            .map_or_else(canoa::network::current_with_git_tls, |network| {
+                (std::sync::Arc::clone(network), GitTls::System)
+            });
+        if cfg!(windows) && git_tls == GitTls::System {
             command.args(["-c", "http.sslBackend=schannel"]);
         }
         command.network(std::sync::Arc::clone(&network));

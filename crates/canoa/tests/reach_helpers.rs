@@ -6,13 +6,14 @@ extern crate alloc;
 use alloc::collections::BTreeMap;
 use std::sync::Mutex;
 
+use batey_net::http::{HttpHead, HttpReply, HttpRequest, ReachExchange, failure};
 use canoa::environment::model::{
     DirEntryModel, ExecStart, FileStat, OpenModel, TerminalOpen, TimeModel,
 };
 use canoa::environment::{File, Process, Terminal};
 use canoa::reach::{
-    ConfigHeld, HostReach, HttpHead, HttpReply, HttpRequest, Listing, NoReach, PlaceInfo,
-    ReachClient, ReachExchange, ReachPath, ReachScope, ServiceOffer, WriteModel, failure,
+    ConfigHeld, HostReach, HttpReplyExt, Listing, NoReach, PlaceInfo, ReachClient, ReachPath,
+    ReachScope, ServiceOffer, WriteModel,
 };
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::guatiao::{Bytes, FromValue, Schema, Secret, ToValue};
@@ -183,7 +184,7 @@ impl HostReach for Memory {
             return Err(failure("connect", "refused"));
         }
         let mut head = HttpHead::new(if url.contains("missing") { 404 } else { 200 }, "", url);
-        head.headers.push(canoa::reach::Header::new(
+        head.headers.push(batey_net::http::Header::new(
             "Content-Type",
             "application/json",
         ));
@@ -199,7 +200,7 @@ impl HostReach for Memory {
     fn begin(&self, request: HttpRequest) -> Result<Object<dyn ReachExchange>, ProviderError> {
         NoReach.begin(request)
     }
-    fn egress(&self, id: &str) -> Result<Object<dyn canoa::egress::Egress>, ProviderError> {
+    fn egress(&self, id: &str) -> Result<Object<dyn batey_net::egress::Egress>, ProviderError> {
         NoReach.egress(id)
     }
     fn secret(&self, id: &str) -> Result<Secret<String>, ProviderError> {

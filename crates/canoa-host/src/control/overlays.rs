@@ -22,7 +22,7 @@ use super::{Caller, REFUSED, bad};
 use crate::content::Content;
 use crate::profile::OverlaySource;
 use crate::profile::prepare;
-use canoa::network::Network;
+use batey_net::network::Network;
 use coqui_aos::{TreeEntry, digest_entries, valid_overlay_name, valid_relative_path};
 
 mod catalog;

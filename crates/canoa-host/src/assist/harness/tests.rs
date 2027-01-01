@@ -13,7 +13,6 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use canoa::network::Network;
 use canoa::sdk::ChatRequest;
 use serde_json::Value;
 
@@ -206,7 +205,7 @@ fn ask(backend: &HarnessBackend, text: &str) -> Result<String, String> {
 fn ask_within(backend: &HarnessBackend, text: &str, within: Duration) -> Result<String, String> {
     backend
         .serve(
-            &Network::current(),
+            &canoa::network::current(),
             Call::Complete(ChatRequest::ask("", text)),
             within,
         )

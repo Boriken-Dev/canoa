@@ -12,12 +12,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use canoa::network::{ClientCertificate, Network, NetworkSettings, ProxyChoice, Secret};
+use batey_net::network::Network;
+use batey_net::settings::{ClientCertificate, NetworkSettings, ProxyChoice};
 use canoa::store::{Check, FetchRequest, InstallTools};
 use coqui_syshttp::tls::{
     CertificateChoice, ClientCertificates, Identity, IdentitySource, Selector, TlsBuilder, Trust,
 };
 use coqui_syshttp::{Environment, Resolver};
+use guatiao::Secret;
 use sha2::{Digest, Sha256};
 
 use super::standins::{Ca, ClientAuth, Leaf, StandInProxy, TlsServer};
@@ -88,14 +90,14 @@ pub(crate) fn settings(world: &World, password: &str) -> NetworkSettings {
     let mut settings = NetworkSettings::default();
     settings.proxy = ProxyChoice::Proxy(format!("http://{}", world.proxy.addr));
     settings.proxy_user = Some(USER.to_owned());
-    settings.proxy_password = Some(Secret::new(password));
+    settings.proxy_password = Some(Secret::new(password.to_owned()));
     settings.ca_file = Some(ca_file);
     settings
 }
 
 /// The settings' network.
 pub(crate) fn through(world: &World) -> Arc<Network> {
-    Arc::new(Network::new(&settings(world, PASSWORD)).expect("a network"))
+    Arc::new(canoa::network::from_settings(&settings(world, PASSWORD)).expect("a network"))
 }
 
 fn sha(bytes: &[u8]) -> String {
@@ -130,7 +132,8 @@ fn a_store_download_goes_through_the_proxy_with_its_login() {
 #[test]
 fn a_proxy_that_refuses_the_login_gets_no_download() {
     let world = world("refused", &["downloads.example.test"], b"never");
-    let network = Arc::new(Network::new(&settings(&world, "wrong")).expect("a network"));
+    let network =
+        Arc::new(canoa::network::from_settings(&settings(&world, "wrong")).expect("a network"));
     let tools = LocalTools::new(
         Arc::new(HttpTransport::on(network)),
         vec!["https://downloads.example.test".to_owned()],
@@ -171,7 +174,7 @@ fn no_proxy_replaces_the_system_list_and_sends_a_host_direct() {
     settings.ca_file = Some(ca_file);
     // Loopback always goes direct unless the list says `<-loopback>`; a list that names the host is the override under test.
     settings.no_proxy = Some(vec!["localhost".to_owned()]);
-    let network = Network::new(&settings).expect("a network");
+    let network = canoa::network::from_settings(&settings).expect("a network");
     let reply = HttpTransport::on(Arc::new(network))
         .get(
             &format!("https://localhost:{}/x", origin.addr.port()),
@@ -231,7 +234,7 @@ fn a_fetch_presents_the_certificate_the_settings_name() {
     let mut settings = NetworkSettings::default();
     settings.ca_file = Some(ca_file);
     settings.client_certificate = ClientCertificate::File(identity_file);
-    let network = Arc::new(Network::new(&settings).expect("a network"));
+    let network = Arc::new(canoa::network::from_settings(&settings).expect("a network"));
     let reply = HttpTransport::on(network)
         .get(&url, &ToolsLimits::default())
         .expect("answered");
@@ -241,7 +244,7 @@ fn a_fetch_presents_the_certificate_the_settings_name() {
 
     // With none sent, the server that insists refuses the handshake: the override is what made the difference.
     settings.client_certificate = ClientCertificate::None;
-    let without = Arc::new(Network::new(&settings).expect("a network"));
+    let without = Arc::new(canoa::network::from_settings(&settings).expect("a network"));
     assert!(
         HttpTransport::on(without)
             .get(&url, &ToolsLimits::default())
@@ -272,7 +275,7 @@ fn a_fetch_presents_the_keystores_certificate_the_server_names_a_ca_for() {
     let tls = TlsBuilder::default()
         .trust(Trust::Roots(vec![ca.der()]))
         .client_certificates(ClientCertificates::Selector(Arc::new(selector)));
-    let network = Arc::new(Network::with(direct(), tls));
+    let network = Arc::new(canoa::network::with_resolver(direct(), tls));
     let reply = HttpTransport::on(network)
         .get(
             &format!("https://localhost:{}/x", origin.addr.port()),
@@ -317,7 +320,7 @@ pub(crate) fn proxied(dir: &Path) -> Arc<Network> {
     let _ = dir;
     let mut settings = NetworkSettings::default();
     settings.proxy = ProxyChoice::Proxy("http://carol:pw@127.0.0.1:9".to_owned());
-    Arc::new(Network::new(&settings).expect("a network"))
+    Arc::new(canoa::network::from_settings(&settings).expect("a network"))
 }
 
 #[test]
@@ -422,7 +425,7 @@ fn a_proxy_that_names_a_pac_script_is_asked_about_the_endpoints_a_program_reache
     ];
     let mut variables = Vec::new();
     for _ in 0..4 {
-        let network = Network::new(&settings).expect("a network");
+        let network = canoa::network::from_settings(&settings).expect("a network");
         variables = network.variables_for(&urls);
         if !variables.is_empty() {
             break;
@@ -508,7 +511,7 @@ fn fetch_with(selector: Selector, ca: &Ca, origin: &TlsServer) -> Result<String,
     let tls = TlsBuilder::default()
         .trust(Trust::Roots(vec![ca.der()]))
         .client_certificates(ClientCertificates::Selector(Arc::new(selector)));
-    HttpTransport::on(Arc::new(Network::with(direct(), tls)))
+    HttpTransport::on(Arc::new(canoa::network::with_resolver(direct(), tls)))
         .get(
             &format!("https://localhost:{}/x", origin.addr.port()),
             &ToolsLimits::default(),
@@ -582,7 +585,9 @@ fn fetch_ok(transport: &HttpTransport, host: &str) -> Result<String, String> {
 fn a_proxy_that_did_not_connect_is_tried_last_for_bad_proxy_ttl_and_first_again_after_it() {
     let mut two = two_proxies("ttl");
     two.settings.bad_proxy_ttl = Some(Duration::from_millis(1500));
-    let transport = HttpTransport::on(Arc::new(Network::new(&two.settings).expect("a network")));
+    let transport = HttpTransport::on(Arc::new(
+        canoa::network::from_settings(&two.settings).expect("a network"),
+    ));
     assert_eq!(fetch_ok(&transport, FAILOVER_HOSTS[0]).as_deref(), Ok("ok"));
     // The first proxy comes back, so a request that tries it first is seen there.
     let first = StandInProxy::start_on(two.dead, USER, PASSWORD, Some(two.world._origin.addr));
@@ -605,10 +610,14 @@ fn a_proxy_that_did_not_connect_is_tried_last_for_bad_proxy_ttl_and_first_again_
 #[test]
 fn with_failover_off_only_the_first_proxy_of_an_answer_is_tried() {
     let mut two = two_proxies("failover");
-    let on = HttpTransport::on(Arc::new(Network::new(&two.settings).expect("a network")));
+    let on = HttpTransport::on(Arc::new(
+        canoa::network::from_settings(&two.settings).expect("a network"),
+    ));
     assert_eq!(fetch_ok(&on, FAILOVER_HOSTS[0]).as_deref(), Ok("ok"));
     two.settings.failover = Some(false);
-    let off = HttpTransport::on(Arc::new(Network::new(&two.settings).expect("a network")));
+    let off = HttpTransport::on(Arc::new(
+        canoa::network::from_settings(&two.settings).expect("a network"),
+    ));
     assert!(
         fetch_ok(&off, FAILOVER_HOSTS[1]).is_err(),
         "the first proxy does not connect and no other is tried"

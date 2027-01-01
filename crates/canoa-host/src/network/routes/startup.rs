@@ -12,7 +12,9 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use canoa::network::{Network, NetworkSettings, PendingInstall};
+use batey_net::network::Network;
+use batey_net::settings::NetworkSettings;
+use canoa::network::{GitTls, PendingInstall};
 
 use super::command::Programs;
 use super::{FailureKind, Held, RouteFailure, STATE, State, failure, follow, held_with, state};
@@ -83,14 +85,14 @@ fn host_route(
     endpoints: &[String],
     before: &Arc<Network>,
 ) -> Result<Opened, RouteFailure> {
-    Network::within(Arc::clone(before), || {
+    canoa::network::within(Arc::clone(before), || {
         // An open that comes after `open_seconds` is still taken into use; one slower than a whole pause is let go.
         let wait = Duration::from_secs(state.open_seconds).saturating_add(LONGEST_PAUSE);
         let through = Some((Arc::clone(before), wait));
         let host = held_with(state, &state.default, "host", None, through)?;
         let mut settings = host.settings.clone();
         settings.endpoints = endpoints.to_vec();
-        let installed = Network::new(&settings)
+        let installed = canoa::network::from_settings(&settings)
             .map_err(|error| failure(&state.default, FailureKind::Settings, error.to_string()))?;
         Ok((host, settings, installed))
     })
@@ -108,7 +110,7 @@ fn attempt(state: Arc<State>, endpoints: &[String], results: &Sender<Attempt>) {
             let (state, definition) = (Arc::clone(&state), definition.clone());
             move || {
                 tracing::dispatcher::with_default(&dispatch, || {
-                    let before = Arc::new(Network::system());
+                    let before = Arc::new(canoa::network::system());
                     let opened = host_route(&state, &endpoints, &before);
                     let _ = sender.send(Attempt { definition, opened });
                 });
@@ -230,7 +232,7 @@ fn refuse(installed: &State, mut error: RouteFailure, pending: &mut Option<Pendi
     }
     let previous = match pending.take() {
         Some(pending) => pending.fail(message),
-        None => Network::install(Network::refused(message)),
+        None => canoa::network::install(Network::refused(message), GitTls::System),
     };
     drop(now);
     drop(previous);
@@ -240,6 +242,7 @@ fn refuse(installed: &State, mut error: RouteFailure, pending: &mut Option<Pendi
 /// Makes what was opened the host's route and the process's network.
 fn install(installed: &State, opened: Opened, pending: Option<PendingInstall>) {
     let (host, settings, network) = opened;
+    let git_tls = host.git_tls;
     let now = STATE.read().unwrap_or_else(PoisonError::into_inner);
     if !now
         .as_ref()
@@ -255,8 +258,8 @@ fn install(installed: &State, opened: Opened, pending: Option<PendingInstall>) {
         .unwrap_or_else(PoisonError::into_inner) = None;
     super::super::set_installed(settings);
     let previous = match pending {
-        Some(pending) => pending.finish(network),
-        None => Network::install(network),
+        Some(pending) => pending.finish(network, git_tls),
+        None => canoa::network::install(network, git_tls),
     };
     drop(now);
     drop((previous, spare));

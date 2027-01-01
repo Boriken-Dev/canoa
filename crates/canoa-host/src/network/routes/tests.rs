@@ -310,7 +310,7 @@ fn a_command_route_starts_its_program_where_it_is_told_to_listen_and_stops_it_wi
     use std::net::{SocketAddr, TcpStream};
     use std::time::{Duration, Instant};
 
-    use canoa::network_route::OpenRequest;
+    use batey_net::route::OpenRequest;
 
     let catalog = RouteCatalog::built_in();
     let route = catalog
@@ -318,7 +318,7 @@ fn a_command_route_starts_its_program_where_it_is_told_to_listen_and_stops_it_wi
         .expect("a route");
     assert_eq!(
         route.describe().expect("described").sharing,
-        canoa::network_route::Sharing::PerSession,
+        batey_net::route::Sharing::PerSession,
         "a program is a session's own unless the route says it is shared"
     );
     let lease = route
@@ -333,7 +333,7 @@ fn a_command_route_starts_its_program_where_it_is_told_to_listen_and_stops_it_wi
     assert!(TcpStream::connect_timeout(&target, Duration::from_secs(2)).is_ok());
     // The host's own requests for what holds it leave through the program too.
     let reach = lease.reach().expect("a reach");
-    let network = Network::from_reach(&reach).expect("a network");
+    let network = canoa::network::from_route(&reach).expect("a network");
     let chosen = network
         .resolver()
         .lookup("https://api.example.test/")
@@ -352,7 +352,7 @@ fn a_command_route_starts_its_program_where_it_is_told_to_listen_and_stops_it_wi
 
 #[test]
 fn a_command_route_that_cannot_start_or_names_no_program_says_so() {
-    use canoa::network_route::OpenRequest;
+    use batey_net::route::OpenRequest;
 
     let catalog = RouteCatalog::built_in();
     let missing = catalog

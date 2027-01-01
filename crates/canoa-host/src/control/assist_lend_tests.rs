@@ -6,7 +6,6 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use canoa::network::Network;
 use canoa::sdk::{Audio, SpeakRequest, TranscribeRequest};
 use serde_json::json;
 
@@ -56,7 +55,12 @@ fn an_account_speech_table_serves_through_assist_with_the_key_the_host_applies()
     let assist = assist_of(&home, None);
     assert!(backend_ids(&assist).contains(&"speech:cloud".to_owned()));
     let done = assist
-        .transcribe(&Network::current(), "speech:cloud", recording(), LONG)
+        .transcribe(
+            &canoa::network::current(),
+            "speech:cloud",
+            recording(),
+            LONG,
+        )
         .expect("transcribed");
     assert_eq!(done.backend, "speech:cloud");
     assert_eq!(done.value.text, "heard it");
@@ -89,12 +93,12 @@ fn a_refused_key_or_a_missing_account_falls_back_to_the_next_backend() {
     );
     let assist = assist_of(&home, None);
     let done = assist
-        .transcribe(&Network::current(), "default", recording(), LONG)
+        .transcribe(&canoa::network::current(), "default", recording(), LONG)
         .expect("the next backend serves");
     assert_eq!(done.backend, "speech:local");
     assert_eq!(done.value.text, "second heard");
     let alone = assist
-        .transcribe(&Network::current(), "speech:gone", recording(), LONG)
+        .transcribe(&canoa::network::current(), "speech:gone", recording(), LONG)
         .expect_err("its account is gone");
     assert!(alone.contains("removed"), "{alone}");
     let _ = fs::remove_dir_all(&home.root);
@@ -118,7 +122,7 @@ fn a_store_service_table_serves_through_assist_and_without_the_service_the_next_
     let held = stores(Some(home.root.clone()));
     let assist = assist_of(&home, Some(&held));
     let done = assist
-        .transcribe(&Network::current(), "default", recording(), LONG)
+        .transcribe(&canoa::network::current(), "default", recording(), LONG)
         .expect("transcribed");
     assert_eq!(done.backend, "speech:foundry");
     assert_eq!(done.value.text, "the quick brown fox");
@@ -141,7 +145,7 @@ fn a_store_service_table_serves_through_assist_and_without_the_service_the_next_
     );
     let assist = assist_of(&home, Some(&held));
     let done = assist
-        .transcribe(&Network::current(), "default", recording(), LONG)
+        .transcribe(&canoa::network::current(), "default", recording(), LONG)
         .expect("falls back");
     assert_eq!(
         done.backend, "speech:backup",
@@ -178,11 +182,11 @@ fn a_program_the_store_installed_transcribes_through_assist_and_a_missing_one_fa
     assert!(backend_ids(&assist).contains(&"speech:dictation".to_owned()));
     // The table the Store's install wrote runs the installed program; the one whose program is gone is passed over.
     let done = assist
-        .transcribe(&Network::current(), "default", recording(), LONG)
+        .transcribe(&canoa::network::current(), "default", recording(), LONG)
         .expect("served");
     assert_eq!(done.backend, "speech:dictation");
     let lost = assist
-        .transcribe(&Network::current(), "speech:lost", recording(), LONG)
+        .transcribe(&canoa::network::current(), "speech:lost", recording(), LONG)
         .expect_err("the program is not installed");
     assert!(!lost.is_empty());
     for path in [&home.root, &root] {
@@ -205,7 +209,7 @@ fn an_account_voice_table_speaks_through_assist_with_the_hosts_key() {
     request.voice = Some("sol".to_owned());
     request.model = Some("tts".to_owned());
     let done = assist
-        .speak(&Network::current(), "say:cloud", request, LONG)
+        .speak(&canoa::network::current(), "say:cloud", request, LONG)
         .expect("spoken");
     assert_eq!(done.backend, "say:cloud");
     assert_eq!(done.value.audio.data.0, b"pcm12345");
@@ -238,7 +242,12 @@ fn a_voice_whose_key_is_gone_falls_back_to_the_next_voice() {
     );
     let assist = assist_of(&home, None);
     let done = assist
-        .speak(&Network::current(), "default", SpeakRequest::new("a"), LONG)
+        .speak(
+            &canoa::network::current(),
+            "default",
+            SpeakRequest::new("a"),
+            LONG,
+        )
         .expect("falls back");
     assert_eq!(done.backend, "say:cloud");
     let _ = fs::remove_dir_all(&home.root);
@@ -294,7 +303,7 @@ voices_dir = {}
     let mut request = SpeakRequest::new("Hello. Goodbye.");
     request.voice = Some("en_US-ljspeech-medium".to_owned());
     let done = assist
-        .speak(&Network::current(), "default", request, LONG)
+        .speak(&canoa::network::current(), "default", request, LONG)
         .expect("spoken");
     assert_eq!(done.backend, "say:piper");
     assert_eq!(done.value.audio.rate, 16_000);
@@ -344,7 +353,7 @@ fn a_voice_the_store_installs_after_the_service_was_made_is_spoken_with_at_the_n
     let ask = |assist: &Assist| {
         let mut request = SpeakRequest::new("Hello. Goodbye.");
         request.voice = Some("en_US-ljspeech-medium".to_owned());
-        assist.speak(&Network::current(), "say:piper", request, LONG)
+        assist.speak(&canoa::network::current(), "say:piper", request, LONG)
     };
     // Nothing installed when the service was made, so the Store's voice does not serve.
     ask(&assist).expect_err("an uninstalled voice is not asked");

@@ -16,7 +16,7 @@ use core::time::Duration;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
-use canoa::network::Secret;
+use coqui_syshttp::Secret;
 use data_encoding::BASE64URL_NOPAD;
 use serde_json::{Value, json};
 

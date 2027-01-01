@@ -15,8 +15,9 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use agentic_host::model::{ExecStart, OpenModel, TerminalOpen};
+use batey_net::http::{Header, HttpRequest, word};
 use canoa::environment::files::{failure_kind, word as file_word};
-use canoa::reach::{Header, HostReach, HttpRequest, WriteModel, word};
+use canoa::reach::{HostReach, WriteModel};
 use coqui_acp_api::guatiao::library::ProviderError;
 
 use super::{Reach, put_terminal_contributions};
@@ -839,7 +840,7 @@ fn answer(mut stream: TcpStream, seen: &Mutex<Vec<Seen>>) {
 }
 
 fn direct_reach(dir: &Scratch) -> Reach {
-    let network = Arc::new(canoa::network::Network::system());
+    let network = Arc::new(canoa::network::system());
     Reach::through(
         environments(dir),
         ReachConfig::default(),
@@ -991,7 +992,7 @@ fn account_http_refuses_an_undeclared_redirect_when_buffered_or_streamed() {
     let first = Origin::start();
     let second = Origin::start();
     let config = Config::default();
-    let network = Arc::new(canoa::network::Network::system());
+    let network = Arc::new(canoa::network::system());
     let reach = Reach::through(
         Environments::of(&config),
         config.reach,

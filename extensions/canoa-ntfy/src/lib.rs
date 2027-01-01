@@ -17,7 +17,6 @@ use core::time::Duration;
 use std::io::BufRead as _;
 use std::time::Instant;
 
-use canoa::network::Network;
 use canoa::notifier::{
     Delivery, Notice, Notifier, NotifierError, NotifierInfo, Reply, ReplyRequest, SendRequest,
     Urgency, WithdrawRequest,
@@ -177,7 +176,7 @@ impl Settings {
             .http_status_as_error(false)
             .timeout_global(Some(timeout))
             .build();
-        Network::current().agent(config).map_err(|error| {
+        canoa::network::current().agent(config).map_err(|error| {
             NotifierError::Unavailable(format!("the network is not usable: {error}")).into()
         })
     }

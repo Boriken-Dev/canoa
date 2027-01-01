@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use sha2::Digest as _;
 use support::{Scratch, WAIT, example, host_command, quoted};
 
-/// Process-wide route tests in this binary share `STATE` and `Network::current()`, so they run one at a time.
+/// Process-wide route tests in this binary share `STATE` and `canoa::network::current()`, so they run one at a time.
 static ROUTE_LOCK: Mutex<()> = Mutex::new(());
 
 /// A secret no store holds: the proxy extension is told to log in to its upstream with it.
@@ -444,7 +444,7 @@ settings = {{ release = {} }}
     older.stopper().stop();
     std::fs::write(&release, b"open").expect("released");
 
-    assert_eq!(canoa::network::Network::current().refusal(), None);
+    assert_eq!(canoa::network::current().refusal(), None);
     newer.stopper().stop();
 }
 
@@ -490,7 +490,7 @@ settings = {{ making = {}, made = {} }}
         (starting.join().expect("bound"), other)
     });
 
-    assert_eq!(canoa::network::Network::current().refusal(), None);
+    assert_eq!(canoa::network::current().refusal(), None);
     held.stopper().stop();
     other.stopper().stop();
 }
@@ -555,14 +555,14 @@ settings = {{ release = {release_setting}, proxy = "http://{proxy_addr}" }}
     )
     .expect("delayed bind succeeds immediately");
     assert!(
-        canoa::network::Network::try_current().is_none(),
+        canoa::network::try_current().is_none(),
         "bind returned with the route still shut"
     );
     let releasing = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(100));
         std::fs::write(release, b"open").expect("released");
     });
-    let network = canoa::network::Network::current();
+    let network = canoa::network::current();
     releasing.join().expect("released");
     let vars = network
         .try_child_variables(&["https://delayed.example.test".to_owned()])
@@ -618,10 +618,10 @@ settings = {{ hang = true }}
     )
     .expect("hanging route bind succeeds immediately");
     assert!(
-        canoa::network::Network::try_current().is_none(),
+        canoa::network::try_current().is_none(),
         "bind returned before the route was given up on"
     );
-    let refused_network = canoa::network::Network::current();
+    let refused_network = canoa::network::current();
     let why = refused_network
         .tunnel("https://blocked.example.test:443")
         .map(|_| ())
@@ -797,7 +797,7 @@ settings = {{ fail_until = {}, attempts = {}, proxy = "http://{proxy_addr}" }}
     );
 
     // 1. Before the VPN is up, the default route fails and refuses in one plain sentence saying why and that Canoa keeps trying.
-    let refused = canoa::network::Network::current();
+    let refused = canoa::network::current();
     let why = refused
         .tunnel("https://wake.example.test:443")
         .map(|_| ())
@@ -828,7 +828,7 @@ settings = {{ fail_until = {}, attempts = {}, proxy = "http://{proxy_addr}" }}
 
     // 2. The VPN comes up while the host is paused between retries. While the host still refuses, routes/test must not claim it works.
     std::fs::write(&vpn_up, b"up").expect("vpn comes up");
-    let refuses = || canoa::network::Network::current().refusal().is_some();
+    let refuses = || canoa::network::current().refusal().is_some();
     if refuses() {
         let tried = control_call(
             &control,
@@ -853,14 +853,14 @@ settings = {{ fail_until = {}, attempts = {}, proxy = "http://{proxy_addr}" }}
 
     // 3. Without any restart or manual action, the host's own retry opens the route and requests go through.
     let deadline = Instant::now() + Duration::from_secs(10);
-    while canoa::network::Network::current().refusal().is_some() {
+    while canoa::network::current().refusal().is_some() {
         assert!(
             Instant::now() < deadline,
             "the host never retried and opened the default route after VPN came up"
         );
         std::thread::sleep(Duration::from_millis(50));
     }
-    let open = canoa::network::Network::current();
+    let open = canoa::network::current();
     let _ = open.tunnel("https://wake.example.test:443");
     assert_eq!(
         hit_rx.recv_timeout(Duration::from_secs(2)),
@@ -932,7 +932,7 @@ settings = {{ https_proxy = "http://{proxy_addr}", user = "svc", password_secret
             quoted(&secret_file.display().to_string()),
         ),
     );
-    let refused = canoa::network::Network::current();
+    let refused = canoa::network::current();
     assert!(
         refused
             .refusal()
@@ -954,14 +954,14 @@ settings = {{ https_proxy = "http://{proxy_addr}", user = "svc", password_secret
         "setup/submit unlock failed: {unlocked}"
     );
     let started = Instant::now();
-    while canoa::network::Network::current().refusal().is_some() {
+    while canoa::network::current().refusal().is_some() {
         assert!(
             started.elapsed() < Duration::from_secs(2),
             "unlocking the store did not retry the default route at once"
         );
         std::thread::sleep(Duration::from_millis(20));
     }
-    let _ = canoa::network::Network::current().tunnel("https://unlocked.example.test:443");
+    let _ = canoa::network::current().tunnel("https://unlocked.example.test:443");
     assert_eq!(hit_rx.recv_timeout(Duration::from_secs(2)), Ok(true));
     drop(control);
     serving.stopper().stop();
@@ -997,7 +997,7 @@ settings = {{ fail_until = {} }}
             quoted(&never_up.display().to_string()),
         ),
     );
-    let refused = canoa::network::Network::current();
+    let refused = canoa::network::current();
     assert!(
         refused
             .refusal()
@@ -1022,14 +1022,14 @@ settings = {{ fail_until = {} }}
         "a host still trying its route needs no restart to take it: {saved}"
     );
     let started = Instant::now();
-    while canoa::network::Network::current().refusal().is_some() {
+    while canoa::network::current().refusal().is_some() {
         assert!(
             started.elapsed() < Duration::from_secs(2),
             "saving the route definition did not retry the default route at once"
         );
         std::thread::sleep(Duration::from_millis(20));
     }
-    let _ = canoa::network::Network::current().tunnel("https://saved.example.test:443");
+    let _ = canoa::network::current().tunnel("https://saved.example.test:443");
     assert_eq!(hit_rx.recv_timeout(Duration::from_secs(2)), Ok(true));
     drop(control);
     serving.stopper().stop();
@@ -1069,7 +1069,7 @@ settings = {{ release = {}, attempts = {}, proxy = "http://{proxy_addr}" }}
     );
 
     // Wait past open_seconds: the host refuses so callers are not held forever.
-    let refused = canoa::network::Network::current();
+    let refused = canoa::network::current();
     assert!(
         refused
             .refusal()
@@ -1086,14 +1086,14 @@ settings = {{ release = {}, attempts = {}, proxy = "http://{proxy_addr}" }}
     // Release the already-running open() before the next retry pause expires: it must be taken into use at once.
     std::fs::write(&release, b"open").expect("released late");
     let started = Instant::now();
-    while canoa::network::Network::current().refusal().is_some() {
+    while canoa::network::current().refusal().is_some() {
         assert!(
             started.elapsed() < Duration::from_secs(1),
             "late-opening route was not taken into use immediately"
         );
         std::thread::sleep(Duration::from_millis(20));
     }
-    let _ = canoa::network::Network::current().tunnel("https://late.example.test:443");
+    let _ = canoa::network::current().tunnel("https://late.example.test:443");
     assert_eq!(
         hit_rx.recv_timeout(Duration::from_secs(2)),
         Ok(true),

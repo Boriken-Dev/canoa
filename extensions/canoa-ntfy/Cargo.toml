@@ -18,6 +18,7 @@ publish = false
 standin = ["dep:httparse"]
 
 [dependencies]
+batey-net = { workspace = true, features = ["client"] }
 canoa = { workspace = true, features = ["notifier", "network", "settings-section"] }
 coqui-acp-api.workspace = true
 guatiao.workspace = true

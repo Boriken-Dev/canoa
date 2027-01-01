@@ -2,7 +2,7 @@ use std::io::{BufRead as _, BufReader, Write as _};
 use std::net::TcpListener;
 use std::thread;
 
-use canoa::network::{NetworkSettings, ProxyChoice};
+use batey_net::settings::{NetworkSettings, ProxyChoice};
 
 use super::*;
 
@@ -63,7 +63,7 @@ fn registry_tag_resolution_and_tarball_use_the_same_published_version() {
     let target = Target::own("npm://@scope/name?tag=next");
     let mut settings = NetworkSettings::default();
     settings.proxy = ProxyChoice::None;
-    let read = Read::new(&Network::new(&settings).unwrap(), &target).unwrap();
+    let read = Read::new(&canoa::network::from_settings(&settings).unwrap(), &target).unwrap();
     let package = Package::parse(&target.uri).unwrap();
     let fixed = package.resolve(&read, &registry, &target).unwrap();
     assert_eq!(fixed.uri, "npm://@scope/name?version=1.2.3");
@@ -84,7 +84,7 @@ fn rejects_off_registry_locators_and_cannot_list() {
     let target = Target::own("npm://name");
     let mut settings = NetworkSettings::default();
     settings.proxy = ProxyChoice::None;
-    let read = Read::new(&Network::new(&settings).unwrap(), &target).unwrap();
+    let read = Read::new(&canoa::network::from_settings(&settings).unwrap(), &target).unwrap();
     let meta = Metadata {
         name: "name".to_owned(),
         version: "1.2.3".to_owned(),

@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use canoa::network::Network;
+use batey_net::network::Network;
 use canoa::reach::{HERE, ReachScope};
 
 use super::Reach;
@@ -17,9 +17,9 @@ pub(crate) type Resolver = Box<dyn Fn() -> Result<Arc<Network>, String> + Send +
 /// The network in force, as a reach's resolver. While the default route is not open it is asked for at each request, so
 /// making a reach never waits (reading canoa.cfg makes one), and a reach made meanwhile is not left refused once it opens.
 fn current_route() -> Resolver {
-    match Network::try_current() {
+    match canoa::network::try_current() {
         Some(network) if network.refusal().is_none() => Box::new(move || Ok(Arc::clone(&network))),
-        _ => Box::new(|| Ok(Network::current())),
+        _ => Box::new(|| Ok(canoa::network::current())),
     }
 }
 

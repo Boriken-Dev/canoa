@@ -15,7 +15,7 @@ use std::net::{TcpListener, TcpStream};
 use std::process::Command;
 use std::time::Instant;
 
-use canoa::network::{Network, NetworkSettings, ProxyChoice};
+use batey_net::settings::{NetworkSettings, ProxyChoice};
 
 /// Whether a thread of this process is blocked in the system call that reads a socket.
 fn reading_a_socket() -> bool {
@@ -83,7 +83,10 @@ fn get(
     let config = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(30)))
         .build();
-    let agent = Network::new(&settings).unwrap().agent(config).unwrap();
+    let agent = crate::network::from_settings(&settings)
+        .unwrap()
+        .agent(config)
+        .unwrap();
     let body = agent
         .get(url)
         .call()

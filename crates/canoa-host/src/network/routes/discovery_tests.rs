@@ -8,17 +8,17 @@
 
 use std::sync::Arc;
 
-use canoa::network_route::{
+use batey_net::route::{
     Checked, FoundRoute, FoundRoutes, LeaseStatus, NetworkRoute, OpenRequest, Reach, RouteInfo,
     RouteLease,
 };
 use coqui_acp_api::guatiao::Provider;
 use coqui_acp_api::guatiao::library::{Object, ProviderError, Registry};
 
-use super::direct::DirectSettings;
-use super::shared::Lease;
 use super::*;
 use crate::network::tests::Dir;
+use batey_net::routes::DirectSettings;
+use batey_net::routes::Lease;
 
 /// What the stand-in finds: one route of its own, one that a table of canoa.cfg also defines, and two names no route may take.
 const FOUND: &str = "lan-proxy";
@@ -117,14 +117,14 @@ fn what_a_provider_finds_is_listed_once_with_the_names_no_route_may_take_left_ou
 
 /// A stand-in whose provider cannot say what it finds.
 mod mute {
-    use canoa::network_route::{
+    use batey_net::route::{
         Checked, FoundRoutes, LeaseStatus, NetworkRoute, OpenRequest, Reach, RouteInfo, RouteLease,
     };
     use coqui_acp_api::guatiao::library::{Object, ProviderError};
     use coqui_acp_api::guatiao::{Provider, Status};
 
-    use super::super::direct::DirectSettings;
-    use super::super::shared::Lease;
+    use batey_net::routes::DirectSettings;
+    use batey_net::routes::Lease;
 
     #[derive(Provider)]
     #[provider(NetworkRoute, id = "mute", config = DirectSettings, crate = ::coqui_acp_api::guatiao)]

@@ -13,12 +13,12 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
+use batey_net::network::Network;
 use canoa::connection_layer::knowledge::{
     KbConfig, Knowledge, KnowledgeHost, KnowledgeModels, KnowledgeProviders, LoadedProvider,
     ModelOperation, Served,
 };
 use canoa::kb_provider::{KbDocument, KbHits, KbProviderInfo, KbReadRequest, KbSearchRequest};
-use canoa::network::Network;
 use canoa::sdk::{
     ChatReply, ChatRequest, EmbedReply, EmbedRequest, Ranked, RerankReply, RerankRequest,
 };

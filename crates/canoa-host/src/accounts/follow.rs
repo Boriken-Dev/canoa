@@ -10,7 +10,6 @@ use std::sync::Weak;
 use std::thread;
 use std::time::Duration;
 
-use canoa::network::Network;
 use canoa_guacara::hold::Known;
 
 use super::Accounts;
@@ -23,14 +22,14 @@ const PAUSE: Duration = Duration::from_secs(30);
 
 /// Follows, in `vault`, the logins that sessions of `accounts` run on.
 pub(super) fn start(accounts: Weak<Accounts>, vault: Handle) {
-    let network = Network::try_current();
+    let network = canoa::network::try_current();
     let entry = vault.entry().to_owned();
     let of = accounts.clone();
     let follow = move || run(&of, &vault);
     let started = thread::Builder::new()
         .name("canoa-logins".to_owned())
         .spawn(move || match network {
-            Some(network) => Network::within(network, follow),
+            Some(network) => canoa::network::within(network, follow),
             None => follow(),
         });
     if let Err(error) = started {

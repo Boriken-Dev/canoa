@@ -10,7 +10,7 @@ use core::time::Duration;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use canoa::network::Secret;
+use coqui_syshttp::Secret;
 use data_encoding::BASE64URL_NOPAD;
 use serde_json::{Value, json};
 

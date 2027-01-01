@@ -11,7 +11,6 @@ use canoa::content::{
     OpenRequest, Opened, Refusal, RefusalKind, ResolveAnswer, Resolved, SchemeInfo, Stat,
     StatAnswer, Target, scheme_of, without_query,
 };
-use canoa::network::Network;
 use canoa::reach::HostReach;
 use coqui_acp_api::guatiao::library::ProviderError;
 use coqui_acp_api::guatiao::{Provider, Status};
@@ -202,7 +201,7 @@ fn with_address<T>(
             "a release URI names at most one tag and one asset",
         ));
     }
-    let read = Read::new(&Network::current(), target)?;
+    let read = Read::new(&canoa::network::current(), target)?;
     run(&read, &address, releases)
 }
 

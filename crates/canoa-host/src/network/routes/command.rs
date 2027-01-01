@@ -11,14 +11,14 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
-use canoa::network_route::{
+use batey_net::route::{
     Checked, LeaseStatus, NetworkRoute, OpenRequest, Reach, RouteInfo, RouteLease, Sharing,
 };
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::guatiao::{FromValue, Provider, Schema, ToValue};
 use guatiao_intake::Form;
 
-use super::shared::Lease;
+use batey_net::routes::Lease;
 
 /// How long the program has to start listening when the settings say nothing.
 const LISTEN_SECONDS: u64 = 10;

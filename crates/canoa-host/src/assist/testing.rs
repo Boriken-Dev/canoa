@@ -6,7 +6,7 @@ use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use core::time::Duration;
 use std::sync::Mutex;
 
-use canoa::network::Network;
+use batey_net::network::Network;
 use canoa::sdk::{Audio, ChatReply, EmbedReply, Ranked, RerankReply, SpeakReply, TranscribeReply};
 use coqui_acp_api::{ModelInfo, ModelListing};
 

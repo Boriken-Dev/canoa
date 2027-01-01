@@ -5,7 +5,9 @@ use std::cell::RefCell;
 use std::ffi::OsString;
 use std::sync::Arc;
 
-use canoa::network::{ClientCertificate, Network, NetworkError};
+use batey_net::network::Network;
+use batey_net::settings::{ClientCertificate, NetworkError};
+use canoa::network::GitTls;
 use coqui_acp_api::ProcessSpawner;
 use coqui_acp_api::guatiao::library::Object;
 
@@ -17,6 +19,7 @@ use crate::config::{AccountConfig, Config, SYSTEM_ROUTE};
 pub(crate) struct Way {
     /// None is this process's own network.
     network: Option<Arc<Network>>,
+    git_tls: GitTls,
     /// The lease that network is of, open for as long as this is held.
     _held: Option<Arc<Held>>,
     /// The route the account names; none for one that leaves by the host's.
@@ -40,6 +43,7 @@ impl Way {
             let held = held(state, &state.default, "host")?;
             return Ok(Self {
                 network: Some(Arc::clone(&held.network)),
+                git_tls: held.git_tls,
                 mark: mark(&held.definition),
                 _held: Some(held),
                 configured,
@@ -58,6 +62,7 @@ impl Way {
         let held = held(state, route, &format!("account:{id}"))?;
         Ok(Self {
             network: Some(Arc::clone(&held.network)),
+            git_tls: held.git_tls,
             route: Some(route.to_owned()),
             unwritable: matches!(
                 held.settings.client_certificate,
@@ -139,7 +144,7 @@ impl Way {
 
     /// The network this way is: the account's route's, else the one in force on this thread.
     fn leaves_by(&self) -> Arc<Network> {
-        self.network.clone().unwrap_or_else(Network::current)
+        self.network.clone().unwrap_or_else(canoa::network::current)
     }
 
     /// `inner`, whose processes leave this way whichever thread starts them.
@@ -156,7 +161,7 @@ impl Way {
     pub(crate) fn run<T>(&self, id: &str, call: impl FnOnce() -> T) -> T {
         let _restore = Restore(UNDER.replace(Some((id.to_owned(), self.clone()))));
         match &self.network {
-            Some(network) => Network::within(Arc::clone(network), call),
+            Some(network) => canoa::network::within_route(Arc::clone(network), self.git_tls, call),
             None => call(),
         }
     }

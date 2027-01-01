@@ -500,7 +500,7 @@ fn an_entry_that_does_not_answer_in_time_says_so_holds_up_no_other_and_is_not_as
 #[test]
 fn what_is_locked_is_said_while_the_network_is_still_opening() {
     let rig = rig(json!({"providers": {"safe": shut_safe("route-opening", json!({}))}}));
-    let pending = canoa::network::Network::install_pending();
+    let pending = canoa::network::install_pending();
     let (told, asked) = std::sync::mpsc::channel();
     let vault = Arc::clone(&rig.vault);
     let asking = std::thread::spawn(move || {
@@ -508,7 +508,7 @@ fn what_is_locked_is_said_while_the_network_is_still_opening() {
     });
     let answer = asked.recv_timeout(Duration::from_secs(8));
     // Before anything is asserted: other tests of this program wait for a network too.
-    pending.finish(canoa::network::Network::system());
+    pending.finish(canoa::network::system(), canoa::network::GitTls::System);
     asking.join().expect("asked");
     assert_eq!(answer, Ok(Some(LockState::Locked)));
 }

@@ -612,7 +612,7 @@ impl ModelStore for FoundryModels {
 #[cfg(feature = "daemon")]
 fn whisper_models(base: &str) -> Vec<String> {
     use std::io::Read as _;
-    let Ok(agent) = canoa::network::Network::current().agent(
+    let Ok(agent) = canoa::network::current().agent(
         ureq::Agent::config_builder()
             .http_status_as_error(false)
             .max_redirects(0)

@@ -6,8 +6,8 @@ use core::time::Duration;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Mutex, PoisonError};
 
+use batey_net::network::Network;
 use canoa::connection_layer::knowledge::{KnowledgeModels, ModelOperation};
-use canoa::network::Network;
 use canoa::sdk::EmbedRequest;
 use coqui_aos::index::{Embedder, Error};
 
@@ -127,7 +127,7 @@ impl Embedder for AssistEmbedder {
         if let Some(vector) = single.as_deref().and_then(|key| self.cache.get(key)) {
             return Ok(vec![vector]);
         }
-        let network = self.network.clone().unwrap_or_else(Network::current);
+        let network = self.network.clone().unwrap_or_else(canoa::network::current);
         let mut request = EmbedRequest::new(&self.asked, inputs.to_vec());
         request.dimensions = self.dimensions;
         let done = self

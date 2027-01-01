@@ -12,7 +12,7 @@ use ureq::http::HeaderMap;
 use url::Url;
 
 use super::{Refusal, RefusalKind, Target, is_component, without_query};
-use crate::network::Network;
+use batey_net::network::Network;
 
 /// The limit for one API metadata reply.
 pub const DOCUMENT_BYTES: u64 = 8 << 20;

@@ -11,7 +11,7 @@ use core::time::Duration;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use canoa::network::Network;
+use batey_net::network::Network;
 use canoa::sdk::{LentHttp as _, OpenRequest, SIGNED_OUT_PREFIX, SdkInfo, SdkProvider, Server};
 use coqui_acp_api::guatiao::library::Registry;
 use coqui_acp_api::{AccountKindInfo, EndpointSlot, MODEL_API, ModelListing};
@@ -584,7 +584,7 @@ mod tests {
             assert!(!find(id).serves(Operation::Speak), "{id}");
         }
         assert!(find("plain").serves(Operation::Complete));
-        let network = Network::current();
+        let network = canoa::network::current();
         let mut hear =
             canoa::sdk::TranscribeRequest::new(canoa::sdk::Audio::pcm(16_000, vec![0; 8]));
         hear.model = Some("whisper-1".to_owned());
@@ -673,7 +673,7 @@ mod tests {
             },
             settings: "{}".to_owned(),
         };
-        let network = Network::current();
+        let network = canoa::network::current();
         let sent = || core::mem::take(&mut *heads.lock().expect("a lock"));
 
         backend.models(&network).expect("listed");
@@ -740,7 +740,7 @@ mod tests {
         );
         let mut done = service
             .speak_stream(
-                &Network::current(),
+                &canoa::network::current(),
                 "default",
                 &say("hello"),
                 Duration::from_secs(10),
@@ -778,7 +778,7 @@ mod tests {
         );
         let mut done = service
             .speak_stream(
-                &Network::current(),
+                &canoa::network::current(),
                 "voice",
                 &say("hi"),
                 Duration::from_secs(10),
@@ -821,7 +821,7 @@ mod tests {
             key: KeySource::Env("CANOA_TEST_OPENAI_KEY".to_owned()),
             settings: "{}".to_owned(),
         };
-        let network = Network::current();
+        let network = canoa::network::current();
         let models = backend.models(&network).expect("listed").models;
         let embed = canoa::sdk::models_for(&models, "embed");
         assert!(!embed.offered.is_empty(), "{models:?}");

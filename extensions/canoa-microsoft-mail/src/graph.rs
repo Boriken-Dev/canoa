@@ -15,7 +15,8 @@ mod tests;
 use alloc::sync::Arc;
 use core::time::Duration;
 
-use canoa::network::{Network, Secret};
+use batey_net::network::Network;
+use coqui_syshttp::Secret;
 use serde_json::{Value, json};
 
 use self::token::Tokens;
