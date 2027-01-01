@@ -41,6 +41,21 @@ use crate::run::runner::{self, Heading};
 
 mod waiting;
 
+/// The lines of a profile report. Only what a guard is known by; the rest of each line is left unread.
+#[derive(Deserialize)]
+struct ReportLines {
+    #[serde(default)]
+    items: Vec<ReportLine>,
+}
+
+#[derive(Deserialize)]
+struct ReportLine {
+    #[serde(default)]
+    key: String,
+    #[serde(default)]
+    state: String,
+}
+
 /// The kind of an entry whose program says what background work it has open.
 const CLAUDE_KIND: &str = "harness:claude";
 
@@ -2577,6 +2592,21 @@ impl Work<'_> {
         }
     }
 
+    /// Whether the session's profile report has an applied pre-tool hook. `hooks.NAME.pre-tool.env` is not one.
+    fn overlay_guard(opened: &Value) -> bool {
+        let Some(report) = opened.get("_meta").and_then(|meta| meta.get(PROFILE_META)) else {
+            return false;
+        };
+        serde_json::from_value::<ReportLines>(report.clone())
+            .ok()
+            .is_some_and(|report| {
+                report
+                    .items
+                    .iter()
+                    .any(|item| item.key.ends_with(".pre-tool") && item.state == "applied")
+            })
+    }
+
     /// The task's session on the agent, once `initialize` was answered: the text, then what a run's holder queued, each a turn;
     /// `guide` goes beside the first, as a block of its own.
     fn exchange(
@@ -2621,9 +2651,16 @@ impl Work<'_> {
             .and_then(|report| report.get(APPROVALS_AT_START))
             .and_then(Value::as_str);
         // A run has no parent: the access of the profile its member names gives the mode.
+        // A pre-tool hook the profile allowed is applied in the report: the agent must ask, so the guard can run.
+        let guarded = Self::overlay_guard(&opened);
         let wanted = if let Some(rule) = self.session.run() {
-            rule.mode(self.run_profile().as_deref(), &modes.available, at_start)
-                .map_err(Outcome::Rejected)?
+            rule.mode(
+                self.run_profile().as_deref(),
+                &modes.available,
+                at_start,
+                guarded,
+            )
+            .map_err(Outcome::Rejected)?
         } else {
             let parent = self.session.mode().filter(|_| same_kind);
             match privilege::choose_mode(parent.as_deref(), &modes.available) {
@@ -3311,9 +3348,34 @@ pub(super) fn policy_of(text: &str) -> Option<TurnFailure> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Choice, Said, chosen, ending_limit, initialize_params};
+    use super::{Choice, Said, Work, chosen, ending_limit, initialize_params};
+    use crate::profile::PROFILE_META;
     use coqui_acp_api::{DEFAULT_LIMIT_PHRASES, LimitHit, LimitKind, infer_limit};
     use serde_json::json;
+
+    #[test]
+    fn a_profile_report_with_an_applied_pre_tool_hook_is_a_guard() {
+        let opened = json!({
+            "_meta": { PROFILE_META: { "items": [
+                {"key": "hooks.guard.pre-tool", "state": "applied", "how": "the hook"},
+                {"key": "hooks.guard.pre-tool.env", "state": "applied"}
+            ]}}
+        });
+        assert!(Work::overlay_guard(&opened));
+        let env_only = json!({
+            "_meta": { PROFILE_META: { "items": [
+                {"key": "hooks.guard.pre-tool.env", "state": "applied"}
+            ]}}
+        });
+        assert!(!Work::overlay_guard(&env_only));
+        let off = json!({
+            "_meta": { PROFILE_META: { "items": [
+                {"key": "hooks.guard.pre-tool", "state": "off"}
+            ]}}
+        });
+        assert!(!Work::overlay_guard(&off));
+        assert!(!Work::overlay_guard(&json!({})));
+    }
 
     #[test]
     fn a_limit_read_from_a_refusals_words_leaves_no_piece_of_them() {

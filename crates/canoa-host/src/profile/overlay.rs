@@ -839,6 +839,16 @@ impl Built {
         (traced.get(name) != Some(format!("{MARK}{value}").as_str())).then_some(value)
     }
 
+    /// The value this process already holds for `name`, when an overlay left it because it was already set.
+    pub(crate) fn left_as(&self, name: &str) -> Option<&str> {
+        if self.owned(name).is_some() {
+            return None;
+        }
+        let value = self.env.get(name)?;
+        let held = self.base.get(name)?;
+        (held == value).then_some(value)
+    }
+
     /// What a placeholder reads, as the environment answers one.
     pub(crate) fn lookup(&self, name: &str) -> Result<Option<String>, aos::Error> {
         if self.env.is_secret(name) {

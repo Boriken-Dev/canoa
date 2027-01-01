@@ -47,6 +47,11 @@ impl Home {
         }
     }
 
+    /// The overlays folder these preparations sit beside.
+    pub(crate) fn directory(&self) -> &Path {
+        &self.overlays
+    }
+
     fn environment(&self, identity: &str) -> PathBuf {
         self.overlays.join(".environments").join(identity)
     }
@@ -340,12 +345,17 @@ pub(crate) fn lines_for(
     digest: &str,
     dependencies: &[Dependency],
     setup: Option<&SetupRun>,
+    folder: bool,
 ) -> Vec<Line> {
     let record = home
         .record(identity)
         .filter(|record| record.digest.eq_ignore_ascii_case(digest));
     let packages = home.packages(identity);
-    let not_yet = "not done for this version: install or sync the overlay in Canoa, which lists what runs and asks first";
+    let not_yet = if folder {
+        "not done for this version: this folder's own preparation did not finish"
+    } else {
+        "not done for this version: install or sync the overlay in Canoa, which lists what runs and asks first"
+    };
     let mut lines = Vec::new();
     for dependency in dependencies {
         let runtime = dependency.runtime.as_str();

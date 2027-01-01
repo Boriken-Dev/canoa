@@ -1140,7 +1140,7 @@ pub(super) fn parts_with(
         }
     }
 
-    let access = effective.access.resolved();
+    let access = Connection::spoken_access(connection.guard_asks, effective.access.resolved());
     items.extend(access_items(
         &effective.access,
         access,

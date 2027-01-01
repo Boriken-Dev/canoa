@@ -445,6 +445,7 @@ pub(crate) fn of_installed(
         &aos.digest,
         &inspected.dependencies,
         inspected.setup.as_ref(),
+        false,
     ));
     lines.extend(
         super::commands::check(Path::new(&root), &inspected.commands, finder)

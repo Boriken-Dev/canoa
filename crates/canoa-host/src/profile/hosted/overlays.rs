@@ -237,6 +237,22 @@ pub(super) fn read_overlays(host: &HostProfile, notes: &mut Vec<Item>) -> Vec<Re
     requires::follow(host, out, notes)
 }
 
+/// Prepares a folder overlay beside the installed ones. `Some` is why it failed.
+fn prepare_folder(home: &prepare::Home, aos: &AosLayer, finder: &needs::Finder) -> Option<String> {
+    let plan = match prepare::Plan::of(&aos.identity, Path::new(&aos.root), &aos.os, &aos.digest) {
+        Ok(plan) => plan,
+        Err(why) => return Some(why),
+    };
+    let change = if home.record(&aos.identity).is_some() {
+        aos::Change::Sync
+    } else {
+        aos::Change::Add
+    };
+    prepare::run(&plan, change, home, finder, &[])
+        .err()
+        .map(|failure| failure.to_string())
+}
+
 /// What each of `layers` needs of this computer, what preparing it made, and the commands it exposes, as report lines in `notes`;
 /// and the folders of the launchers made, which go on the agent's `PATH`. Each overlay is reported once.
 pub(super) fn overlay_items(
@@ -255,6 +271,10 @@ pub(super) fn overlay_items(
             continue;
         };
         let layer = LayerId::new(LayerKind::Overlay, aos.identity.clone());
+        let folder = !Path::new(&aos.root).starts_with(home.directory());
+        let failed = (folder && (!each.dependencies.is_empty() || each.setup.is_some()))
+            .then(|| prepare_folder(home, aos, finder))
+            .flatten();
         let mut lines = needs::check(&each.required, finder, &aos.os);
         lines.extend(prepare::lines_for(
             home,
@@ -262,7 +282,17 @@ pub(super) fn overlay_items(
             &aos.digest,
             &each.dependencies,
             each.setup.as_ref(),
+            folder,
         ));
+        if let Some(why) = failed {
+            for line in &mut lines {
+                if !line.met
+                    && (line.key.starts_with("dependencies:") || line.key.starts_with("setup:"))
+                {
+                    line.how = why.clone();
+                }
+            }
+        }
         for line in lines {
             let state = if line.met { State::Applied } else { State::Off };
             let mut item = Item::new(line.key, &layer, state, line.how);

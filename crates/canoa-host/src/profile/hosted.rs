@@ -301,6 +301,10 @@ pub(crate) struct Connection {
     /// The approvals that program was started with in full, whatever modes its agent lists; `None` when its table says it
     /// cannot take them, a layer holds a variable they go in, or the access goes with each session's request.
     approvals_at_start: Option<coqui_acp_harness::Approvals>,
+    /// The profile's own approvals. A guard may start the program in the mode that asks while this stays `never`.
+    profile_approvals: coqui_acp_harness::Approvals,
+    /// The profile asks nothing and allows a pre-tool hook, so the program is started in the mode that asks.
+    guard_asks: bool,
     /// How its programs reach the network, when an item of the profile says: the proxy the host runs for the session stops with
     /// the connection.
     session_network: Option<crate::network::session::SessionNetwork>,
@@ -625,6 +629,7 @@ impl Connection {
         host: &HostProfile,
         effective: &Effective,
         env: &[(String, Secret)],
+        left_set: &BTreeSet<String>,
         account_names: &[String],
         applied: &[items::Applied],
         notes: &mut Vec<Item>,
@@ -654,6 +659,13 @@ impl Connection {
                     &value.layer,
                     State::Unsupported,
                     format!("the account the session runs on sets {key}, so its value is used, not this layer's"),
+                ));
+            } else if left_set.iter().any(|name| same_name(name, key)) {
+                env_items.push(Item::new(
+                    format!("env.{key}"),
+                    &value.layer,
+                    State::Applied,
+                    "already set, so its value stays",
                 ));
             } else if env.iter().any(|(name, _)| name == key) {
                 env_items.push(Item::new(
@@ -784,7 +796,7 @@ impl Connection {
             lookup,
         );
         let skills = private::Private::new("canoa-profile");
-        let (mut hooks, pre_env, scripts, mut env, session_network) = {
+        let (mut hooks, pre_env, scripts, mut env, session_network, left_set) = {
             let seen = session.lookup(lookup);
             let lookup: &dyn Fn(&str) -> Option<String> = &seen;
             let mut hooks = Hooks::new(&host, &effective.aos, &overlays, &store, lookup);
@@ -827,6 +839,7 @@ impl Connection {
                 &finder,
                 &mut notes,
             );
+            let left_set = resolved.left_set;
             let mut env = resolved.env;
             put_first_on_path(&mut env, &command_dirs, lookup);
             let session_network = Self::apply_session_network(
@@ -837,7 +850,7 @@ impl Connection {
                 &mut env,
                 &mut notes,
             )?;
-            (hooks, pre_env, scripts, env, session_network)
+            (hooks, pre_env, scripts, env, session_network, left_set)
         };
         // An overlay prepared for this version tells its processes where its root and state directories are.
         for aos in &effective.aos {
@@ -903,8 +916,13 @@ impl Connection {
             .map(|(target, _)| target);
         let mut launch_args = Vec::new();
         let mut approvals_at_start = None;
+        let resolved_access = effective.access.resolved();
+        let profile_approvals = resolved_access.approvals;
+        // A guard only runs when the agent asks. The profile still says `never`: the program is started as `ask`.
+        let guard_asks = profile_approvals == coqui_acp_harness::Approvals::Never
+            && hooks.listens(aos::HookEvent::PreTool, &BTreeSet::new());
         if let Some(target) = launched_as {
-            let access = effective.access.resolved();
+            let access = Self::spoken_access(guard_asks, resolved_access);
             let words = access.translate(&target);
             launch_args = words.args().into_iter().map(str::to_owned).collect();
             approvals_at_start = words.approvals.applies().then_some(access.approvals);
@@ -937,6 +955,7 @@ impl Connection {
             &host,
             &effective,
             &env,
+            &left_set,
             &account_names,
             &applied,
             &mut notes,
@@ -979,8 +998,25 @@ impl Connection {
             launched_as,
             launch_args,
             approvals_at_start,
+            profile_approvals,
+            guard_asks,
             session_network,
         })
+    }
+
+    /// The access a program is started with. A profile that asks nothing and allows a pre-tool hook is started in the mode
+    /// that asks, so the guard runs; the profile's own approvals stay `never`.
+    fn spoken_access(
+        guard_asks: bool,
+        access: coqui_acp_harness::Access,
+    ) -> coqui_acp_harness::Access {
+        if guard_asks {
+            let mut spoken = access;
+            spoken.approvals = coqui_acp_harness::Approvals::Ask;
+            spoken
+        } else {
+            access
+        }
     }
 
     /// Delivers one more skill with this connection's sessions, the one that says how to use the tools of one of the host's

@@ -4,7 +4,7 @@
 //! wins per key, named entries merge by name, and a layer can remove what a lower one set. The effective profile keeps the
 //! layer of every value. The app reads the same schema; `tests/vectors/profile.json` holds both to it.
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::fmt;
@@ -1282,12 +1282,17 @@ impl Effective {
     ) -> Result<Resolved, ProfileError> {
         let built = overlay::build(&self.aos, lookup, pre_env, scripts)?;
         let mut out = Vec::new();
+        let mut left_set = BTreeSet::new();
         for (name, value) in &self.env {
             let from_overlay = value.layer.kind == LayerKind::Overlay
                 && self.aos.iter().any(|aos| aos.identity == value.layer.name);
             if from_overlay {
                 // An optional reference that could not be resolved leaves its variable unset.
+                // One an overlay left because it was already set keeps this process's value.
                 if let Some(found) = built.owned(name) {
+                    out.push((name.clone(), Secret(found.to_owned())));
+                } else if let Some(found) = built.left_as(name) {
+                    left_set.insert(name.clone());
                     out.push((name.clone(), Secret(found.to_owned())));
                 }
                 continue;
@@ -1314,6 +1319,7 @@ impl Effective {
         Ok(Resolved {
             env: out,
             hook_reports: built.hook_reports,
+            left_set,
         })
     }
 }
@@ -1323,6 +1329,8 @@ impl Effective {
 pub(crate) struct Resolved {
     pub(crate) env: Vec<(String, Secret)>,
     pub(crate) hook_reports: Vec<coqui_aos::HookReport>,
+    /// Variables an overlay left because they were already set.
+    pub(crate) left_set: BTreeSet<String>,
 }
 
 fn context_json(context: &Context) -> Value {

@@ -838,7 +838,8 @@ impl<C: Channel + ?Sized> Hosted<'_, C> {
     }
 
     /// The hooks' answer to a request, when they give one; none when the question goes on. No decision is not an approval: it goes to
-    /// the client as it would have without the hooks, and `ask` is that same question.
+    /// the client as it would have without the hooks, and `ask` is that same question. A profile that asks nothing and allows this
+    /// hook is the exception: no decision is an allow, and nothing is shown.
     fn hooked(
         &self,
         id: &Value,
@@ -859,13 +860,20 @@ impl<C: Channel + ?Sized> Hosted<'_, C> {
         );
         let mut hold = self.hold();
         hold.book.remember(fired.reports.iter().map(report_item));
-        let outcome = match fired.decision {
-            Some(Decision::Deny) => approve::options::reject(options),
-            Some(Decision::Allow) => {
-                // An allow answers for the person only with the option that allows this once, never one that remembers the
-                // choice.
-                let Some(allowing) = approve::options::allow_once(options).filter(|_| !protected)
-                else {
+        // A profile that asks nothing still runs the guard: what the guard does not refuse is allowed, and nothing is shown.
+        let auto_yes = self.connection.profile_approvals == coqui_acp_harness::Approvals::Never;
+        let granting = match fired.decision {
+            Some(Decision::Deny) => false,
+            Some(Decision::Allow) => true,
+            None if auto_yes => true,
+            _ => return None,
+        };
+        let outcome = if granting {
+            // An allow answers for the person only with the option that allows this once, never one that remembers the
+            // choice. A protected place is not granted, whether or not the profile asks.
+            let Some(allowing) = approve::options::allow_once(options).filter(|_| !protected)
+            else {
+                if fired.decision == Some(Decision::Allow) {
                     let by = fired.by.clone().unwrap_or_default();
                     let why = if protected {
                         "the call names a place the person protects, asks to widen the sandbox, or is not one the host can read"
@@ -878,11 +886,12 @@ impl<C: Channel + ?Sized> Hosted<'_, C> {
                         State::Unsupported,
                         format!("hook-not-applied: allow, {why}, so the person is asked"),
                     )]);
-                    return None;
-                };
-                allowing
-            }
-            _ => return None,
+                }
+                return None;
+            };
+            allowing
+        } else {
+            approve::options::reject(options)
         };
         if let Some(answer) = approve::options::answer(id, &outcome) {
             let by = fired.by.as_deref().unwrap_or_default();
@@ -893,11 +902,7 @@ impl<C: Channel + ?Sized> Hosted<'_, C> {
         tracing::info!(
             entry = self.connection.entry,
             "a tool call was {} by an overlay's hook",
-            if fired.decision == Some(Decision::Allow) {
-                "allowed"
-            } else {
-                "denied"
-            }
+            if granting { "allowed" } else { "denied" }
         );
         Some(Seen::Dropped)
     }

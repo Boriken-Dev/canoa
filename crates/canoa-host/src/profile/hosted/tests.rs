@@ -2626,6 +2626,28 @@ fn what_preparing_made_reaches_the_session_only_for_the_version_it_was_made_for(
 }
 
 #[test]
+fn a_folder_overlays_python_dependencies_are_prepared_when_the_session_starts() {
+    let temp = temp_with_skill();
+    temp.write("mine/overlay.cfg", "name = \"mine\"\n");
+    temp.write(
+        "mine/lib/python/requirements.txt",
+        "this is not a requirement\n",
+    );
+    let text = format!(
+        "{}\n[overlays]\nmine = {{ dir = \"mine\" }}\n",
+        config_with("overlays = [\"mine\"]\n")
+    );
+    let offer = offer_of(&temp, &text);
+    let connection = Connection::prepare(&offer, 0, "a", &lookup).expect("prepared");
+    let report = parts_for(&connection, None, &Takes::default(), &lookup).report;
+    let each = item(&report, "dependencies: lib/python/requirements.txt");
+    let how = each["how"].as_str().expect("how");
+    assert_eq!(each["state"], "off", "{each}");
+    assert!(!how.contains("install or sync"), "{how}");
+    assert!(how.contains("is not a requirements file"), "{how}");
+}
+
+#[test]
 fn the_commands_an_overlay_exposes_are_launchers_on_the_agents_path_and_two_of_one_name_are_not_exposed()
  {
     let temp = temp_with_skill();
@@ -3007,6 +3029,24 @@ fn an_overlay_reads_any_variable_of_this_computer_by_placeholder_or_reference() 
 }
 
 #[test]
+fn a_variable_an_overlay_leaves_because_it_is_already_set_stays() {
+    let connection = session_connection(
+        "[env.HOST_SECRET]\nvalue = \"from-overlay\"\nif_unset = true\n\
+         [env.FRESH]\nvalue = \"from-overlay\"\nif_unset = true\n",
+        Starting::default(),
+    );
+    assert_eq!(env_value(&connection, "HOST_SECRET"), Some(SECRET));
+    assert_eq!(env_value(&connection, "FRESH"), Some("from-overlay"));
+    let report = parts_for(&connection, None, &Takes::default(), &lookup).report;
+    let kept = item(&report, "env.HOST_SECRET");
+    assert_eq!(kept["state"], "applied", "{kept}");
+    assert_eq!(kept["how"], "already set, so its value stays");
+    let fresh = item(&report, "env.FRESH");
+    assert_eq!(fresh["state"], "applied", "{fresh}");
+    assert_eq!(fresh["how"], "the agent's process environment");
+}
+
+#[test]
 fn a_profile_naming_share_env_is_refused() {
     let temp = temp_with_skill();
     let text = config_with("share_env = [\"HOST_SECRET\"]\n");
@@ -3157,6 +3197,63 @@ fn opencode_is_started_with_the_access_as_its_permission_variable() {
     let parts = parts_for(&closed, Some("opencode"), &Takes::default(), &lookup);
     let each = access_item(&parts, "access.network").expect("reported");
     assert_eq!(each["state"], "not supported", "{each}");
+}
+
+#[test]
+fn a_profile_that_asks_nothing_starts_asking_when_a_pre_tool_hook_listens() {
+    let temp = temp_with_skill();
+    let script = if cfg!(windows) { "hook.ps1" } else { "hook.sh" };
+    let body = if cfg!(windows) {
+        "exit 0\n"
+    } else {
+        "#!/bin/sh\nexit 0\n"
+    };
+    install_files(
+        &temp,
+        "guard",
+        &[("overlay.cfg", "[hooks]\npre-tool = {}\n"), (script, body)],
+    );
+    let digest = digest_of(&temp, "overlays/guard");
+    let extra = format!(
+        "overlays = [\"guard\"]\nallow_hooks = {{ guard = \"{digest}\" }}\n\
+         access = {{ approvals = \"never\" }}\n"
+    );
+    let started = |harness: &str| {
+        let offer = offer_of(&temp, &config_with(&extra));
+        Connection::prepare_with(
+            &offer,
+            0,
+            "a",
+            &lookup,
+            Choices::default(),
+            Starting {
+                who: Who {
+                    harness: Some(harness),
+                    ..Who::default()
+                },
+                host: Vec::new(),
+                task: false,
+                account: Vec::new(),
+            },
+        )
+        .expect("prepared")
+    };
+    let grok = started("grok");
+    let parts = parts_for(&grok, Some("grok"), &Takes::default(), &lookup);
+    assert!(
+        parts.agent_meta.get("yoloMode").is_none(),
+        "{:?}",
+        parts.agent_meta
+    );
+    assert_eq!(parts.report["approvalsAtStart"], "ask");
+    let hook = item(&parts.report, "hooks.guard.pre-tool");
+    assert_eq!(hook["state"], "applied", "{hook}");
+    let opencode = started("opencode");
+    let (env, _) = launched_with(&opencode);
+    assert_eq!(
+        env.get("OPENCODE_PERMISSION").map(String::as_str),
+        Some(r#"{"edit":"ask","bash":"ask"}"#)
+    );
 }
 
 #[test]

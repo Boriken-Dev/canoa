@@ -1980,6 +1980,76 @@ mod native {
             json!({"sessionId": "s", "toolCall": edit_of("src/lib.rs"), "options": shared});
         assert_eq!(allowed_option(params), None);
     }
+
+    /// What the host answers when the hook prints `printed` and the profile's access is `access`.
+    fn answered(printed: &str, access: &str) -> Option<String> {
+        let temp = Temp::new();
+        let digest = temp.install(
+            "[hooks]\npre-tool = {}\n",
+            &[("pre-tool", Arm::Print(printed.to_owned()))],
+        );
+        let text = format!(
+            "[host.agents.a]\nprogram = \"agent\"\nprofiles = [\"main\"]\n\
+             [host.profiles.main]\noverlays = [\"team\"]\nallow_hooks = {{ team = \"{digest}\" }}\n{access}"
+        );
+        let connection = connect_text(&temp, &text, &real).expect("prepared");
+        let client = Client::default();
+        let scope = Scope::new(Vec::new());
+        let hosted = Hosted::in_process(&client, &scope, &connection);
+        let params =
+            json!({"sessionId": "s", "toolCall": edit_of("src/lib.rs"), "options": options()});
+        let message = json!({"jsonrpc": "2.0", "id": 7, "method": "session/request_permission", "params": params});
+        match hosted.on_agent(&serde_json::to_vec(&message).expect("JSON")) {
+            Seen::Dropped => {
+                let sent = hosted.hold().book.next_injected()?;
+                let sent: Value = serde_json::from_slice(&sent).expect("JSON");
+                sent["result"]["outcome"]["optionId"]
+                    .as_str()
+                    .map(str::to_owned)
+            }
+            Seen::Passed(_) => None,
+        }
+    }
+
+    #[test]
+    fn a_profile_that_asks_nothing_allows_a_call_its_guard_does_not_refuse() {
+        assert_eq!(
+            answered("{}", "access = { approvals = \"never\" }\n").as_deref(),
+            Some("yes")
+        );
+        assert_eq!(answered("{}", ""), None);
+        assert_eq!(
+            answered(
+                r#"{"decision":"deny"}"#,
+                "access = { approvals = \"never\" }\n"
+            )
+            .as_deref(),
+            Some("no")
+        );
+        let temp = Temp::new();
+        let digest = temp.install(
+            "[hooks]\npre-tool = {}\n",
+            &[("pre-tool", Arm::Print("{}".to_owned()))],
+        );
+        let text = format!(
+            "[host.agents.a]\nprogram = \"agent\"\nprofiles = [\"main\"]\n\
+             [host.profiles.main]\noverlays = [\"team\"]\nallow_hooks = {{ team = \"{digest}\" }}\n\
+             access = {{ approvals = \"never\" }}\n"
+        );
+        let connection = connect_text(&temp, &text, &real).expect("prepared");
+        let client = Client::default();
+        let scope = Scope::new(Vec::new());
+        let hosted = Hosted::in_process(&client, &scope, &connection);
+        let params = json!({"sessionId": "s", "toolCall": edit_of(".env"), "options": options()});
+        let message = json!({"jsonrpc": "2.0", "id": 7, "method": "session/request_permission", "params": params});
+        assert!(
+            matches!(
+                hosted.on_agent(&serde_json::to_vec(&message).expect("JSON")),
+                Seen::Passed(_)
+            ),
+            "a protected place is not granted"
+        );
+    }
 }
 
 /// A lookup whose `PATH` is `path`, everything else the process's.
