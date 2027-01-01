@@ -1095,10 +1095,10 @@ export const Mailbox = described["mailbox"];
  */
 export const HostReach = described["host_reach"];
 
-/** One HTTP request in flight, from [`HostReach::begin`]. */
+/** One HTTP request in flight, from [`Egress::begin`](crate::egress::Egress::begin). */
 export const ReachExchange = described["reach_exchange"];
 
-/** One route requests leave by. Handed out by [`HostReach::egress`](crate::reach::HostReach::egress) for the length of one call. */
+/** One route requests leave by. */
 export const Egress = described["egress"];
 
 /**

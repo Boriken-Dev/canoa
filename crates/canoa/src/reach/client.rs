@@ -261,14 +261,10 @@ impl HttpReplyExt for HttpReply {
         String::from_utf8_lossy(&self.body.0).into_owned()
     }
 
-    ///
-    ///
     fn json<T: FromValue>(&self) -> Result<T, String> {
         crate::typed::from_json(&self.text())
     }
 
-    ///
-    ///
     fn require_ok(self) -> Result<Self, ProviderError> {
         if self.ok() {
             Ok(self)
