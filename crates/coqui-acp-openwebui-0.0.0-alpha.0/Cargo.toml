@@ -1,4 +1,4 @@
-# coqui-acp/crates/coqui-acp-openwebui at 2cf294c2e2e3ccc10f6d465bcf7ecad0daa76a4e, with what it inherits written out.
+# coqui-acp/crates/coqui-acp-openwebui at bb1f423336280c1168ba19795e77f714dc88991a, with what it inherits written out.
 test = [{ name = "openwebui", required-features = ["standin"] }]
 [package]
 name = "coqui-acp-openwebui"
