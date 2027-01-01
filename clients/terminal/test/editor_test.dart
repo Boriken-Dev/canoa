@@ -34,10 +34,10 @@ void main() {
 
   test('failed editor start is caught inside press', () async {
     final chat = Conversation(ChatSession(id: 's'))
-      ..editorOf = () => 'editor'
-        ..handTerminal = ((work) => work())
-        ..runEditor = ((_, _) async =>
-            throw const ProcessException('editor', []));
+      ..editorOf = (() => 'editor')
+      ..handTerminal = ((work) => work())
+      ..runEditor = ((_, _) async =>
+          throw const ProcessException('editor', []));
     chat.input.before = 'draft';
     await chat.press(edit);
     expect(chat.input.text, 'draft');

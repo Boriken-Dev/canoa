@@ -13,7 +13,6 @@ import 'package:canoa_client/chat/session_options.dart'
     show OptionRole, optionIn;
 import 'package:canoa_client/l10n/base_text.dart';
 import 'package:caney_core/caney_core.dart' show AppWords;
-import 'package:caney_core/chords.dart';
 import 'package:caney_core/diff.dart';
 import 'package:caney_tui/caney_tui.dart';
 import 'package:coqui_acp/coqui_acp.dart';
@@ -127,7 +126,10 @@ class _Changes {
       }
       final change = diffLines(
         diff,
-        path: paths.singleOrNull,
+        // A patch that names its file draws the name itself.
+        path: diff.lines.any((line) => line.kind == DiffKind.file)
+            ? null
+            : paths.singleOrNull,
         columns: columns,
         rows: rows,
         around: rows == null ? null : 3,
@@ -475,13 +477,13 @@ class Conversation {
     String text,
     Map<String, Attachment> pictures,
   ) async {
-    if (pictures.isEmpty) return (text: text, blocks: const []);
+    if (pictures.isEmpty) return (text: text, blocks: const <AcpAttachment>[]);
     if (!takesImages) {
       note(tr('no_images'));
       for (final mark in pictures.keys) {
         text = text.replaceAll(mark, '');
       }
-      return (text: text.trimRight(), blocks: const []);
+      return (text: text.trimRight(), blocks: const <AcpAttachment>[]);
     }
     const takes = PromptTakes(images: true, files: false);
     final blocks = <AcpAttachment>[];

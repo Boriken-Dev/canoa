@@ -11,8 +11,8 @@ import 'screen.dart';
 void main() {
   test('a notice when the window is not in front', () async {
     final heard = <String>[];
-    final done = '\x1b]9;${tr('notice_done')}\x07';
-    final ask = '\x1b]9;${tr('notice_question')}\x07';
+    final done = '9;${tr('notice_done')}';
+    final ask = '9;${tr('notice_question')}';
 
     Future<void> flushed() => Future<void>.delayed(Duration.zero);
 

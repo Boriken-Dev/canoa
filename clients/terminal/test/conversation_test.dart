@@ -143,7 +143,7 @@ void main() {
         '│ - line 10',
         '│ + changed<U+200B>',
         '│   line 13',
-        '6 unchanged lines',
+        '… 6 unchanged lines',
         '│ - two',
         '│ + three',
       ]),
@@ -195,9 +195,9 @@ void main() {
     );
     draw();
     expect(screen.lines, contains(tr('show_changes')));
-    expect(screen.lines.any((line) => line.endsWith('end')), isFalse);
+    expect(screen.lines.any((line) => line.endsWith('xend')), isFalse);
     await key(const Stroke.chord(Chord('F4')));
-    expect(screen.lines.any((line) => line.endsWith('end')), isTrue);
+    expect(screen.lines.any((line) => line.endsWith('xend')), isTrue);
     expect(session.pendingPermissions, hasLength(1));
   });
 

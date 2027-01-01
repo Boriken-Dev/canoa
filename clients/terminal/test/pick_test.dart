@@ -23,7 +23,12 @@ void main() {
       term: 'dumb',
       frame: Duration.zero,
     );
-    final chosen = pickLines(plain: true, title: 'Agents', labels: const ['Echo', 'Other'], drive: drive);
+    final chosen = pickLines(
+      plain: true,
+      title: 'Agents',
+      labels: const ['Echo', 'Other'],
+      drive: drive,
+    );
     for (var i = 0; i < 50 && !out.toString().contains('Echo'); i++) {
       await Future<void>.delayed(Duration.zero);
     }

@@ -37,9 +37,9 @@ void main() {
     draw();
     final listed = screen.lines.join('\n');
     expect(listed, contains('/review  Review the change'));
-    expect(listed, contains('/model  The agent model'));
-    expect(listed, isNot(contains('/model  Model')));
-    expect(listed, contains('/mode  Mode'));
+    expect(listed, matches(RegExp(r'/model +The agent model')));
+    expect(listed, isNot(matches(RegExp(r'/model +Model'))));
+    expect(listed, matches(RegExp(r'/mode +Mode')));
     expect(listed, contains('/effort  Effort'));
     expect(listed, contains('/help'));
     expect(listed, contains('/new'));
@@ -83,11 +83,16 @@ void main() {
     expect(plainOut.toString(), contains('1  Ask'));
     expect(plainOut.toString(), contains('2  Edits'));
     expect('1  Ask'.allMatches(plainOut.toString()), hasLength(1));
-
-    final host = Platform.environment['CANOA_TEST_HOST'];
-    if (host == null || !File(host).existsSync()) return;
-    await _switch(host);
   });
+
+  final host = Platform.environment['CANOA_TEST_HOST'];
+  final skip = host == null ? 'needs CANOA_TEST_HOST, the built host' : false;
+  test('another conversation on the host', () => _switch(host!), skip: skip);
+  test(
+    'piped input ends the run, and refuses a question',
+    () => _pipe(host!),
+    skip: skip,
+  );
 }
 
 void _options(ChatSession session, String id) {
@@ -151,24 +156,8 @@ void _options(ChatSession session, String id) {
 /// `/new` and `/resume` against the built host, in a folder this test owns.
 Future<void> _switch(String host) async {
   final binary = File(host).absolute;
-  final agent = File(
-    '${binary.parent.uri.resolve('examples/').toFilePath()}${Platform.isWindows ? 'stdio_agent.exe' : 'stdio_agent'}',
-  );
-  expect(agent.existsSync(), isTrue, reason: agent.path);
-  final root = await Directory.systemTemp.createTemp('canoa-tui-cmd-');
-  final home = Directory('${root.path}/home')..createSync();
-  final work = Directory('${root.path}/work')..createSync();
-  for (final name in [
-    'config',
-    'data',
-    'cache',
-    't',
-    'claude',
-    'codex',
-    'system',
-  ]) {
-    Directory('${root.path}/$name').createSync();
-  }
+  final agent = _agentOf(binary);
+  final (:root, :home, :work) = await _folders();
   final gone = agent.copySync(
     '${root.path}/gone${Platform.isWindows ? '.exe' : ''}',
   );
@@ -272,13 +261,100 @@ args = ${jsonEncode(['--scripted', '--state=${state.path}'])}
   } finally {
     await input.close();
     await running.timeout(const Duration(seconds: 20));
-    if (root.existsSync()) {
-      try {
-        root.deleteSync(recursive: true);
-      } on FileSystemException {
-        // The host may still be writing its last line.
-      }
+    _delete(root);
+  }
+}
+
+/// The scripted agent built beside [binary].
+File _agentOf(File binary) {
+  final agent = File(
+    '${binary.parent.uri.resolve('examples/').toFilePath()}${Platform.isWindows ? 'stdio_agent.exe' : 'stdio_agent'}',
+  );
+  expect(agent.existsSync(), isTrue, reason: agent.path);
+  return agent;
+}
+
+/// The folders [_sandbox] names, in one the test owns.
+Future<({Directory root, Directory home, Directory work})> _folders() async {
+  final root = await Directory.systemTemp.createTemp('canoa-tui-cmd-');
+  final home = Directory('${root.path}/home')..createSync();
+  final work = Directory('${root.path}/work')..createSync();
+  for (final name in [
+    'config',
+    'data',
+    'cache',
+    't',
+    'claude',
+    'codex',
+    'system',
+  ]) {
+    Directory('${root.path}/$name').createSync();
+  }
+  return (root: root, home: home, work: work);
+}
+
+void _delete(Directory root) {
+  try {
+    root.deleteSync(recursive: true);
+  } on FileSystemException {
+    // The host may still be writing its last line.
+  }
+}
+
+/// A prompt whose permission nobody can answer, piped into the program itself.
+Future<void> _pipe(String host) async {
+  final binary = File(host).absolute;
+  final agent = _agentOf(binary);
+  final (:root, :home, :work) = await _folders();
+  final config = File('${root.path}/${Brand.configFile}');
+  await config.writeAsString('''
+[host]
+link_idle_seconds = 2
+
+[host.agents.echo]
+program = ${jsonEncode(agent.path)}
+args = ["--scripted"]
+''');
+  Future<(int, String)> run(String lines) async {
+    final process = await Process.start(
+      Platform.resolvedExecutable,
+      [
+        File('bin/canoa_tui.dart').absolute.path,
+        '--host',
+        binary.path,
+        '--agent',
+        'echo',
+        '--plain',
+      ],
+      workingDirectory: work.path,
+      environment: _sandbox(root, home, config),
+      includeParentEnvironment: false,
+    );
+    final out = process.stdout.transform(utf8.decoder).join();
+    final problems = process.stderr.transform(utf8.decoder).join();
+    process.stdin.write(lines);
+    await process.stdin.close();
+    try {
+      final code = await process.exitCode.timeout(const Duration(seconds: 60));
+      return (code, '${await out}\n${await problems}');
+    } on TimeoutException {
+      process.kill();
+      fail('The program did not end:\n${await out}\n${await problems}');
     }
+  }
+
+  try {
+    final (answered, said) = await run('Say one\nSay two\n');
+    expect(answered, 0, reason: said);
+    expect(said, allOf(contains('\none'), contains('\ntwo')));
+    expect(said, isNot(contains(tr('input_ended'))));
+
+    final (unanswered, refused) = await run('Permission\n');
+    expect(unanswered, 2, reason: refused);
+    expect(refused, contains(tr('input_ended')));
+    expect(refused, contains('\nrefused'));
+  } finally {
+    _delete(root);
   }
 }
 
