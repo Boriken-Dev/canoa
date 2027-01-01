@@ -325,7 +325,7 @@ mod tests {
         let path = dir.0.join("canoa.cfg");
         fs::write(&path, "old").expect("written");
         let own = fs::metadata(&path).expect("metadata").gid();
-        let listed = std::process::Command::new("id")
+        let listed = crate::spawn::Command::new("id")
             .arg("-G")
             .output()
             .expect("id runs");

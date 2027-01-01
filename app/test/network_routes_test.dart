@@ -253,7 +253,7 @@ void main() {
     }
   });
 
-  testWidgets('the scopes a route is shared with are written as a list, and cleared by emptying the field', (tester) async {
+  testForm('the scopes a route is shared with are written as a list, and cleared by emptying the field', (tester) async {
     final host = await open(tester);
     await tester.tap(find.byKey(const Key('route-edit corp')));
     await tester.pumpAndSettle();
@@ -270,7 +270,7 @@ void main() {
     expect(host.called('routes/set').last['share_with'], <String>[]);
   });
 
-  testWidgets('the host\'s refusal of a route is shown in its own words and nothing is made', (tester) async {
+  testForm('the host\'s refusal of a route is shown in its own words and nothing is made', (tester) async {
     final host = await open(tester, scripted: ScriptedRoutes(refuse: 'name a proxy: http_proxy, https_proxy or all_proxy'));
     await tester.tap(find.byKey(const Key('add-route')));
     await tester.pumpAndSettle();

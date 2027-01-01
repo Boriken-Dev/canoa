@@ -22,6 +22,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart' show HardwareKeyboard, TextEditingValue, TextInput, TextInputClient, TextInputConfiguration, TextInputControl, TextSelection;
 
 import 'package:caney/caney.dart' show AppWindows, PickCancelled, WindowsHost;
@@ -272,25 +273,52 @@ bool _inTabbedWindow(Element element) {
   return inside;
 }
 
-/// Presses the menu button of [session]'s tab and then the entry [entry] of the menu, as a person would.
-Future<void> _tabMenu(ChatSession session, Key entry) async {
-  final button = _first((e) => e.widget is IconButton && e.widget.key == Key('tab-menu-${session.id}'));
-  if (button == null) throw StateError('no menu button on the tab of ${session.title}');
-  (button.widget as IconButton).onPressed!();
-  Element? item() => _first((e) => e.widget is PopupMenuItem && e.widget.key == entry);
-  final end = DateTime.now().add(const Duration(seconds: 10));
-  while (item() == null) {
-    if (DateTime.now().isAfter(end)) throw StateError('the menu did not offer $entry');
-    await Future<void>.delayed(const Duration(milliseconds: 100));
-  }
-  InkWell? tap;
-  void find(Element each) {
-    if (each.widget is InkWell && tap == null) tap = each.widget as InkWell;
-    each.visitChildren(find);
+/// Opens the menu of [session]'s tab with the right button and presses its action [action], as a person would.
+Future<void> _tabMenu(ChatSession session, Key action) async {
+  bool holds(Element e) => e.widget is SessionTabStrip && (e.widget as SessionTabStrip).sessions.any((each) => each.id == session.id);
+  final strip = _first(holds);
+  if (strip == null) throw StateError('no strip holds the tab of ${session.title}');
+  final label = (strip.widget as SessionTabStrip).actions(session).firstWhere((each) => each.key == action).label;
+  final tab = _under(strip, (e) => e.widget is Text && (e.widget as Text).data == session.title);
+  if (tab == null) throw StateError('the strip does not draw the tab of ${session.title}');
+  GestureDetector? pressed;
+  tab.visitAncestorElements((each) {
+    if (each.widget case final GestureDetector found when found.onSecondaryTapUp != null) pressed = found;
+    return pressed == null && each != strip;
+  });
+  if (pressed == null) throw StateError('the tab of ${session.title} has no menu');
+  final box = tab.renderObject! as RenderBox;
+  final center = box.size.center(Offset.zero);
+  pressed!.onSecondaryTapUp!(TapUpDetails(kind: PointerDeviceKind.mouse, globalPosition: box.localToGlobal(center), localPosition: center));
+  TextButton? item() {
+    for (final button in _elements((e) => e.widget is TextButton)) {
+      if (_under(button, (e) => e.widget is Text && (e.widget as Text).data == label) != null) return button.widget as TextButton;
+    }
+    return null;
   }
 
-  item()!.visitChildren(find);
-  tap!.onTap!();
+  final end = DateTime.now().add(const Duration(seconds: 10));
+  while (item() == null) {
+    if (DateTime.now().isAfter(end)) throw StateError('the menu did not offer "$label"');
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+  }
+  item()!.onPressed!();
+}
+
+/// The first element under [element] that [test] takes.
+Element? _under(Element element, bool Function(Element element) test) {
+  Element? found;
+  void visit(Element each) {
+    if (found != null) return;
+    if (test(each)) {
+      found = each;
+      return;
+    }
+    each.visitChildren(visit);
+  }
+
+  element.visitChildren(visit);
+  return found;
 }
 
 /// The element that draws [pane]'s screen, in whichever window it is.
