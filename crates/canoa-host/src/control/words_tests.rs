@@ -349,9 +349,9 @@ fn a_text_names_the_builds_product_program_and_configuration_file_and_no_longer_
 #[test]
 fn a_translated_text_and_one_with_no_word_say_the_builds_names() {
     use crate::words::{WRITTEN, localize_as, localize_message_as};
-    let proxy = "The id of the secret of the host's store that holds that login's password: the password itself is never in canoa.cfg, and an extension that runs the proxy names the secret it made.";
+    let unsaid = "A text no table has a word for, which names canoa.cfg.";
     let asks = "Asks you in the app, and keeps the value as long as you choose: once, for the session, until Canoa closes or for a time.";
-    let answer = || json!({"title": asks, "description": proxy, "id": "canoa.cfg"});
+    let answer = || json!({"title": asks, "description": unsaid, "id": "canoa.cfg"});
 
     let mut said = answer();
     localize_as("providers/list", &mut said, "es", AGENTS);
@@ -359,7 +359,7 @@ fn a_translated_text_and_one_with_no_word_say_the_builds_names() {
         said["description"]
             .as_str()
             .expect("text")
-            .contains("nunca está en agents.cfg,"),
+            .ends_with("names agents.cfg."),
         "{said}"
     );
     assert!(
@@ -377,7 +377,7 @@ fn a_translated_text_and_one_with_no_word_say_the_builds_names() {
         own["description"]
             .as_str()
             .expect("text")
-            .contains("nunca está en canoa.cfg,"),
+            .ends_with("names canoa.cfg."),
         "{own}"
     );
 
@@ -386,7 +386,7 @@ fn a_translated_text_and_one_with_no_word_say_the_builds_names() {
     localize_as("providers/list", &mut english, "fr", AGENTS);
     assert_eq!(
         english["description"],
-        proxy.replace("canoa.cfg", "agents.cfg")
+        unsaid.replace("canoa.cfg", "agents.cfg")
     );
     assert_eq!(english["title"], asks.replace("Canoa", "Agents"));
 

@@ -486,16 +486,16 @@ pub(crate) fn pages() -> Texts {
             "Los hosts que van directo, en la forma de `NO_PROXY`: nombres (un nombre cubre sus subdominios), `*.suffix`, redes (`10.0.0.0/8`), `host:port`, `<-loopback>` para enviar también el loopback por el proxy.",
         ),
         (
-            "The id of the secret of the host's store that holds that login's password: the password itself is never in canoa.cfg, and an extension that runs the proxy names the secret it made.",
-            "El id del secreto del almacén del host que guarda la contraseña de ese inicio de sesión: la contraseña nunca está en canoa.cfg, y una extensión que ejecuta el proxy nombra el secreto que creó.",
+            "The id of the secret of the host's store that holds that login's password: the password itself is never in the host's configuration, and an extension that runs the proxy names the secret it made.",
+            "El id del secreto del almacén del host que guarda la contraseña de ese inicio de sesión: la contraseña nunca está en la configuración del host, y una extensión que ejecuta el proxy nombra el secreto que creó.",
         ),
         (
             "The name of the host variable that holds that login's password.",
             "El nombre de la variable del host que guarda la contraseña de ese inicio de sesión.",
         ),
         (
-            "The name of the host variable that holds that login's password: the password itself is never in canoa.cfg.",
-            "El nombre de la variable del host que guarda la contraseña de ese inicio de sesión: la contraseña nunca está en canoa.cfg.",
+            "The name of the host variable that holds that login's password: the password itself is never in the host's configuration.",
+            "El nombre de la variable del host que guarda la contraseña de ese inicio de sesión: la contraseña nunca está en la configuración del host.",
         ),
         (
             "The name the entries are kept under in the operating system's store, so two hosts of one user never share a secret.",

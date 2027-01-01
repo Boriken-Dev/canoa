@@ -275,7 +275,7 @@
       "accounts": {
         "provider": "grok_accounts",
         "title": "Grok accounts",
-        "description": "Signs in to Grok, renews and watches its logins, and says its accounts report no plan usage.",
+        "description": "Signs in to Grok, renews and watches its logins, and reads a plan's usage and an account's models.",
         "kinds": [
           {
             "id": "grok-login",
@@ -307,7 +307,10 @@
             "produces": "xai-api-key"
           }
         ],
-        "usage": [],
+        "usage": [
+          "harness-login",
+          "grok-login"
+        ],
         "local": true
       },
       "accounts_off": null,
