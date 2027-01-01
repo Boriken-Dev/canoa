@@ -369,7 +369,7 @@ sha256 = "{digest}"
 accounts = "startup"
 
 [secrets.providers.startup]
-provider = "startup_vault"
+provider = "guacara-startup_logins"
 hang = true
 
 [network]
@@ -700,7 +700,7 @@ sha256 = "{digest}"
 accounts = "startup"
 
 [secrets.providers.startup]
-provider = "startup_vault"
+provider = "guacara-startup_logins"
 secret_file = {}
 fetch = "http://{address}/"
 
@@ -918,7 +918,7 @@ sha256 = "{digest}"
 accounts = "startup"
 
 [secrets.providers.startup]
-provider = "startup_vault"
+provider = "guacara-startup_logins"
 secret_file = {}
 
 [network]

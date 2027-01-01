@@ -225,4 +225,99 @@ impl SecretProvider for Vault {
     }
 }
 
-guatiao::providers!(Route, Vault);
+/// The same store as one of Guácara's vaults, which is what can keep the logins of accounts and the passwords of routes.
+mod logins {
+    use coqui_acp_api::guatiao::library::ProviderError;
+    use coqui_acp_api::guatiao::{Provider, Value};
+    use guacara::guacara_api::{
+        Answer as _, Fetch, Field, FieldInfo, Host, ItemInfo, Lock, Looked, Looking, Outcome,
+        ProviderInfo, Read, Reading, SecretProvider, Stating, Unlocked, Unlocking,
+    };
+
+    use super::Settings;
+
+    const LOCKED: &str = "the store is locked";
+    const FIELD: &str = "value";
+    const REVISION: &str = "1";
+
+    #[derive(Provider)]
+    #[provider(SecretProvider, id = "startup_logins", name = "Startup test vault", config = Settings, crate = ::coqui_acp_api::guatiao)]
+    pub(super) struct Logins(Settings);
+
+    impl From<Settings> for Logins {
+        fn from(settings: Settings) -> Self {
+            Self(settings)
+        }
+    }
+
+    impl Logins {
+        /// What every item holds, or how the call ends without it.
+        fn held(&self) -> Result<String, (Outcome, &'static str)> {
+            match &self.0.secret_file {
+                Some(path) => std::fs::read_to_string(path)
+                    .map(|text| text.trim().to_owned())
+                    .map_err(|_| (Outcome::Locked, LOCKED)),
+                None => Err((Outcome::Missing, "the store has no such item")),
+            }
+        }
+    }
+
+    impl SecretProvider for Logins {
+        fn describe(&self) -> Result<ProviderInfo, ProviderError> {
+            let mut info = ProviderInfo::new("Startup test vault");
+            info.can_lock = true;
+            info.can_look = true;
+            Ok(info)
+        }
+
+        fn state(&self, _: Stating, _: &dyn Host) -> Result<Lock, ProviderError> {
+            self.0.answer()?;
+            Ok(match self.held() {
+                Err((Outcome::Locked, why)) => Lock::locked(why, true),
+                _ => Lock::unlocked(),
+            })
+        }
+
+        fn unlock(&self, request: Unlocking, _: &dyn Host) -> Result<Value, ProviderError> {
+            if let (Some(path), Some(secret)) = (&self.0.secret_file, &request.secret) {
+                std::fs::write(path, secret.expose().as_str())
+                    .map_err(|error| canoa::status::internal(error.to_string()))?;
+            }
+            Unlocked::done(Lock::unlocked()).to_answer()
+        }
+
+        fn look(&self, request: Looking, _: &dyn Host) -> Result<Looked, ProviderError> {
+            self.0.answer()?;
+            Ok(match self.held() {
+                Ok(_) => {
+                    let mut item = ItemInfo::new(request.item, "token");
+                    item.fields.push(FieldInfo::new(FIELD, "password"));
+                    item.revision = Some(REVISION.to_owned());
+                    Looked::of(item)
+                }
+                Err((outcome, why)) => Looked::not(outcome, why),
+            })
+        }
+
+        fn read(&self, _: Reading, host: &dyn Host) -> Result<Value, ProviderError> {
+            self.0.answer()?;
+            if let Some(url) = &self.0.fetch {
+                let mut fetch = Fetch::new("GET", url.clone());
+                fetch.allow_http = true;
+                host.fetch(fetch)?;
+            }
+            let read = match self.held() {
+                Ok(text) => {
+                    let mut read = Read::of(vec![Field::new(FIELD, text)]);
+                    read.revision = Some(REVISION.to_owned());
+                    read
+                }
+                Err((outcome, why)) => Read::not(outcome, why),
+            };
+            read.to_answer()
+        }
+    }
+}
+use logins::Logins;
+
+guatiao::providers!(Route, Vault, Logins);
