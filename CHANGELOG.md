@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- Rust network providers and HTTP models now use `batey-net`, which also supplies the system, direct, manual and PAC routes. The host still lends access through `HostReach` and carries the command route.
+
 **After this update:** logins, mail passwords and secrets kept by an earlier build are not read, so sign in to your accounts and set those secrets again; in canoa.cfg write `file` for `guacara-file`, `system` for `guacara-system`, and `path` in place of `directory`.
 
 The terminal chat prints plain lines when you pass `--plain`, when TERM is dumb, or when its output is not a terminal. With piped input it ends after the last answer, with exit code 0; a question the agent asks once the input has ended is refused, and the command then ends with 2.

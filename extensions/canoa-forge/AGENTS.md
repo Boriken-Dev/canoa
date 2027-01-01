@@ -8,7 +8,7 @@ pub struct ForgeSource;
 pub fn library(host: guatiao::library::Host) -> Option<LibraryParts>;
 ```
 
-`library` registers `ForgeSource` as content source `forge`. It uses `canoa::network::Network` for metadata and advertises download endpoints for public forges.
+`library` registers `ForgeSource` as content source `forge`. It uses `batey_net::network::Network` for metadata and advertises download endpoints for public forges.
 
 - `github://[host/]owner/repo[/path][?ref=REV]`, `gitlab://[host/]owner/repo[/path][?ref=REV]` and `gitea://[host/]owner/repo[/path][?ref=REV]` read repositories. `repo://host/owner/repo[/path][?ref=REV]` chooses the provider for github.com, gitlab.com or codeberg.org.
 - A ref can be a branch, a tag or a complete Git SHA-1. Omitting it follows the default branch. Listings are paged and use the same commit across pages. Regular files report the publisher's `git_blob` digest.

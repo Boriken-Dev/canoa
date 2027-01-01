@@ -10,7 +10,7 @@ The translations are pure functions of JSON, and an [`Engine`] is what runs a mo
 
 | Feature | Adds | Default |
 | --- | --- | --- |
-| `daemon` | `daemon::DaemonEngine`: chat completions to the Foundry Local service the person runs, by HTTP on loopback, through `canoa::network` (loopback goes direct unless `[network]` says otherwise) | on |
+| `daemon` | `daemon::DaemonEngine`: chat completions to the Foundry Local service the person runs, by HTTP on loopback, through the network from `canoa::network::current()` (loopback goes direct unless `[network]` says otherwise) | on |
 | `sdk` | `sdk::SdkEngine`: the Foundry Local Rust SDK, with the native library loaded into this process. It brings `reqwest` with the system's TLS library (OpenSSL on Linux), `hyper`, `tokio` and `async-openai` | off |
 
 ## Exports
@@ -213,7 +213,7 @@ With `own_cache` the SDK is given a models folder of the caller's (`window::mirr
 - The tests run `examples/foundry_cli_standin.rs` (recorded outputs and exit codes, nothing downloaded) through `LocalSpawner`; build the examples first (`cargo build -p canoa-foundry --examples`).
 
 - The Foundry Local service's model list says every Qwen calls tools; only `qwen3-14b-generic-gpu:2` returned structured calls when measured, so `DaemonEngine` offers tools and lets the service refuse, in its own words (`EngineError::Refused`).
-- The service's streaming delivers no tokens in 0.14.0: `DaemonEngine` forces `stream: false`. A request abandoned by its client left the model held for 21 minutes (the service answers one at a time and "session still using it" stands until it is stopped), so `chat` ends the call when `cancel` is cancelled: each call has a `ureq` agent of its own (a loopback endpoint goes direct, with ureq's own sockets), and `Agent::shutdown` closes its connection, which tells the service the answer is not wanted. Through a proxy the call goes on in a thread nobody waits for, and the service is not told. The network's agent built by `canoa::network` cannot be shut down: its connector registers no handle.
+- The service's streaming delivers no tokens in 0.14.0: `DaemonEngine` forces `stream: false`. A request abandoned by its client left the model held for 21 minutes (the service answers one at a time and "session still using it" stands until it is stopped), so `chat` ends the call when `cancel` is cancelled: each call has a `ureq` agent of its own (a loopback endpoint goes direct, with ureq's own sockets), and `Agent::shutdown` closes its connection, which tells the service the answer is not wanted. Through a proxy the call goes on in a thread nobody waits for, and the service is not told. The network's agent built by `batey_net::network::Network` cannot be shut down: its connector registers no handle.
 - A tool call cut by the answer's token allowance is a 500 from the service (`ThrowInvalidToolCallWithoutRecovery ... Tool-call output was interrupted`); `DaemonEngine` returns it as `CutToolCall`.
 - The SDK's native library cannot be loaded from the installed Windows package (access is denied to a program outside it): `SdkConfig::library` names a copy, or `FOUNDRY_LOCAL_LIB_DIR` does. With the SDK pointed at a running service, its catalog is empty, so `SdkEngine` always runs in-process.
 - The SDK keeps its own folder of models unless told: `SdkConfig::cache` (default: Foundry Local's `.foundry/cache/models` in the person's home, when it exists) is what lets it find a model the service downloaded. Without it the model is "not found at path" when loaded.

@@ -191,10 +191,10 @@ A place is a name in `[host.environments]`, `here`, or the scope's default; HTTP
 route does not open (`route: ...`). An HTTP body is bytes, and a reply's status is an answer, not an error. What a reach hands out ends with
 the call.
 
-Rust, through `ReachPath` and `ReachClient` (`canoa::reach`, feature `reach`):
+Rust providers use `ReachPath` and `ReachClient` from `canoa::reach` with the `reach` feature. For explicit requests and replies, use `batey_net::http`. The route and egress kinds are in `batey_net::route` and `batey_net::egress`.
 
 ```rust
-use canoa::reach::{HostReach, ReachClient, ReachPath};
+use canoa::reach::{HostReach, HttpReplyExt, ReachClient, ReachPath};
 use coqui_acp_api::guatiao::library::ProviderError;
 
 fn refresh(reach: &dyn HostReach) -> Result<(), ProviderError> {
