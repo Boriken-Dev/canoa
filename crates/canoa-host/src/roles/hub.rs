@@ -194,13 +194,18 @@ impl Hub {
     /// `member` served a turn on the account whose usage is recorded under `account` that ended well with allowance left: what held it
     /// out is over.
     fn release(&self, config: &Config, (member, account): (&str, Option<&str>)) {
-        lock(&self.hits).remove(member);
+        self.forget_limit(member);
         let account = account.and_then(|id| super::account_recorded_as(config, id));
         if let Some(book) = self.book.get()
             && let Some((login, model)) = super::login_of_member(config, member, account)
         {
             book.lift_limit(&login, model.as_deref());
         }
+    }
+
+    /// Forgets the limit this process alone remembers of `member`.
+    pub(crate) fn forget_limit(&self, member: &str) {
+        lock(&self.hits).remove(member);
     }
 
     /// The limit this process alone remembers of `member`, while its time has not passed at `now`.

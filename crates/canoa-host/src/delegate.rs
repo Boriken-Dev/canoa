@@ -242,6 +242,17 @@ pub(crate) trait Host: Send + Sync {
     ) {
     }
 
+    /// A task ended well on `account` when its agent named it: given to `source` by its name on `model`, or by a role to `member`.
+    /// A limit that login ran into on that model is over.
+    fn lift_limit(
+        &self,
+        _member: Option<&str>,
+        _source: &str,
+        _account: Option<&str>,
+        _model: Option<&str>,
+    ) {
+    }
+
     /// What another agent wrote came back to the session `session` as the output of the task `task`: the host marks the session as
     /// exposed to it, so what it writes to memory afterwards carries the mark. A host that keeps no such mark does nothing.
     fn returned(&self, _session: &str, _task: &str) {}

@@ -794,6 +794,8 @@ The terminal chat prints plain lines when you pass `--plain`, when TERM is dumb,
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- **An account that serves again is no longer called refused.** A task that ends well now clears the limit its account ran into on that model, as a turn of a conversation already did, so `canoa roles` stops saying that nothing has been heard since.
+- Someone watching the sign-ins is told only of the ones they may list, and the same note about an agent named twice in canoa.cfg is logged once.
 - **An account refused for a limit that names no end is tried again less and less often.** It was offered as serving again after a quarter of an hour, each time. It now waits twice as long after each refusal, up to four hours, until a reading or a turn shows room. `canoa roles` says when it was refused, and `canoa task` shows what the service said.
 - **Code, diffs and commands are in letters of one width in the browser.** A page has no fixed-width font of its own, so the web app now gives it the one the app carries.
 - **What a Grok chat spent is counted.** Its turns state their tokens and cost, which Usage and `canoa accounts list` add up as they do for other agents.

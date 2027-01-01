@@ -1570,6 +1570,13 @@ fn a_limit_on_one_account_of_a_pool_leaves_the_member_on_the_pool_s_other_accoun
     };
     let until = Some(crate::usage_splice::unix_now() + 3600);
     // The pool's second account served, so it is the one left out: the pool goes on with its first, and so does a member on it.
+    // A task on it that ends well, by its role or by the agent's name, lifts it.
+    for member in [Some("Claude/both///"), None] {
+        control.note_role_limit("Claude/both///", Some("plain"), until);
+        control.lift_task_limit(member, ("Claude", Some("plain")), None);
+        let now = crate::usage_splice::unix_now();
+        assert_eq!(book.limited_until("plain", None, now), None, "{member:?}");
+    }
     control.note_role_limit("Claude/both///", Some("plain"), until);
     assert_eq!(picked().as_deref(), Ok("Claude/both///"));
     let now = crate::usage_splice::unix_now();

@@ -503,3 +503,27 @@ fn a_login_refused_with_no_word_since_says_when_until_a_turn_on_it_ends_well() {
     host.lift_limit(LOGIN, None);
     assert_eq!(runner.refused_at(LOGIN, None, held), None);
 }
+
+#[test]
+fn a_turn_that_ended_well_lifts_its_model_s_limit_and_a_lapsed_one_that_named_none() {
+    let dir = super::super::tests::scratch("seats-lifted");
+    let host = book(&dir, "host");
+    let now = crate::usage_splice::unix_now();
+    assert!(host.note_limit(LOGIN, None, Some(now - 1)));
+    assert!(host.note_limit(LOGIN, Some("one"), Some(now + 3600)));
+    assert!(host.note_limit(LOGIN, Some("two"), Some(now + 3600)));
+    host.lift_limit(LOGIN, Some("one"));
+    assert_eq!(host.refused_at(LOGIN, Some("one"), now), None);
+    assert_eq!(
+        host.limited_until(LOGIN, Some("two"), now),
+        Some(now + 3600)
+    );
+
+    // One that holds still may be any model's.
+    assert!(host.note_limit(LOGIN, None, Some(now + 3600)));
+    host.lift_limit(LOGIN, Some("one"));
+    assert_eq!(
+        host.limited_until(LOGIN, Some("one"), now),
+        Some(now + 3600)
+    );
+}

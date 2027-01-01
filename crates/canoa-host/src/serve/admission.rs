@@ -587,6 +587,20 @@ impl delegate::Host for DelegationHost {
         }
     }
 
+    fn lift_limit(
+        &self,
+        member: Option<&str>,
+        source: &str,
+        account: Option<&str>,
+        model: Option<&str>,
+    ) {
+        if let Some(shared) = self.shared.upgrade() {
+            shared
+                .control
+                .lift_task_limit(member, (source, account), model);
+        }
+    }
+
     fn note_source_limit(
         &self,
         source: &str,

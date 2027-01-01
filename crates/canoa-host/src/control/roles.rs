@@ -78,6 +78,38 @@ impl Control {
         book.note_limit(&login, model, until);
     }
 
+    /// A task ended well on `account` when its agent named it: given to `source` by its name on `model`, or by a role to `member`.
+    /// The limit kept for that login and model is over.
+    pub(crate) fn lift_task_limit(
+        &self,
+        member: Option<&str>,
+        (source, account): (&str, Option<&str>),
+        model: Option<&str>,
+    ) {
+        if let (Some(hub), Some(member)) = (&self.roles, member) {
+            hub.forget_limit(member);
+        }
+        let Some(book) = &self.seats else { return };
+        let Some(config) = self
+            .accounts()
+            .ok()
+            .and_then(|accounts| accounts.config().ok())
+        else {
+            return;
+        };
+        let served = match member {
+            Some(member) => roles::login_of_member(&config, member, account),
+            None => Some((
+                crate::run::seats::login_of(&config, source, account)
+                    .unwrap_or_else(|| crate::run::seats::agent_login(source)),
+                model.map(str::to_owned),
+            )),
+        };
+        if let Some((login, model)) = served {
+            book.lift_limit(&login, model.as_deref());
+        }
+    }
+
     fn watching(&self) -> Option<std::sync::Arc<crate::roles::Hub>> {
         self.roles.clone()
     }

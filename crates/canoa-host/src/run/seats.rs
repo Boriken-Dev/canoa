@@ -341,15 +341,18 @@ impl SeatBook {
             .is_ok()
     }
 
-    /// A turn of `login` on `model` ended well with allowance left: the limit kept for the two, if one is, is over.
+    /// A turn of `login` on `model` ended well with allowance left: the limit kept for the two, if one is, is over, and so is one
+    /// that named no model and has lapsed.
     pub(crate) fn lift_limit(&self, login: &str, model: Option<&str>) {
+        let now = crate::usage_splice::unix_now();
         // Turns end far more often than limits are kept: most need no write.
         let lifted = self.readings.limits(&self.runs, login).and_then(|limits| {
-            if limits.iter().any(|limit| limit.named() == model) {
-                self.readings.lift_limit(&self.runs, (login, model))
-            } else {
-                Ok(())
-            }
+            limits
+                .iter()
+                .filter(|limit| {
+                    limit.named() == model || (limit.named().is_none() && limit.until <= now)
+                })
+                .try_for_each(|limit| self.readings.lift_limit(&self.runs, (login, limit.named())))
         });
         if let Err(error) = lifted {
             tracing::warn!("a login's limit was not lifted: {error}");

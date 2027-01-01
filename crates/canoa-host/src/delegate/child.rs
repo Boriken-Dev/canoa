@@ -1353,6 +1353,7 @@ fn run(job: Job) {
         );
     }
     let mut no_other = None;
+    let mut member = None;
     if let Some(mut run) = role {
         (outcome, no_other) = again(
             (&engine, &session, &child),
@@ -1372,6 +1373,7 @@ fn run(job: Job) {
                 crate::usage_splice::lapses_at(hit),
             );
         }
+        member = Some(run.seat.id.clone());
     } else if let Outcome::Limited { hit, .. } = &outcome
         && let Some(host) = engine.host()
         && !elsewhere
@@ -1382,6 +1384,18 @@ fn run(job: Job) {
             account.as_deref().or(choice.account.as_deref()),
             choice.model.as_deref(),
             crate::usage_splice::lapses_at(hit),
+        );
+    }
+    if matches!(&outcome, Outcome::Reply { limit: None, .. })
+        && !elsewhere
+        && let Some(host) = engine.host()
+    {
+        let account = lock(&child.account).clone();
+        host.lift_limit(
+            member.as_deref(),
+            &child.source(),
+            account.as_deref().or(choice.account.as_deref()),
+            choice.model.as_deref(),
         );
     }
     // Nothing more is taken for the agent, however its work ended.
