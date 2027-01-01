@@ -1172,11 +1172,21 @@ class Conversation {
   void _foldQueue(List<Line> fixed, List<Line> live) {
     final waiting = session.queue;
     final held = session.queueHeld;
-    if (waiting.isEmpty && held == null) {
+    final given = session.steering;
+    if (waiting.isEmpty && given.isEmpty && held == null) {
       _queueWrote = null;
       return;
     }
     final lines = <Line>[
+      for (final message in given)
+        [
+          Span(
+            oneRow(
+              tr('on_its_way', {'text': disclose(message.text)}),
+              size.columns,
+            ),
+          ),
+        ],
       if (waiting.isNotEmpty) [Span(tr('waiting'), Style.bold)],
       for (var i = 0; i < waiting.length; i++)
         [Span('${i + 1}  ${oneRow(disclose(waiting[i].text), size.columns)}')],
@@ -1184,7 +1194,7 @@ class Conversation {
     ];
     if (plain) {
       final signature =
-          '${waiting.map((message) => '${message.text.length}:${message.text}').join('\u0001')}|$held';
+          '${[...given, null, ...waiting].map((message) => message == null ? '|' : '${message.text.length}:${message.text}').join('\u0001')}|$held';
       if (signature == _queueWrote) return;
       _queueWrote = signature;
       fixed.addAll(lines);

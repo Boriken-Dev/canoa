@@ -131,7 +131,7 @@ class _GeneralSectionState extends State<GeneralSection> {
           ChoiceRow<WhileWorking>(
             title: 'Enter while the agent works',
             configKey: const ['sessions', 'while_working'],
-            description: 'Queue sends it when the turn ends; Steer stops the turn and sends it first. Alt+Enter does the other',
+            description: 'Queue sends it when the turn ends; Steer gives it to the agent now, stopping the turn of an agent that takes nothing while it works. Alt+Enter does the other',
             fieldKey: const Key('settings-while-working'),
             value: config.sessions.whileWorking,
             choices: const [(WhileWorking.queue, 'Queue it'), (WhileWorking.steer, 'Steer the turn')],

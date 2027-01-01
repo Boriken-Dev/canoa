@@ -19,7 +19,7 @@ import 'fixtures/store_fixtures.dart' show PlatformTolerant;
 /// An agent speaking ACP v2 in memory: it answers each request with `{}` (a prompt with a message id), or with an error for a
 /// method a test lists in [refuse].
 final class _Agent {
-  _Agent(SessionStore store, {Set<String> refuse = const {}}) : refuse = {...refuse} {
+  _Agent(SessionStore store, {Set<String> refuse = const {}, bool steers = false}) : refuse = {...refuse} {
     client = VerifiedAgent.fromChild(
       label: 'V2',
       messages: incoming.stream,
@@ -37,7 +37,10 @@ final class _Agent {
           return;
         }
         incoming.add(jsonEncode({'jsonrpc': '2.0', 'id': id, 'result': switch (method) {
-          'initialize' => {'protocolVersion': 2, 'capabilities': {'session': {'prompt': {'embeddedContext': true}}}},
+          'initialize' => {'protocolVersion': 2, 'capabilities': {
+            'session': {'prompt': {'embeddedContext': true}},
+            if (steers) '_meta': {acpSteerCapability: acpSteerVersion},
+          }},
           'session/new' => {'sessionId': 's1'},
           'session/prompt' => {'messageId': 'm${sent.length}'},
           _ => <String, Object?>{},
@@ -55,6 +58,12 @@ final class _Agent {
     for (final message in sent)
       if (message['method'] == 'session/prompt') ((message['params']['prompt'] as List).first['text'] ?? '') as String,
   ];
+  List<Map<String, dynamic>> get steers => [
+    for (final message in sent)
+      if (message['method'] == acpSteerMethod) message['params'] as Map<String, dynamic>,
+  ];
+  void steered(Object? id, String outcome) =>
+      incoming.add(jsonEncode({'jsonrpc': '2.0', 'method': acpSteered, 'params': {'sessionId': 's1', 'id': id, 'outcome': outcome}}));
   int get cancels => sent.where((message) => message['method'] == 'session/cancel').length;
 
   void update(Map<String, Object?> body) =>
@@ -68,11 +77,12 @@ Future<(_Agent, ChatSession, SessionStore)> _working(
   WidgetTester tester, {
   CanoaConfig config = const CanoaConfig(),
   Set<String> refuse = const {},
+  bool steers = false,
 }) async {
   await tester.binding.setSurfaceSize(const Size(1100, 900));
   addTearDown(() => tester.binding.setSurfaceSize(null));
   final store = SessionStore();
-  final agent = _Agent(store, refuse: refuse);
+  final agent = _Agent(store, refuse: refuse, steers: steers);
   await tester.runAsync(() async {
     await agent.client.initialize();
     await agent.client.openSession(cwd: '/work');
@@ -174,12 +184,42 @@ void main() {
       expect(find.textContaining('Message not accepted'), findsNothing);
     });
 
+    testWidgets('an agent that takes messages during a turn is given the steer in it, and nothing stops', (tester) async {
+      final (agent, session, _) = await _working(tester, steers: true);
+      await _altEnter(tester, 'change course');
+      expect(agent.cancels, 0);
+      expect(agent.steers.single['prompt'], [{'type': 'text', 'text': 'change course'}]);
+      expect(_textOf(tester), isEmpty);
+      expect(session.queue, isEmpty);
+      expect(find.text('On its way to the agent: change course'), findsOneWidget);
+      agent.steered(agent.steers.single['id'], 'now');
+      await _settle(tester);
+      expect(find.byKey(const Key('steer-on-its-way')), findsNothing);
+      agent.idle('end_turn');
+      await _settle(tester);
+      expect(agent.prompts, isEmpty, reason: 'the agent has it already');
+    });
+
+    testWidgets('a steer the agent did not take waits at the front of the queue and goes when the turn ends', (tester) async {
+      final (agent, session, _) = await _working(tester, steers: true);
+      await _enter(tester, 'queued one');
+      await _altEnter(tester, 'change course');
+      agent.steered(agent.steers.single['id'], 'notTaken');
+      await _settle(tester);
+      expect(find.byKey(const Key('steer-on-its-way')), findsNothing);
+      expect(session.queue.map((message) => message.text), ['change course', 'queued one']);
+      expect(agent.cancels, 0);
+      agent.idle('end_turn');
+      await _settle(tester);
+      expect(agent.prompts.first, startsWith('change course'));
+    });
+
     testWidgets('with while_working = steer, Enter steers and Alt+Enter queues, and the tooltips say so', (tester) async {
       final (agent, session, _) = await _working(tester, config: _steering(WhileWorking.steer));
       expect(find.byKey(const Key('composer-steer')), findsNothing, reason: 'nothing is typed to steer with');
       await tester.enterText(_composer, 'x');
       await tester.pump();
-      expect(find.byTooltip('Steer: stop the turn and send this first (Enter)'), findsOneWidget);
+      expect(find.byTooltip('Steer: give this to the agent now (Enter)'), findsOneWidget);
       expect(find.byTooltip('Queue: send this when the turn ends (Alt+Enter)'), findsOneWidget);
       await _altEnter(tester, 'later');
       expect(session.queue.single.text, 'later');

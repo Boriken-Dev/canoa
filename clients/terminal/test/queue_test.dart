@@ -20,6 +20,43 @@ const _png = [137, 80, 78, 71, 13, 10, 26, 10];
 
 void main() {
   test(
+    'a message given to the running turn shows as on its way until the agent has it',
+    () async {
+      final link = _Link()..steers = true;
+      final session = ChatSession(id: 's', sessionId: 's')..attach(link);
+      final screen = Screen((columns: 80, rows: 24));
+      final renderer = Renderer(screen.write, screen.size);
+      final chat = Conversation(session);
+      void draw() {
+        chat.size = renderer.size;
+        chat.render(renderer.draw);
+      }
+
+      session.apply(
+        AcpSessionUpdate('s', {
+          'sessionUpdate': 'state_update',
+          'state': 'running',
+        }),
+      );
+      await chat.press(Stroke.typed('left, not right'));
+      await chat.press(_steer);
+      draw();
+      expect(link.steering.single.$2, 'left, not right');
+      expect(link.cancels, 0);
+      expect(chat.input.text, isEmpty);
+      final line = tr('on_its_way', {'text': 'left, not right'});
+      expect(screen.lines, contains(line));
+
+      link.took(link.steering.single.$1);
+      await _pump();
+      draw();
+      expect(screen.lines, isNot(contains(line)));
+      expect(session.queue, isEmpty);
+      expect(link.prompted, isEmpty);
+    },
+  );
+
+  test(
     'a dropped path or URI attaches one image and erasing the mark removes it',
     () async {
       final folder = await Directory.systemTemp.createTemp('picture-test-');
@@ -290,6 +327,28 @@ final class _Link extends ChatConnection {
   @override
   int? get protocolVersion => 1;
 
+  var steers = false;
+  final steering = <(String, String)>[];
+  final _steered = StreamController<AcpSteered>();
+
+  @override
+  Stream<AcpSteered> get steered => _steered.stream;
+
+  @override
+  bool canSteer(String sessionId) => steers;
+
+  @override
+  Future<void> steer(
+    String sessionId,
+    String id,
+    String text, {
+    List<AcpAttachment> attachments = const [],
+  }) async => steering.add((id, text));
+
+  void took(String id) =>
+      _steered.add(AcpSteered('s', id, AcpSteerOutcome.now));
+
+  var cancels = 0;
   final prompted = <String>[];
   final attached = <List<AcpAttachment>>[];
   var failCancel = false;
@@ -308,6 +367,7 @@ final class _Link extends ChatConnection {
   @override
   Future<void> cancel(String sessionId) async {
     if (failCancel) throw StateError('the agent cannot be stopped');
+    cancels++;
   }
 
   @override

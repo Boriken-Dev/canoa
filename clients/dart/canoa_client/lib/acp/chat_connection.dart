@@ -26,6 +26,14 @@ final class VerifiedChatConnection extends ChatConnection {
   Future<void> cancel(String sessionId) => agent.cancel(sessionId);
 
   @override
+  Stream<AcpSteered> get steered => agent.steered;
+  @override
+  bool canSteer(String sessionId) => agent.canSteer(sessionId);
+  @override
+  Future<void> steer(String sessionId, String id, String text, {List<AcpAttachment> attachments = const []}) =>
+      agent.steer(sessionId, id, text, attachments: attachments);
+
+  @override
   Future<void> setMode(String sessionId, String modeId) => agent.setMode(sessionId, modeId);
 
   @override

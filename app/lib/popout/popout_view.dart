@@ -12,6 +12,7 @@ import '../chat/composer.dart';
 import '../chat/kept_terminals.dart';
 import '../chat/side_chat.dart';
 import '../chat/session_views.dart' show SessionPermissionCard, appName;
+import '../l10n/app_text.dart';
 import '../session_store.dart';
 import '../theme/look.dart';
 import '../voice/reply_speaker.dart';
@@ -176,6 +177,16 @@ class _PopoutChatState extends State<PopoutChat> {
             ),
           ),
         ),
+        for (final message in session.steering)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            child: Text(
+              context.t('queue.on_its_way', {'text': message.text}),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
         if (session.queue.isNotEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),

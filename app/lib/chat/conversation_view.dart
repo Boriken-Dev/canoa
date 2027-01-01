@@ -619,7 +619,7 @@ class _ConversationViewState extends State<ConversationView> {
           SessionServedLine(session: session, roles: roles, sources: widget.kit.sourcesFor(session)),
         if (session.roleAsk != null && widget.kit.roles != null)
           SessionRoleAsk(store: widget.store, session: session, roles: widget.kit.roles!, sources: widget.kit.sourcesFor(session)),
-        if (session.queue.isNotEmpty) SessionQueuePanel(store: widget.store, session: session, toComposer: _queuedToComposer),
+        if (session.queue.isNotEmpty || session.steering.isNotEmpty) SessionQueuePanel(store: widget.store, session: session, toComposer: _queuedToComposer),
         if (widget.store.limitStop(session) case final stop?)
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),

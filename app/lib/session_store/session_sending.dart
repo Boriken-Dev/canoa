@@ -5,12 +5,12 @@ extension SessionSending on SessionStore {
   /// The prompt is never retried automatically after a disconnect. Written while a turn runs, the message is queued instead,
   /// with what goes with it, and sent when the turn ends.
   ///
-  /// With [steer], a turn that runs is stopped and the message goes first, as [model.ChatSession.steer] says: this completes once
-  /// the agent has the message, and throws, with the message and its attachments back in the draft, when it could not be sent.
+  /// With [steer], the message goes to the agent now, as [model.ChatSession.steer] says: into the turn that runs when the agent
+  /// takes messages during one, else after that turn was stopped. This completes once the agent has the message, and throws, with the message and its attachments back in the draft, when it could not be sent.
   /// The message goes to [to] when one is named, else to the selected session, under the client name [from] when one is given.
   ///
   /// A message answers no request that waits: the request and the turn stay as they were and the message is queued. With [steer] the
-  /// oldest one is declined once before the turn is stopped.
+  /// oldest one is declined once before the message goes.
   Future<void> sendText(String text, {bool steer = false, ChatSession? to, String? from}) async {
     final session = to ?? selected;
     if (session == null) return;
@@ -63,7 +63,7 @@ extension SessionSending on SessionStore {
   /// Sends everything queued for [session] now as one message, as many as one message holds, and lets the rest go on after it.
   Future<void> sendMerged(ChatSession session) => session.chat.sendMerged();
 
-  /// Stops the running turn and sends [message], one of the queue, first.
+  /// Gives the agent [message], one of the queue, now, as [model.ChatSession.steerQueued] says.
   Future<void> steerQueued(ChatSession session, model.QueuedMessage message) =>
       session.chat.steerQueued(message);
 
@@ -193,7 +193,7 @@ extension SessionSending on SessionStore {
     _resolveBypass(session);
     final origin = List<Attachment>.unmodifiable(attached);
     if (steer) {
-      // The agent is asked to stop first; a message it cannot be asked about stays in the draft.
+      // A message that neither reached the agent nor could stop its turn stays in the draft.
       final queued = await session.chat.steer(
         text,
         attachments: attachments,

@@ -417,6 +417,10 @@ final class VerifiedAgent {
     return timed('prompt_ack', () => _client.prompt(sessionId, text, attachments: attachments));
   }
   Future<void> cancel(String sessionId) => _client.cancel(sessionId);
+  Stream<AcpSteered> get steered => _client.steered;
+  bool canSteer(String sessionId) => _client.canSteer(sessionId);
+  Future<void> steer(String sessionId, String id, String text, {List<AcpAttachment> attachments = const []}) =>
+      _client.steer(sessionId, id, text, attachments: attachments);
   Future<void> closeSession(String sessionId) => _client.closeSession(sessionId);
   final _afterClose = <Future<void> Function()>[];
 

@@ -213,11 +213,11 @@ void main() {
     await tester.enterText(_field, 'next');
     await tester.pump();
     expect(find.byTooltip('Queue: send this when the turn ends; the request still waits for your answer (Enter)'), findsOneWidget);
-    expect(find.byTooltip('Decline the request, stop the turn and send this first (Alt+Enter)'), findsOneWidget);
+    expect(find.byTooltip('Decline the request and give this to the agent now (Alt+Enter)'), findsOneWidget);
     await tester.tap(find.byKey(const Key('permission-primary')));
     await _settle(tester);
     expect(find.byTooltip('Queue: send this when the turn ends (Enter)'), findsOneWidget);
-    expect(find.byTooltip('Steer: stop the turn and send this first (Alt+Enter)'), findsOneWidget);
+    expect(find.byTooltip('Steer: give this to the agent now (Alt+Enter)'), findsOneWidget);
   });
 
   testWidgets('a plain Deny answers the refusal and stops the turn', (tester) async {

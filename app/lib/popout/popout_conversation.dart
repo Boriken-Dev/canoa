@@ -25,7 +25,7 @@ abstract interface class PopoutConversation {
   SessionStore get store;
   ChatSession get canoa;
 
-  /// Sends [text] and the conversation's attachments, queued while a turn runs, or first when [steer]; throws when it could not.
+  /// Sends [text] and the conversation's attachments, queued while a turn runs, or given to the agent now when [steer]; throws when it could not.
   Future<void> send(String text, {bool steer = false});
 
   /// Ends the running turn.

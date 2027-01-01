@@ -799,7 +799,18 @@ class SessionQueuePanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-    _panel(context),
+    for (final message in session.steering)
+      Padding(
+        key: const Key('steer-on-its-way'),
+        padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
+        child: Text(
+          context.t('queue.on_its_way', {'text': message.text}),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(color: context.chatLook.muted, fontSize: 12),
+        ),
+      ),
+    if (session.queue.isNotEmpty) _panel(context),
     if (session.pendingPermissions.isNotEmpty && session.queue.isNotEmpty)
       Padding(
         key: const Key('queue-request-waits'),

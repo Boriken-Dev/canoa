@@ -461,6 +461,9 @@ class ChatSession {
   /// Messages written while a turn ran, oldest first. The first is sent when a turn ends as it should.
   List<model.QueuedMessage> get queue => chat.queue;
 
+  /// Messages given to the running turn that the agent has not said it took, oldest first.
+  List<model.QueuedMessage> get steering => chat.steering;
+
   /// Why the queue waits for the person rather than going on: a turn that was stopped or failed. Null while it goes on.
   String? get queueHeld => chat.queueHeld;
 

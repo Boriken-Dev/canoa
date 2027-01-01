@@ -559,7 +559,7 @@ class SessionComposer extends StatelessWidget {
   final bool working;
   final VoidCallback? onStop;
 
-  /// Stops the turn that runs and sends the message first; null offers no Steer.
+  /// Gives the message to the agent now, while its turn runs; null offers no Steer.
   final VoidCallback? onSteer;
   final List<AgentCommandInfo> commands;
 
