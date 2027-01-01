@@ -938,6 +938,25 @@ pub fn install_default(program: Program) {
     let _ = program;
 }
 
+/// What a process `coqui-acp-harness` starts itself is given beside its launch: the proxy of the network in force on the thread
+/// that starts it, by the rules of [`Command::spawn`].
+pub(crate) fn launch_additions(
+    launch: &coqui_acp_harness::Launch,
+) -> coqui_acp_harness::LaunchVariables {
+    let removed = launch.remove_env.iter().map(|name| (name.clone(), None));
+    let set = launch
+        .env
+        .iter()
+        .map(|(name, value)| (name.clone(), Some(value.clone())));
+    let env: Vec<_> = removed.chain(set).collect();
+    let Ok(additions) = Command::proxy_additions(&env, launch.clear_env, || {
+        Ok::<_, core::convert::Infallible>(crate::network::program_variables(
+            &canoa::network::current(),
+        ))
+    });
+    additions
+}
+
 /// What a failure of the starter says of the child it lost.
 #[cfg(unix)]
 fn lost() -> io::Error {
@@ -973,6 +992,47 @@ mod tests {
         let said = command.output().expect("the program runs");
         let said = String::from_utf8_lossy(&said.stdout);
         assert!(said.contains("127.0.0.1:9"), "{said}");
+    }
+
+    #[test]
+    fn a_program_the_harness_library_starts_is_given_the_proxy_of_the_threads_network() {
+        use coqui_acp_harness::{Launch, PlainSpawn, Spawn as _};
+
+        if !crate::own_process_tests::in_a_process_of_its_own(
+            module_path!(),
+            "a_program_the_harness_library_starts_is_given_the_proxy_of_the_threads_network",
+        ) {
+            return;
+        }
+        crate::network::tell_helper_programs();
+        #[cfg(windows)]
+        let launch = Launch::new("cmd").args(["/d", "/c", "set HTTPS_PROXY"]);
+        #[cfg(not(windows))]
+        let launch = Launch::new("sh").args(["-c", "printf '%s' \"$HTTPS_PROXY\""]);
+        let said = |mut launch: Launch| {
+            // The person's own proxy variables would win.
+            for name in ["http_proxy", "https_proxy", "all_proxy", "no_proxy"] {
+                for name in [name.to_owned(), name.to_ascii_uppercase()] {
+                    if !launch.env.keys().any(|set| set.eq_ignore_ascii_case(&name)) {
+                        launch.remove_env.push(name.into());
+                    }
+                }
+            }
+            let refused = batey_net::network::Network::refused("the route did not open");
+            canoa::network::within(alloc::sync::Arc::new(refused), || {
+                let mut started = PlainSpawn.spawn(&launch).expect("the program runs");
+                let mut said = String::new();
+                started
+                    .stdout
+                    .read_to_string(&mut said)
+                    .expect("what it says");
+                said
+            })
+        };
+        let given = said(launch.clone());
+        assert!(given.contains("127.0.0.1:9"), "{given}");
+        let own = said(launch.env("HTTPS_PROXY", "http://proxy.test:3128"));
+        assert!(own.contains("proxy.test:3128"), "{own}");
     }
 
     #[test]

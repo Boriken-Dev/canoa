@@ -63,13 +63,21 @@ pub(crate) fn install(
     generations: &Arc<crate::generation::Generations>,
     store: Option<Arc<dyn canoa::config_store::ConfigStore>>,
 ) -> Result<routes::Opening, ConfigError> {
+    tell_helper_programs();
     routes::install_following(config, generations, store)
 }
 
 /// Gives a command that runs no host the routes of `config`, read again from `layers`; see [`routes::stand_alone`].
 pub(crate) fn stand_alone(config: &Config, layers: &crate::config::Layers) {
+    tell_helper_programs();
     let store = Arc::new(crate::config_store::LayeredStore::of(layers));
     routes::stand_alone(config, store);
+}
+
+/// Has the programs `coqui-acp-harness` starts itself (a sign-in, an account's usage reader, a gateway) given the proxy of the
+/// network in force where they are started, as the host's own are.
+pub(crate) fn tell_helper_programs() {
+    coqui_acp_harness::set_launch_environment(crate::spawn::launch_additions);
 }
 
 /// Records what the process's network was made from.
