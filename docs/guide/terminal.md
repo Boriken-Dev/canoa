@@ -24,4 +24,6 @@ Enter during that work queues what you wrote, and the lines that wait are shown.
 
 Up on the first row and Down on the last row walk what you sent in this conversation. In the middle of a message they move between its rows. A paste of many lines shows as one line that says how many, and Enter sends the whole paste.
 
+Alt+E opens the draft in `VISUAL` or `EDITOR`, including arguments such as `code --wait`. The terminal returns to the conversation when the editor exits.
+
 A permission shows the lines an edit removes and adds. One that another window answered first closes here, with a line that says so.

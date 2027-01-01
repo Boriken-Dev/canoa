@@ -381,7 +381,9 @@ Future<int> _conversation({
 
   Future<void> show(LinkedChat opened, String banner) async {
     chat = opened;
-    final shown = Conversation(opened.session)..plain = plain;
+    final shown = Conversation(opened.session)
+      ..plain = plain
+      ..handTerminal = program.suspend;
     shown.note(banner);
     final folder = opened.session.cwd ?? cwd;
     Future<List<String>>? mentions;

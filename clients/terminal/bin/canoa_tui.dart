@@ -210,6 +210,7 @@ Future<int> run(List<String> args, {required bool plain}) async {
               ..attach(connection);
         conversation = Conversation(session)
           ..plain = plain
+          ..handTerminal = program.suspend
           ..completeFiles = (prefix) => filesInFolder(cwd, prefix);
         session.addListener(program.redraw);
         program.redraw();

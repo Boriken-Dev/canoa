@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'editor.dart';
+
 import 'package:canoa_client/brand.dart';
 import 'package:canoa_client/chat/modes.dart' show choiceLabel;
 import 'package:canoa_client/chat/session_options.dart'
@@ -146,6 +148,7 @@ final keyTable = KeyTable(const [
     what: 'Take the last waiting message back',
     keys: 'Alt+U',
   ),
+  KeySpec(id: 'editor', what: 'Edit in an editor', keys: 'Alt+E'),
 ]);
 
 /// `en`, or `es` when this program's locale is Spanish.
@@ -256,6 +259,32 @@ class Conversation {
 
   /// The earlier conversations the host can open, newest first.
   Future<List<({String id, String label})>> Function()? listSessions;
+
+  String? Function()? editorOf;
+  Future<void> Function(Future<void> Function() work)? handTerminal;
+  Future<void> Function(String program, List<String> args) runEditor =
+      startEditor;
+
+  Future<void> _edit() async {
+    final chosen = editorOf == null ? configuredEditor() : editorOf!();
+    if (chosen == null || chosen.trim().isEmpty) {
+      note(tr('no_editor'));
+      return;
+    }
+    try {
+      final command = editorCommand(chosen);
+      final hand = handTerminal;
+      if (hand == null) throw StateError('No terminal to suspend');
+      final text = await editDraft(input.text, command, hand, runEditor);
+      _showRecalled(text);
+      await _followInput();
+    } on Exception {
+      note(tr('editor_failed'));
+    } on StateError {
+      note(tr('editor_failed'));
+    }
+    _repaint();
+  }
 
   final input = InputLine(prompt: '› ');
 
@@ -1124,6 +1153,10 @@ class Conversation {
       }
       _repaint();
     } else if (session.pendingQuestions.isEmpty) {
+      if (id == 'editor') {
+        await _edit();
+        return;
+      }
       if (id == 'steer') {
         await _steer();
         return;
