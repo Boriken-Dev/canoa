@@ -122,10 +122,7 @@ pub fn door_name(home: &Path) -> String {
         .unwrap_or_else(|_| home.to_owned());
     let text = path.to_string_lossy().to_lowercase();
     let digest = Sha256::digest(text.as_bytes());
-    let mut hex = String::new();
-    for byte in digest.iter().take(8) {
-        hex.push_str(&format!("{byte:02x}"));
-    }
+    let hex = data_encoding::HEXLOWER.encode(&digest[..8]);
     format!("{}-native-{hex}", crate::brand::PROGRAM)
 }
 

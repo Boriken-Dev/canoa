@@ -36,10 +36,7 @@ pub struct Relation {
 #[must_use]
 pub fn hash_key(kind: &str, identity: &str) -> String {
     let digest = Sha256::digest(format!("{kind}\n{identity}").as_bytes());
-    let mut hex = String::with_capacity(64);
-    for byte in digest {
-        hex.push_str(&format!("{byte:02x}"));
-    }
+    let mut hex = data_encoding::HEXLOWER.encode(&digest);
     hex.truncate(KEY_HEX);
     hex
 }

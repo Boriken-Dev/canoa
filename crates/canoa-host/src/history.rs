@@ -748,11 +748,6 @@ impl Store {
     }
 }
 
-/// RFC 3339 UTC, to the second.
-fn rfc3339(at: SystemTime) -> Option<String> {
-    crate::utc::rfc3339(at)
-}
-
 /// A session being recorded.
 struct Slot {
     /// The id the client uses for it.
@@ -796,7 +791,7 @@ impl Log {
     }
 
     fn observe(&mut self, direction: Direction, message: &Value) {
-        let at = rfc3339(SystemTime::now());
+        let at = crate::utc::rfc3339(SystemTime::now());
         let key = id_key(message);
         let method = message.get("method").and_then(Value::as_str);
         match (direction, method, &key) {

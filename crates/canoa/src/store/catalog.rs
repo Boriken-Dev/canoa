@@ -413,15 +413,10 @@ fn or_id(label: Option<String>, id: &str) -> String {
         .unwrap_or_else(|| id.to_owned())
 }
 
-fn hex(text: &str, length: usize) -> Option<String> {
-    (text.len() == length && text.bytes().all(|byte| byte.is_ascii_hexdigit()))
-        .then(|| text.to_ascii_lowercase())
-}
-
 /// Whether `uri` has a path segment that is a full 40-digit commit id, which is what makes a git blob id say what a file holds.
 fn names_commit(uri: &str) -> bool {
     uri.split(['/', '?', '#', '=', '@'])
-        .any(|part| hex(part, 40).is_some())
+        .any(|part| super::recipe::hex_digest(part, 40).is_some())
 }
 
 /// Whether `text` is a place a download may come from: an origin or a prefix of a URI of any scheme (`https://host/bucket`,
@@ -459,7 +454,7 @@ fn check_of(file: &FileDoc, uri: &str, what: &str) -> Result<(Option<FileCheck>,
         return Ok((None, false));
     };
     let digest = |given: &str, key: &str, length: usize| -> Result<String, String> {
-        hex(given, length)
+        super::recipe::hex_digest(given, length)
             .ok_or_else(|| format!("{what}: {key} is not {length} hexadecimal digits"))
     };
     let one = match check {

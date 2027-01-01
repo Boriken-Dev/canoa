@@ -46,14 +46,10 @@ struct Key {
 impl Key {
     fn signer(&self) -> Signer {
         Signer {
-            fingerprint: hex_upper(&self.fingerprint),
-            key_id: hex_upper(&self.fingerprint[12..]),
+            fingerprint: data_encoding::HEXUPPER.encode(&self.fingerprint),
+            key_id: data_encoding::HEXUPPER.encode(&self.fingerprint[12..]),
         }
     }
-}
-
-fn hex_upper(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02X}")).collect()
 }
 
 /// An ASCII-armored block's bytes, whatever its type.
@@ -438,10 +434,10 @@ fn verify(keys: &[&str], data: &[u8], body: &[u8]) -> Result<Signer, String> {
         })
         .collect();
     let Some(key) = candidates.first() else {
-        let named = signature
-            .issuer
-            .as_deref()
-            .map_or_else(|| "no key".to_owned(), hex_upper);
+        let named = signature.issuer.as_deref().map_or_else(
+            || "no key".to_owned(),
+            |id| data_encoding::HEXUPPER.encode(id),
+        );
         return Err(format!(
             "the signature is by {named}, which is not one of the keys this accepts"
         ));

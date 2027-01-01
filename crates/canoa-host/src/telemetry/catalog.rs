@@ -405,10 +405,7 @@ fn canonical() -> String {
 /// The first 16 hexadecimal digits of the SHA-256 of `text`.
 fn digest_of(text: &str) -> String {
     let hash = Sha256::digest(text.as_bytes());
-    hash.iter()
-        .take(8)
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    data_encoding::HEXLOWER.encode(&hash[..8])
 }
 
 /// The digest of the catalog: the first 16 hexadecimal digits of its SHA-256.

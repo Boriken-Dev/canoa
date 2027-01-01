@@ -157,10 +157,7 @@ mod tests {
         let _ = getrandom::fill(&mut random);
         let path = std::env::temp_dir().join(format!(
             "canoa-project-context-{name}-{}",
-            random
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<String>()
+            data_encoding::HEXLOWER.encode(&random)
         ));
         fs::create_dir_all(&path).expect("a directory");
         path

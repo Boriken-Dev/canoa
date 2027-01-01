@@ -335,8 +335,11 @@ fn a_session_is_named_by_its_uuid_or_by_one_made_from_it() {
 
 #[test]
 fn rfc3339_is_the_time_the_format_reads() {
-    assert_eq!(rfc3339(UNIX_EPOCH).as_deref(), Some("1970-01-01T00:00:00Z"));
-    let now = rfc3339(SystemTime::now()).expect("a time");
+    assert_eq!(
+        crate::utc::rfc3339(UNIX_EPOCH).as_deref(),
+        Some("1970-01-01T00:00:00Z")
+    );
+    let now = crate::utc::rfc3339(SystemTime::now()).expect("a time");
     assert!(coqui_acp_history::conversation::valid_time(&now), "{now}");
 }
 

@@ -610,10 +610,7 @@ impl Readings {
 }
 
 fn reading_lock(dir: &std::path::Path, login: &str) -> Result<std::fs::File, String> {
-    let name: String = Sha256::digest(login.as_bytes())
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    let name = data_encoding::HEXLOWER.encode(&Sha256::digest(login.as_bytes()));
     let path = dir.join(format!("{name}.lock"));
     let refused = |why| format!("the home's usage-reading lock could not be opened: {why}");
     std::fs::create_dir_all(dir).map_err(refused)?;

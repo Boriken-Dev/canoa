@@ -251,11 +251,7 @@ fn write_ggml(request: &ModelAct) -> Result<ModelActed, ProviderError> {
         digest.update(&chunk[..read]);
         bytes += read as u64;
     }
-    let sha256: String = digest
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    let sha256 = data_encoding::HEXLOWER.encode(&digest.finalize());
     let name = precision.suffix().trim_start_matches('-');
     let name = if name.is_empty() { "f16" } else { name };
     let record = GgmlRecord {

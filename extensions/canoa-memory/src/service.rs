@@ -150,11 +150,7 @@ fn card(asking: &Asking) -> (String, String, String) {
         digest.update(diff.old_text.as_deref().unwrap_or_default().as_bytes());
         digest.update(diff.new_text.as_bytes());
     }
-    let hex: String = digest
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    let hex = data_encoding::HEXLOWER.encode(&digest.finalize());
     (title, text, hex)
 }
 

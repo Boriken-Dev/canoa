@@ -16,7 +16,10 @@ fn utc_of(seconds: i64) -> OffsetDateTime {
 
 /// Formats `seconds` since the Unix epoch as `YYYY-MM-DDTHH:MM:SSZ`.
 pub(crate) fn rfc3339_unix(seconds: i64) -> String {
-    let dt = utc_of(seconds);
+    written(utc_of(seconds))
+}
+
+fn written(dt: OffsetDateTime) -> String {
     format!(
         "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
         dt.year(),
@@ -31,16 +34,7 @@ pub(crate) fn rfc3339_unix(seconds: i64) -> String {
 /// Formats `at` as `YYYY-MM-DDTHH:MM:SSZ`, or `None` if before the Unix epoch or out of range.
 pub(crate) fn rfc3339(at: SystemTime) -> Option<String> {
     let secs = unix_seconds(at)?;
-    let dt = OffsetDateTime::from_unix_timestamp(secs).ok()?;
-    Some(format!(
-        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
-        dt.year(),
-        u8::from(dt.month()),
-        dt.day(),
-        dt.hour(),
-        dt.minute(),
-        dt.second(),
-    ))
+    OffsetDateTime::from_unix_timestamp(secs).ok().map(written)
 }
 
 /// Now as an ISO 8601 time in UTC, to the second (`YYYY-MM-DDTHH:MM:SSZ`).

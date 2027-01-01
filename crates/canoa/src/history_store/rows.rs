@@ -193,11 +193,7 @@ fn reference(sha: &str, bytes: usize) -> Value {
 pub fn digest(bytes: &[u8]) -> String {
     use sha2::{Digest as _, Sha256};
     let hash = Sha256::digest(bytes);
-    let mut text = String::from("sha256:");
-    for byte in hash {
-        text.push_str(&format!("{byte:02x}"));
-    }
-    text
+    format!("sha256:{}", data_encoding::HEXLOWER.encode(&hash))
 }
 
 /// Bytes a block carried that a line no longer does.
