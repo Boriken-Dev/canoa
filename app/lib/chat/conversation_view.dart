@@ -229,6 +229,19 @@ class _ConversationViewState extends State<ConversationView> {
   /// What the renderers of the last [_renderersFor] were made of; the renderers are made again only when one of these is another.
   Object? _renderersOf;
   chat.ChatRenderers _renderers = chat.ChatRenderers.none;
+  Object? _childRenderersOf;
+  chat.ChatRenderers _childRenderers = chat.ChatRenderers.none;
+
+  chat.ChatRenderers _childRenderersFor() {
+    final reader = widget.kit.reader;
+    final made = (reader, reader?.available, widget.renderers);
+    if (_childRenderersOf != made) {
+      final base = reader == null ? delegationRenderers : delegationRenderers.merge(replyRenderers(reader));
+      _childRenderers = base.merge(widget.renderers);
+      _childRenderersOf = made;
+    }
+    return _childRenderers;
+  }
 
   /// The map of [_terminalsOf]'s terminals, which stays the same while nothing in them changes.
   final _terminals = KeptTerminals();
@@ -543,9 +556,7 @@ class _ConversationViewState extends State<ConversationView> {
             store: widget.store,
             session: session,
             task: session.tasks[session.openChild!]!,
-            renderers: widget.kit.reader == null
-                ? delegationRenderers.merge(widget.renderers)
-                : delegationRenderers.merge(replyRenderers(widget.kit.reader!)).merge(widget.renderers),
+            renderers: _childRenderersFor(),
             reader: widget.kit.reader,
             narrow: widget.narrow,
           ),

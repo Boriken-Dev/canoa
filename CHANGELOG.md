@@ -572,6 +572,8 @@ The terminal chat prints plain lines when you pass `--plain`, when TERM is dumb,
 
 - **The Files panel is a tree of the workspace, and the viewer of JSON, YAML and TOML has keys and a filter.** Folders open in place and are read as they are opened, 500 entries at a time with **Show more**; a folder that fails says what the host said and can be read again. What is open, the chosen file and the scroll stay while the panel is hidden, in a window and after **Read the folders again** (also F5). A double press or Enter opens a file in a window; a right click, a held finger or the menu key on a row offers Open, Open in a window, Add to the message, Copy the path and Show in the terminal, and a file can be dragged into the message box. A field filters the folders that were read. A JSON, YAML or TOML file is a tree whose rows can be selected, filtered by key or value with the count of matches, and copied by value or by path (`a.b[3].c`). An address with a user name before its host is not opened, and the app says so and shows it.
 ### Changed
+
+- **Side chats and child threads stream with less redraw.** Visible history stays built while a reply grows.
 - **The system store and the sealed file are Guácara's.** `system` and `file` of `[secrets.providers]` are the vaults of Guácara, and Canoa's own two stores are gone. A home with no system store keeps one sealed file, `secrets/vault.guacara`, with its key beside it, in place of a file for each secret, and lists what it holds. A `file` entry takes `path`, `create` and a password. Another program's credential in the system store is named `other:…`. An account's login is one item, in a form other programs that share the vault can read, and is shown under Accounts and no longer among the secrets.
 
 - Update the shared libraries together. Settings forms ask for a value again when a stored secret placeholder no longer belongs in that field.
@@ -813,6 +815,7 @@ The terminal chat prints plain lines when you pass `--plain`, when TERM is dumb,
 - **A conversation moved to another agent carries what its own program kept.** The program's session file is read first, which knows what it compacted and what was said outside this host; the host's record is used when there is none or it has fewer turns, and when you go on from an earlier turn.
 - **`config set` as root keeps the file's group.** A canoa.cfg that only root and a service's group may read stays readable by the service.
 - **The history and host databases are made yours alone.** On Linux and macOS a file that an earlier build or a copy left readable by others is narrowed when the host opens it, with the files SQLite keeps beside it.
+
 - **A refused certificate says which one it was, and why.** The sign-in page names the certificate the browser sent, and tells apart one that belongs to no account, one that fits several, and one whose account in the directory is not the computer's.
 - The Usage page asks every account's provider also when the host lists its accounts after the page opened, and says so while it waits.
 - A Grok login that is not on the computer is no longer listed as an account.

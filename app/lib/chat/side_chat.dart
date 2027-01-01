@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../l10n/app_text.dart';
 import '../session_store.dart';
 import 'answer_lines.dart';
+import 'kept_terminals.dart';
 import 'request_ending_card.dart';
 import 'session_views.dart';
 import 'web_picture.dart';
@@ -49,6 +50,7 @@ class SideChatDialog extends StatefulWidget {
 class _SideChatDialogState extends State<SideChatDialog> {
   final _input = TextEditingController();
   final _focus = FocusNode();
+  final _terminals = KeptTerminals();
   ChatSession? _side;
   String? _problem;
 
@@ -125,7 +127,7 @@ class _SideChatDialogState extends State<SideChatDialog> {
                       )
                     : ChatTranscript(
                         entries: withAnswers(context, side, [for (final message in side.messages) ModelEntry(message)], now: widget.store.clock()),
-                        terminals: side.terminals,
+                        terminals: _terminals.of(side.terminals),
                         plan: side.plan,
                         working: side.status == SessionStatus.working || widget.store.isStarting(side),
                         agentName: side.agent,

@@ -132,8 +132,8 @@ final class RebuildCounter {
 
   /// Reads the counters of the shown transcript's fold into [counts], which are the fold's own and add up from the transcript's first
   /// build; a count is the difference of two reads.
-  void readFold(WidgetTester tester) {
-    final fold = tester.state<ChatTranscriptState>(find.byType(ChatTranscript)).fold;
+  void readFold(WidgetTester tester, [Finder? transcript]) {
+    final fold = tester.state<ChatTranscriptState>(transcript ?? find.byType(ChatTranscript)).fold;
     counts
       ..folds = fold.foldedTurns
       ..keptTurns = fold.keptTurns

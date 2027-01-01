@@ -10,6 +10,7 @@ import '../voice/reply_reader.dart';
 import 'answer_lines.dart';
 import 'delegation_row.dart';
 import 'delegation_view.dart';
+import 'kept_terminals.dart';
 import 'reply_voice.dart' show followReplies;
 import 'session_views.dart';
 import 'web_picture.dart';
@@ -20,6 +21,7 @@ final class ChildThread {
   ChildThread(DelegateTask task) : _session = pkg.ChatSession(id: task.id, agent: task.source);
 
   final pkg.ChatSession _session;
+  final _terminals = KeptTerminals();
   int _applied = 0;
 
   /// Takes what [task] heard since the last call.
@@ -37,7 +39,7 @@ final class ChildThread {
 
   /// What the child has said, in order, for voice mode to follow.
   List<pkg.ChatMessage> get messages => _session.messages;
-  Map<String, pkg.TerminalView> get terminals => _session.terminals;
+  Map<String, pkg.TerminalView> get terminals => _terminals.of(_session.terminals);
   List<pkg.PlanEntry> get plan => _session.plan;
 }
 

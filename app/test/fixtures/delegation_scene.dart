@@ -98,7 +98,7 @@ final class Scene {
   }
 }
 
-Future<Scene> openScene(WidgetTester tester, {Size size = const Size(1100, 900)}) async {
+Future<Scene> openScene(WidgetTester tester, {Size size = const Size(1100, 900), CanoaConfig config = verboseConfig}) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
   final store = SessionStore();
@@ -106,7 +106,7 @@ Future<Scene> openScene(WidgetTester tester, {Size size = const Size(1100, 900)}
   final session = await tester.runAsync(() => host.start(store)) as ChatSession;
   final scene = Scene(host, session, store, tester);
   store.clock = () => scene.now;
-  await tester.pumpWidget(CanoaApp(store: store, config: verboseConfig));
+  await tester.pumpWidget(CanoaApp(store: store, config: config));
   await tester.pump();
   return scene;
 }

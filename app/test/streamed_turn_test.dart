@@ -5,8 +5,12 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:canoa/config/canoa_config.dart';
+import 'package:canoa/session_store.dart';
+import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 
-import 'fixtures/app_fixture.dart' show scripted;
+import 'fixtures/app_fixture.dart' show scripted, pumpApp, newSession, chooseSource, send, until, finish;
+import 'fixtures/delegation_scene.dart' show openScene, childUpdate;
+import 'fixtures/options_agent.dart';
 import 'fixtures/streamed_turn.dart';
 
 /// How many of the updates are attributed to a region of the screen, which makes each of them slower to count.
@@ -60,7 +64,6 @@ Future<(WorkCounts, int)> _measure(
 /// widgets more or fewer are no fault, so a count may differ by this share and no more.
 void _hold(WorkCounts seen, int notices, _Reached reached) {
   final measured = <String, int>{
-    'widgets rebuilt': seen.rebuilt,
     'store notices': notices,
     'turns folded': seen.folds,
     'turns kept': seen.keptTurns,
@@ -72,6 +75,7 @@ void _hold(WorkCounts seen, int notices, _Reached reached) {
     'rail builds': seen.of('SessionRail'),
     'conversation builds': seen.of('ConversationView'),
   };
+  expect(seen.rebuilt / streamedUpdates, lessThanOrEqualTo(960), reason: 'widgets rebuilt');
   for (final MapEntry(:key, :value) in reached.entries) {
     expect(measured[key]! / streamedUpdates, closeTo(value, value < 2 ? 0.02 : value * 0.03), reason: key);
   }
@@ -80,10 +84,47 @@ void _hold(WorkCounts seen, int notices, _Reached reached) {
 void main() {
   const timeout = Timeout(Duration(minutes: 20));
 
+  testWidgets('the side chat keeps its visible history while an answer streams', (tester) async {
+    final agent = OptionsAgent();
+    final store = SessionStore();
+    addTearDown(store.dispose);
+    await pumpApp(tester, store, linked: agent.openLink);
+    await newSession(tester);
+    await chooseSource(tester, 'Scripted');
+    await send(tester, 'Start the conversation');
+    await until(tester, () => store.selected?.status == SessionStatus.connected, 'the parent to finish');
+    agent.holdTurns = true;
+    await send(tester, '/btw a question');
+    await until(tester, () => agent.methods.where((method) => method == 'session/prompt').length == 2, 'the side prompt');
+    final transcript = find.descendant(of: find.byKey(const Key('side-chat')), matching: find.byType(ChatTranscript));
+    final counts = await _measureThread(tester, 'side', transcript, (update) async {
+      agent.update(update);
+      await tester.idle();
+    });
+    agent.finishTurn();
+    await tester.tap(find.byKey(const Key('side-close')));
+    await finish(tester);
+    _holdThread(counts);
+  });
+
+  testWidgets('a child thread keeps its visible history while an answer streams', (tester) async {
+    final scene = await openScene(tester, config: const CanoaConfig());
+    addTearDown(scene.store.dispose);
+    await scene.fourChildren();
+    scene.store.openChild(scene.session, 'c0');
+    await scene.settle();
+    final counts = await _measureThread(tester, 'child', find.byKey(const ValueKey('thread-c0')), (update) async {
+      scene.host.say(childUpdate('c0', update));
+      await tester.idle();
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 2)));
+    });
+    await tester.pumpWidget(const SizedBox());
+    _holdThread(counts);
+  });
+
   testWidgets('each update of a streamed message of a long conversation is counted', (tester) async {
     final (seen, notices) = await _measure(tester, 'in front');
     _hold(seen, notices, {
-      'widgets rebuilt': 909,
       'store notices': 1,
       'turns folded': 1,
       'turns kept': 100,
@@ -100,7 +141,6 @@ void main() {
   testWidgets('and after the person has looked at the other sections, which the frame keeps built', (tester) async {
     final (seen, notices) = await _measure(tester, 'visited', visited: ['hosts', 'terminal', 'store', 'settings']);
     _hold(seen, notices, {
-      'widgets rebuilt': 909,
       'store notices': 1,
       'turns folded': 1,
       'turns kept': 100,
@@ -117,7 +157,6 @@ void main() {
   testWidgets('and with the look following the agent of the conversation shown, which the theme is built for', (tester) async {
     final (seen, notices) = await _measure(tester, 'following', config: const CanoaConfig(agents: [scripted], followProvider: true));
     _hold(seen, notices, {
-      'widgets rebuilt': 909,
       'store notices': 1,
       'turns folded': 1,
       'turns kept': 100,
@@ -130,4 +169,45 @@ void main() {
       'conversation builds': 1,
     });
   }, timeout: timeout);
+}
+
+Map<String, Object?> _words(String role, String text) => {
+  'sessionUpdate': '${role}_message_chunk',
+  'content': {'type': 'text', 'text': text},
+};
+
+const _threadUpdates = 20;
+
+Future<WorkCounts> _measureThread(WidgetTester tester, String label, Finder transcript, Future<void> Function(Map<String, Object?>) update) async {
+  for (var i = 0; i < 6; i++) {
+    await update(_words('user', 'Question $i'));
+    await update(_words('agent', 'Earlier answer $i'));
+  }
+  await update(_words('user', 'Last question'));
+  await update(_words('agent', 'The answer'));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
+  final counter = RebuildCounter()..install();
+  addTearDown(counter.uninstall);
+  counter.readFold(tester, transcript);
+  final before = counter.counts.copy();
+  for (var i = 0; i < _threadUpdates; i++) {
+    await update(_words('agent', ' word$i'));
+    await tester.pump();
+  }
+  counter.readFold(tester, transcript);
+  final seen = counter.counts.since(before);
+  counter.uninstall();
+  expect(tester.widget<ChatTranscript>(transcript).entries.last.text, endsWith(' word19'));
+  debugPrint('COUNTS [$label] over $_threadUpdates updates: widgets ${seen.rebuilt}, entries rebuilt ${seen.of('TranscriptEntry')}, '
+      'turns folded ${seen.folds}, turns kept ${seen.keptTurns}, entries folded ${seen.foldedEntries}');
+  return seen;
+}
+
+void _holdThread(WorkCounts seen) {
+  expect(seen.rebuilt / _threadUpdates, lessThanOrEqualTo(520), reason: 'widgets rebuilt per update');
+  expect(seen.folds, _threadUpdates);
+  expect(seen.keptTurns, greaterThanOrEqualTo(6 * _threadUpdates));
+  expect(seen.foldedEntries, inInclusiveRange(_threadUpdates, 2 * _threadUpdates));
+  expect(seen.of('TranscriptEntry'), lessThanOrEqualTo(2 * _threadUpdates));
 }

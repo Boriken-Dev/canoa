@@ -120,6 +120,11 @@ final class OptionsAgent {
     'params': {'sessionId': 'o1', 'update': {'sessionUpdate': 'session_info_update', 'title': title}},
   });
 
+  void update(Map<String, Object?> body) => _asks.last({
+    'jsonrpc': '2.0', 'method': 'session/update',
+    'params': {'sessionId': 'o1', 'update': body},
+  });
+
   /// Whether a prompt's turn ends only when [finishTurn] is called.
   bool holdTurns = false;
   final _held = <void Function()>[];
