@@ -21,7 +21,7 @@ Future<void> _settle(WidgetTester tester) async {
 typedef _Scene = (SessionStore, List<ChatSession>, List<ScriptedAgent>);
 
 Future<_Scene> _scene(WidgetTester tester, Size size) async {
-  final store = SessionStore();
+  final store = SessionStore()..clock = () => DateTime.utc(2026, 12, 30, 12);
   addTearDown(store.dispose);
   final sessions = <ChatSession>[];
   final agents = <ScriptedAgent>[];
@@ -52,7 +52,11 @@ void main() {
     expect(strip.sessions.map((s) => s.id), [sessions[2].id, sessions[0].id, sessions[1].id], reason: 'the one shown when the app opened, then each in the order it was chosen');
     expect(strip.current, sessions[2].id);
 
-    await tester.tap(find.byKey(ValueKey(sessions[0].id)));
+    final tab = find.descendant(
+      of: find.byKey(ValueKey(sessions[0].id)),
+      matching: find.text(sessions[0].title),
+    );
+    await tester.tapAt(tester.getCenter(tab));
     await _settle(tester);
     expect(store.selectedId, sessions[0].id, reason: 'a tab selects the session as the list does');
 

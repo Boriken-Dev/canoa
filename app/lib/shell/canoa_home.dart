@@ -154,6 +154,7 @@ class CanoaHome extends StatelessWidget {
 
   Widget _rail(BuildContext context) => SessionRail(
     store: store,
+    now: store.clock,
     asks: asks,
     onNewSession: onNewSession,
     onReopen: onReopen,
