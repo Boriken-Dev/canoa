@@ -49,15 +49,20 @@ const repeats = Number(process.env.CANOA_E2E_REPEATS ?? "3");
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const work = mkdtempSync(path.join(tmpdir(), "canoa-hosted-page-e2e-"));
 const results = [];
+// What the page under test says, for the report of a failed step.
+let onScreen = null;
 
 async function check(name, run) {
+  const before = results.length;
   try {
     await run();
     results.push(`ok   ${name}`);
   } catch (error) {
     results.push(`FAIL ${name}: ${String(error.stack ?? error.message).slice(0, 900)}`);
+    const words = await onScreen?.().catch(() => null);
+    if (words) results.push(`     on the screen: ${words.join(" | ").slice(0, 1500)}`);
   }
-  console.log(results.at(-1));
+  for (const line of results.slice(before)) console.log(line);
 }
 
 async function waitFor(what, test, ms = 30_000) {
@@ -205,6 +210,22 @@ async function typeComposerAndSend(page, text) {
     }
   }
   throw new Error("the composer field did not take its text");
+}
+
+// An open picker hides the rest of the page from the next step. It takes the keyboard a moment after it is drawn, so an Escape
+// sent at once can be lost: it is sent until the picker is gone.
+async function closePicker(page) {
+  let sent = 0;
+  await waitFor("the picker closed by Escape", async () => {
+    if (!(await said(page)).includes("Favourites")) return true;
+    sent += 1;
+    for (const type of ["keyDown", "keyUp"]) {
+      await page.call("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    }
+    await sleep(300);
+    return false;
+  }, 5_000);
+  if (sent > 1) console.log(`     the picker took ${sent} Escapes`);
 }
 
 async function startFreshChat(page) {
@@ -363,6 +384,7 @@ try {
   // Primary profile used for Steps 1, 2, 4 (reusing the signed-in session across repeats after Step 3 tests fresh profiles).
   const mainBrowser = await launchProfile("main");
   const mainPage = await mainBrowser.open(`${portal}/`);
+  onScreen = () => said(mainPage);
   await signInAndOpenApp(mainPage);
   await waitFor("main profile control channel", () => mainPage.requests.includes("POST /portal/pair") && mainPage.sockets.includes("/portal/ws/control"), 45_000);
 
@@ -449,8 +471,7 @@ try {
         throw new Error(`${phaseLabel}: expected ${entry} once in source picker, got ${hostedInPicker} of ${pickerNodes.length}: ${JSON.stringify(pickerNodes)}`);
       }
     } finally {
-      await page.call("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }).catch(() => {});
-      await sleep(200);
+      await closePicker(page);
     }
   }
 
@@ -603,7 +624,8 @@ try {
       await typeComposerAndSend(mainPage, "Verbatim");
       const reply = await waitFor("scripted agent Verbatim reply", async () => {
         const text = await sayingText(mainPage);
-        if (text.includes("blocks=3 text=Verbatim")) return { ok: true };
+        // The host may add blocks of its own; what the person attached is read from the agent's log below.
+        if (/blocks=\d+ text=Verbatim/.test(text)) return { ok: true };
         const m = text.match(/Error: [^\n]*(?:Message not accepted|Unsupported|Not started)[^\n]*/);
         if (m) return { err: m[0] };
         return null;
