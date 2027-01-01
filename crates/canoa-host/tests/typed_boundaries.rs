@@ -5,6 +5,7 @@
 //!
 //! A place that has to stay open carries `// typed-boundary: free-form <reason>` on its line or the line above (above a `fn`,
 //! the whole function). The reason is required, and a comment that covers nothing fails.
+//! A file devoted to translating an external API can start with `// typed-boundary: outside-format <API>`.
 #![allow(
     clippy::std_instead_of_core,
     clippy::std_instead_of_alloc,
@@ -419,15 +420,28 @@ fn scan(text: &str, boundary: bool) -> Scan {
         if line_code.get(at).is_some_and(|b| *b != b' ') {
             continue;
         }
-        let reason = raw[at + MARKER.len()..]
-            .trim()
-            .strip_prefix("free-form")
-            .map(str::trim);
-        if reason.is_none_or(str::is_empty) {
+        let directive = raw[at + MARKER.len()..].trim();
+        let (kind, reason) = directive
+            .split_once(char::is_whitespace)
+            .unwrap_or((directive, ""));
+        if !matches!(kind, "free-form" | "outside-format") || reason.trim().is_empty() {
             problems.push(format!(
-                "line {}: `// typed-boundary: free-form <reason>` needs the words free-form and a reason",
+                "line {}: the exemption needs free-form or outside-format and a reason",
                 index + 1
             ));
+            continue;
+        }
+        if kind == "outside-format" {
+            if index != 0 || before.trim() != "//" {
+                problems.push(format!(
+                    "line {}: outside-format must be the first line",
+                    index + 1
+                ));
+            } else if hits.is_empty() {
+                problems.push("line 1: the exemption covers nothing".to_owned());
+            } else {
+                covered.fill(true);
+            }
             continue;
         }
         let trailing = !skeleton[starts[index]..starts[index] + raw.len()]
@@ -816,6 +830,27 @@ mod samples {
         assert_eq!(stale.problems.len(), 1, "{:?}", stale.problems);
         let wording = scan("// typed-boundary: because\nfn a() { json!(1); }\n", true);
         assert_eq!(wording.problems.len(), 1, "{:?}", wording.problems);
+    }
+
+    #[test]
+    fn an_outside_format_marker_covers_all_matches() {
+        let scanned = scan(
+            "// typed-boundary: outside-format Kubernetes API\nfn a(v: Value) { json!(v); }\nfn b() { json!(2); }",
+            true,
+        );
+        assert_eq!(scanned, Scan::default());
+    }
+
+    #[test]
+    fn an_outside_format_marker_needs_a_reason_a_match_and_the_first_line() {
+        for text in [
+            "// typed-boundary: outside-format\nfn a() { json!(1); }",
+            "// typed-boundary: outside-format Kubernetes API\nfn a() {}",
+            "fn a() { json!(1); }\n// typed-boundary: outside-format Kubernetes API",
+        ] {
+            let scanned = scan(text, true);
+            assert_eq!(scanned.problems.len(), 1, "{:?}", scanned.problems);
+        }
     }
 
     #[test]

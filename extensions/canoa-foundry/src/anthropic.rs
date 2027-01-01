@@ -1,3 +1,4 @@
+// typed-boundary: outside-format Anthropic Messages API
 //! Anthropic's Messages API (`/v1/messages`) over a chat completion: what Claude Code sends, read as a chat request; and a
 //! model's answer, written as a message or as the events of one.
 //!

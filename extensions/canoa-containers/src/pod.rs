@@ -1,3 +1,4 @@
+// typed-boundary: outside-format Kubernetes API
 //! What the `kubernetes` controller asks a cluster to make for one person: the pod, the secret that holds the link's key and the claim
 //! that holds the home, as JSON. Nothing here talks to a cluster, so every field of a request is checked by comparing JSON.
 

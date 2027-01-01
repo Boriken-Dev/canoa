@@ -1,3 +1,4 @@
+// typed-boundary: outside-format OpenAI Responses API
 //! The OpenAI Responses API (`/v1/responses`) over a chat completion: what Codex sends, read as a chat request; and a model's
 //! answer, written as a response object or as the events of one.
 //!

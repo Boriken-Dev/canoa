@@ -1,3 +1,4 @@
+// typed-boundary: outside-format OpenAI Chat Completions API
 //! The OpenAI chat completions API (`/v1/chat/completions`): what Pi and most tools send, checked against what the model can do
 //! and cleaned of what its template does not take; and a model's answer, written as a completion or as its chunks.
 
