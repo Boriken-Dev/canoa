@@ -237,18 +237,14 @@ pub(super) fn read_overlays(host: &HostProfile, notes: &mut Vec<Item>) -> Vec<Re
     requires::follow(host, out, notes)
 }
 
-/// Prepares a folder overlay beside the installed ones. `Some` is why it failed.
+/// Prepares a folder overlay beside the installed ones: its dependencies and setup run for files not prepared yet, and not
+/// again while they are the same. `Some` is why it failed.
 fn prepare_folder(home: &prepare::Home, aos: &AosLayer, finder: &needs::Finder) -> Option<String> {
     let plan = match prepare::Plan::of(&aos.identity, Path::new(&aos.root), &aos.os, &aos.digest) {
         Ok(plan) => plan,
         Err(why) => return Some(why),
     };
-    let change = if home.record(&aos.identity).is_some() {
-        aos::Change::Sync
-    } else {
-        aos::Change::Add
-    };
-    prepare::run(&plan, change, home, finder, &[])
+    prepare::run(&plan, aos::Change::Activate, home, finder, &[])
         .err()
         .map(|failure| failure.to_string())
 }

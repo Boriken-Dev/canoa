@@ -250,10 +250,8 @@ impl Work<'_> {
             if let Some(ended) = seen.ended.get(taken) {
                 taken += 1;
                 self.drain()?;
-                // A policy stop is not a limit, and it does not move the run on, whatever the words also say.
-                if let Some(failure) = ended.error.as_deref().and_then(policy_of).or_else(|| {
-                    policy_of(self.said.last()).filter(|_| !self.said.last().is_empty())
-                }) {
+                // A policy stop is not a limit, and it does not move the run on. Only the error says so: a reply may speak of a policy.
+                if let Some(failure) = ended.error.as_deref().and_then(policy_of) {
                     return Err(Outcome::TurnFailed {
                         failure: Box::new(failure),
                         reported: None,

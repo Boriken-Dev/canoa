@@ -2045,9 +2045,9 @@ mod native {
         assert!(
             matches!(
                 hosted.on_agent(&serde_json::to_vec(&message).expect("JSON")),
-                Seen::Passed(_)
+                Seen::Dropped
             ),
-            "a protected place is not granted"
+            "a protected place is not asked about either"
         );
     }
 }

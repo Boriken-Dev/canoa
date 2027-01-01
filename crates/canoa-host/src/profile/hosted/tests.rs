@@ -2645,6 +2645,16 @@ fn a_folder_overlays_python_dependencies_are_prepared_when_the_session_starts() 
     assert_eq!(each["state"], "off", "{each}");
     assert!(!how.contains("install or sync"), "{how}");
     assert!(how.contains("is not a requirements file"), "{how}");
+    // The same files prepared once are left as they are: nothing of theirs runs at the next start.
+    let digest = digest_of(&temp, "mine");
+    let home = prepare::Home::new(temp.0.join("overlays"));
+    home.write_record("mine", &aos::SetupRecord::new(digest, aos::Phase::Install))
+        .expect("a record");
+    let connection = Connection::prepare(&offer, 0, "a", &lookup).expect("prepared");
+    let report = parts_for(&connection, None, &Takes::default(), &lookup).report;
+    let again = item(&report, "dependencies: lib/python/requirements.txt");
+    let how = again["how"].as_str().expect("how");
+    assert!(!how.contains("is not a requirements file"), "{how}");
 }
 
 #[test]

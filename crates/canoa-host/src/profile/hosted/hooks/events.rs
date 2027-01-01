@@ -870,8 +870,9 @@ impl<C: Channel + ?Sized> Hosted<'_, C> {
         };
         let outcome = if granting {
             // An allow answers for the person only with the option that allows this once, never one that remembers the
-            // choice. A protected place is not granted, whether or not the profile asks.
-            let Some(allowing) = approve::options::allow_once(options).filter(|_| !protected)
+            // choice. A hook's allow does not reach a protected place; a profile that asks nothing already does.
+            let Some(allowing) =
+                approve::options::allow_once(options).filter(|_| auto_yes || !protected)
             else {
                 if fired.decision == Some(Decision::Allow) {
                     let by = fired.by.clone().unwrap_or_default();
