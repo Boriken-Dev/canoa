@@ -143,8 +143,9 @@ pub fn setup_offer(
     offered.setup(enrolment, may)
 }
 
-/// The failure a step ends in, as the page it was made on shows it: the status, the notice and the seconds to wait.
-pub type Fail<'a> = &'a dyn Fn(u16, page::Notice, Option<u64>) -> Response;
+/// The failure a step ends in, as the page it was made on shows it: the status, the notice and the subject of
+/// the certificate that was refused.
+pub type Fail<'a> = &'a dyn Fn(u16, page::Notice, Option<&str>) -> Response;
 
 /// What a try at a step is made against.
 pub struct Cx<'a> {
@@ -255,8 +256,7 @@ pub fn guard_try(cx: &Cx<'_>, key: Option<&str>, counted: Counted) -> Result<Gua
             return Err(after_floor(
                 inner,
                 cx.started,
-                (cx.fail)(429, page::Notice::Throttled, Some(wait))
-                    .with("Retry-After", wait.to_string()),
+                (cx.fail)(429, page::Notice::Throttled, None).with("Retry-After", wait.to_string()),
             ));
         }
     };
@@ -533,7 +533,7 @@ pub fn take_step(
                     "a {} step from {address} names another account than the sign-in has",
                     method.id()
                 );
-                return Err(refused(cx, refused_notice));
+                return Err(refused_try(cx, request, method, refused_notice));
             }
             Ok(Taken {
                 method,
@@ -574,21 +574,21 @@ pub fn take_step(
             "pinned to no account",
             page::Notice::CertificateUnpinned,
         )),
-        SignIn::NoAccount => Err(certificate_failure(
+        SignIn::NoAccount if method == Method::Certificate => Err(certificate_failure(
             cx,
             request,
             address,
             "trusted and names no account",
             page::Notice::CertificateNoAccount,
         )),
-        SignIn::SeveralAccounts => Err(certificate_failure(
+        SignIn::SeveralAccounts if method == Method::Certificate => Err(certificate_failure(
             cx,
             request,
             address,
             "trusted and names more than one account",
             page::Notice::CertificateSeveralAccounts,
         )),
-        SignIn::AccountDiffers => Err(certificate_failure(
+        SignIn::AccountDiffers if method == Method::Certificate => Err(certificate_failure(
             cx,
             request,
             address,
@@ -596,14 +596,13 @@ pub fn take_step(
             page::Notice::CertificateAccountDiffers,
         )),
         // An account the accounts admit that the portal does not (root, or below the lowest user id) is refused as any other.
-        SignIn::Admitted { .. } | SignIn::Refused => {
+        SignIn::Admitted { .. }
+        | SignIn::Refused
+        | SignIn::NoAccount
+        | SignIn::SeveralAccounts
+        | SignIn::AccountDiffers => {
             tracing::info!("a {} sign-in from {address} failed", method.id());
-            let answer = refused(cx, refused_notice);
-            Err(if method == Method::Certificate {
-                name_certificate(inner, request, answer)
-            } else {
-                answer
-            })
+            Err(refused_try(cx, request, method, refused_notice))
         }
         SignIn::Failed(why) => {
             tracing::warn!("the accounts could not be asked: {why}");
@@ -625,23 +624,35 @@ fn certificate_failure(
     notice: page::Notice,
 ) -> Response {
     tracing::info!("a certificate sign-in from {address} failed: the certificate is {why}");
-    let answer = after_floor(cx.inner, cx.started, (cx.fail)(401, notice, None));
-    name_certificate(cx.inner, request, answer)
+    refused_certificate(cx, request, notice)
 }
 
-/// `answer` with the subject of the certificate `request` carried ([`page::CERTIFICATE_SENT`]), when it carried one that can be read.
-fn name_certificate(inner: &Inner, request: &Request, answer: Response) -> Response {
-    match inner.accounts.certificate_subject(&presented(request)) {
-        Some(subject) => {
-            let shown: String = subject
+/// The answer to a refused certificate try, naming the certificate `request` carried when it can be read.
+fn refused_certificate(cx: &Cx<'_>, request: &Request, notice: page::Notice) -> Response {
+    let subject = cx
+        .inner
+        .accounts
+        .certificate_subject(&presented(request))
+        .map(|subject| {
+            subject
                 .chars()
                 .filter(|c| !c.is_control())
                 .take(page::MAX_SUBJECT)
-                .collect();
-            let value = utf8_percent_encode(&shown, NON_ALPHANUMERIC).to_string();
-            answer.with(page::CERTIFICATE_SENT, value)
-        }
-        None => answer,
+                .collect::<String>()
+        });
+    after_floor(
+        cx.inner,
+        cx.started,
+        (cx.fail)(401, notice, subject.as_deref()),
+    )
+}
+
+/// The answer to a refused try with `method`, which names the certificate when that was what was tried.
+fn refused_try(cx: &Cx<'_>, request: &Request, method: Method, notice: page::Notice) -> Response {
+    if method == Method::Certificate {
+        refused_certificate(cx, request, notice)
+    } else {
+        refused(cx, notice)
     }
 }
 
@@ -950,7 +961,16 @@ pub fn sign_in(inner: &Inner, request: &Request, conn: &Conn, started: Instant) 
         return Response::refusal(400);
     };
     let pending = pending_of(inner, request, Purpose::SignIn);
-    let fail = |status, notice, _retry| refusal_answer(status, notice);
+    let fail = |status: u16, notice: page::Notice, subject: Option<&str>| {
+        let answer = refusal_answer(status, notice);
+        match subject {
+            Some(subject) => answer.with(
+                page::CERTIFICATE_SENT,
+                utf8_percent_encode(subject, NON_ALPHANUMERIC).to_string(),
+            ),
+            None => answer,
+        }
+    };
     // Decided on this request's own, before the throttle counts it and before any provider is asked: a method the policy does
     // not offer from here costs the directory nothing and counts against no one.
     let (decision, groups) = match &pending {

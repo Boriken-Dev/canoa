@@ -245,7 +245,7 @@ fn page(
     inner: &Inner,
     who: &Who,
     gate: &Gate,
-    notice: Option<CertNotice>,
+    notice: Option<CertNotice<'_>>,
     status: u16,
 ) -> Response {
     let held = inner.accounts.passkeys(&who.user, who.uid).ok();
@@ -279,7 +279,7 @@ fn stand(
     conn: &Conn,
     who: &Who,
     enrol: Option<&Pending>,
-    notice: Option<CertNotice>,
+    notice: Option<CertNotice<'_>>,
     status: u16,
 ) -> Response {
     match gate(inner, request, conn, who, enrol) {
@@ -372,12 +372,12 @@ fn step(
     };
     let ask = decision.methods();
     let again = Gate::Ask(ask);
-    let fail = |status: u16, notice: page::Notice, _retry: Option<u64>| {
+    let fail = |status: u16, notice: page::Notice, subject: Option<&str>| {
         page(
             inner,
             who,
             &again,
-            Some(CertNotice::Problem(notice.text())),
+            Some(CertNotice::refused(notice.text(), subject)),
             status,
         )
     };

@@ -13,7 +13,7 @@ import 'portal_sign_in_backend.dart';
 
 /// The app's own words for caney's sign-in flow, in the person's language: caney's wording where it says the same, translated, and the
 /// app's own for what the portal says beyond it (a certificate the browser did not send, one it could not read, a busy portal).
-SignInStrings portalSignInStrings(BuildContext context, {String? Function()? certificateSubject}) => SignInStrings(
+SignInStrings portalSignInStrings(BuildContext context, {String? Function()? certificateSubject, String? Function()? endedBy}) => SignInStrings(
   heading: context.t('portal_signin.heading'),
   account: context.t('portal_signin.account'),
   password: context.t('portal_signin.password'),
@@ -57,8 +57,13 @@ SignInStrings portalSignInStrings(BuildContext context, {String? Function()? cer
   refusal: (reason, method) {
     final words = portalRefusalText(context, reason, method);
     final subject = certificateSubject?.call();
-    if (words == null || subject == null || reason == 'ended') return words;
-    return '$words\n${context.t('portal_signin.certificate_sent', {'subject': subject})}';
+    final ended = endedBy?.call();
+    if (words == null || (reason == 'ended' && ended == null)) return words;
+    return [
+      words,
+      if (reason == 'ended') ?portalRefusalText(context, ended!, SignInMethodKind.certificate),
+      if (subject != null) context.t('portal_signin.certificate_sent', {'subject': subject}),
+    ].join('\n');
   },
 );
 
@@ -166,7 +171,7 @@ class _PortalSignInPageState extends State<PortalSignInPage> {
           },
         ),
       ),
-      strings: portalSignInStrings(context, certificateSubject: () => _backend.certificateSubject),
+      strings: portalSignInStrings(context, certificateSubject: () => _backend.certificateSubject, endedBy: () => _backend.endedBy),
       passkeys: widget.passkeys,
       onSetUp: () => _open('portal/factor'),
       onSignedIn: _signedIn,

@@ -337,6 +337,20 @@ void main() {
     expect(find.text(_text('portal_signin.refused.password')), findsWidgets);
   });
 
+  testWidgets('a refused certificate is not named under a passkey try after it', (tester) async {
+    final portal = _Portal(methods: ['password', 'passkey'])..unreachable.add('POST /portal/passkey');
+    portal.answers.add((form) => _refused(401, 'certificate-no-account', more: {'portal-certificate': 'CN%3DZo%C3%AB'}));
+    await _pump(tester, portal, passkeys: _Passkeys());
+    await _signInWithPassword(tester);
+    expect(find.textContaining('Zoë'), findsWidgets);
+    await tester.tap(find.byKey(const ValueKey('sign-in-tab-passkey')));
+    await tester.pumpAndSettle();
+    await tester.tap(_submit);
+    await tester.pumpAndSettle();
+    expect(find.text(_text('portal_signin.unreachable')), findsWidgets);
+    expect(find.textContaining('Zoë'), findsNothing);
+  });
+
   testWidgets('a refusal with a word the app does not know, or none, says the sign-in failed', (tester) async {
     final portal = _Portal();
     portal.answers.add((form) => _refused(401, 'something-new'));
@@ -420,6 +434,32 @@ void main() {
       expect(_secret('password'), findsOneWidget);
       expect(_secret('totp'), findsNothing);
       expect(find.text(_text('portal_signin.reason.ended')), findsWidgets);
+    });
+
+    testWidgets('its last try was a certificate: the reason and the certificate are named with the end', (tester) async {
+      final portal = _Portal()..certificate = true;
+      portal.answers
+        ..add((form) {
+          portal.methods = ['certificate'];
+          portal.next = true;
+          return http.Response('', 303, headers: {'location': '/portal/login'});
+        })
+        ..add((form) {
+          portal.methods = ['password'];
+          portal.next = false;
+          return _refused(401, 'certificate-no-account', more: {'portal-certificate': 'CN%3DZo%C3%AB'});
+        });
+      await _pump(tester, portal);
+      await _signInWithPassword(tester);
+      await tester.tap(_submit);
+      await tester.pumpAndSettle();
+      expect(_secret('password'), findsOneWidget);
+      final words = [
+        _text('portal_signin.reason.ended'),
+        _text('portal_signin.reason.certificate_no_account'),
+        _text('portal_signin.certificate_sent', {'subject': 'CN=Zoë'}),
+      ];
+      expect(find.text(words.join('\n')), findsWidgets);
     });
 
     testWidgets('a code that is only wrong keeps the step and says so', (tester) async {

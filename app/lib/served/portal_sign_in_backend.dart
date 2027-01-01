@@ -29,7 +29,11 @@ final class PortalSignInBackend extends SignInBackend {
   /// The subject of the certificate the last try was refused with, when the portal named it.
   String? get certificateSubject => _certificateSubject;
 
+  /// The reason of the certificate refusal that ended the sign-in, when one did.
+  String? get endedBy => _endedBy;
+
   String? _certificateSubject;
+  String? _endedBy;
   String? _handoff;
   bool _offersCertificate = false;
 
@@ -65,6 +69,7 @@ final class PortalSignInBackend extends SignInBackend {
     _handoff = null;
     _offersCertificate = false;
     _certificateSubject = null;
+    _endedBy = null;
     final state = await client.state();
     switch (state) {
       case PortalHasSession():
@@ -94,6 +99,8 @@ final class PortalSignInBackend extends SignInBackend {
 
   @override
   Future<SignInAnswer> passkey(PasskeyAuthenticator authenticator) async {
+    _certificateSubject = null;
+    _endedBy = null;
     final ({PortalPasskeyOptions? options, PortalOutcome? refused}) asked;
     try {
       asked = await client.passkeyChallenge();
@@ -138,6 +145,7 @@ final class PortalSignInBackend extends SignInBackend {
       return await _answer(await client.submit(form));
     } on Object {
       _certificateSubject = null;
+      _endedBy = null;
       // The portal did not answer: not a refusal, so the person is told to try again and keeps the step and what was typed.
       return const SignInDenied('unreachable');
     }
@@ -145,6 +153,7 @@ final class PortalSignInBackend extends SignInBackend {
 
   Future<SignInAnswer> _answer(PortalOutcome outcome) async {
     _certificateSubject = outcome is PortalRefused ? outcome.certificate : null;
+    _endedBy = null;
     switch (outcome) {
       case PortalIn(:final offerCertificate):
         _offersCertificate = offerCertificate;
@@ -161,7 +170,10 @@ final class PortalSignInBackend extends SignInBackend {
         final word = reasonOf(reason);
         // A refusal at a step the person was between may have used the last of its tries: the sign-in is gone, and the portal says
         // so only to the next try, so ask now and start over at once.
-        if (_waiting && (word == 'failed' || word.startsWith('certificate_')) && await _gone()) return const SignInDenied('ended');
+        if (_waiting && (word == 'failed' || word.startsWith('certificate_')) && await _gone()) {
+          if (word.startsWith('certificate_') || _certificateSubject != null) _endedBy = word;
+          return const SignInDenied('ended');
+        }
         return SignInDenied(word);
     }
   }

@@ -1419,7 +1419,7 @@ fn certificate_page(
     request: &Request,
     conn: &Conn,
     session: &Session,
-    notice: Option<page::CertNotice>,
+    notice: Option<page::CertNotice<'_>>,
 ) -> Response {
     let headers = if conn.from_proxy() {
         presented(request)
@@ -1434,7 +1434,7 @@ fn certificate_page(
         .and_then(|status| status.presented.as_ref())
         .is_some_and(|(cert, _)| !confirmed(inner, session, &cert.fingerprint));
     let code = match notice {
-        Some(page::CertNotice::Problem(_)) => 403,
+        Some(page::CertNotice::Problem(_) | page::CertNotice::Certificate(..)) => 403,
         _ => 200,
     };
     // A record under the name the person cannot replace is said before they try; a disabled one the page says itself.

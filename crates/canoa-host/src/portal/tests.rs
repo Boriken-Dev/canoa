@@ -228,6 +228,9 @@ impl Accounts for Fixed {
 
     fn sign_in(&self, user: &str, password: &str, _providers: &[String]) -> SignIn {
         self.asked.fetch_add(1, Ordering::SeqCst);
+        if password == "NOACCOUNT" {
+            return SignIn::NoAccount;
+        }
         if password == "FAIL" {
             return SignIn::Failed("the directory is down".to_owned());
         }
@@ -2689,6 +2692,26 @@ fn a_refused_certificate_is_named_with_its_cause() {
         assert_eq!(answer.status, 401);
         assert_eq!(answer.header("portal-certificate"), None);
     }
+}
+
+#[test]
+fn a_password_refusal_never_has_a_certificates_reason() {
+    let rig = rig(|_| {}, 0);
+    let answer = login(&rig, "canoatesta", "NOACCOUNT", "203.0.113.31");
+    assert_eq!(answer.status, 401);
+    assert_eq!(answer.header("portal-refusal"), Some("credentials"));
+    assert_eq!(answer.header("portal-certificate"), None);
+}
+
+#[test]
+fn a_page_names_the_refused_certificate_and_escapes_it() {
+    let shown = page::notice_html(Some(page::CertNotice::refused("Refused.", Some("CN=<b>"))));
+    assert!(
+        shown.contains("Refused.<br>Certificate sent: CN=&lt;b&gt;</p>"),
+        "{shown}"
+    );
+    let unnamed = page::notice_html(Some(page::CertNotice::refused("Refused.", None)));
+    assert!(!unnamed.contains("Certificate sent"), "{unnamed}");
 }
 
 #[test]

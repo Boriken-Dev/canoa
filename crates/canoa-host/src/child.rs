@@ -63,11 +63,12 @@ impl Running {
     }
 
     fn ended(&self) -> bool {
+        // Left uncollected, so that `stop` can still end its group.
         !matches!(
             self.child
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .try_wait(),
+                .peek(),
             Ok(None)
         )
     }

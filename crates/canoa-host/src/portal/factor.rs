@@ -190,7 +190,7 @@ fn page(
     who: &Who,
     standing: FactorStanding,
     stage: FactorStage<'_>,
-    notice: Option<CertNotice>,
+    notice: Option<CertNotice<'_>>,
     signing_in: bool,
     status: u16,
 ) -> Response {
@@ -223,7 +223,7 @@ fn stand(
     actor: &Actor,
     who: &Who,
     enrol: Option<&Pending>,
-    notice: Option<CertNotice>,
+    notice: Option<CertNotice<'_>>,
     status: u16,
 ) -> Response {
     match gate(inner, request, conn, actor, who, enrol) {
@@ -395,13 +395,13 @@ fn step(
     };
     let ask = decision.methods();
     let standing = inner.accounts.factor_standing(&who.user, who.uid);
-    let fail = |status: u16, notice: page::Notice, _retry: Option<u64>| {
+    let fail = |status: u16, notice: page::Notice, subject: Option<&str>| {
         page(
             inner,
             who,
             standing,
             FactorStage::Ask(&ask),
-            Some(CertNotice::Problem(notice.text())),
+            Some(CertNotice::refused(notice.text(), subject)),
             false,
             status,
         )
@@ -583,13 +583,13 @@ fn confirm(
         Actor::Session(_) => enrol,
     };
     // A try is a try wherever it is made: the same counts as a code typed to sign in, and the pending state's tries.
-    let fail = |status: u16, notice: page::Notice, _retry: Option<u64>| {
+    let fail = |status: u16, notice: page::Notice, subject: Option<&str>| {
         page(
             inner,
             who,
             standing,
             FactorStage::Ready,
-            Some(CertNotice::Problem(notice.text())),
+            Some(CertNotice::refused(notice.text(), subject)),
             signing_in,
             status,
         )

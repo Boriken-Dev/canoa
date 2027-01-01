@@ -282,11 +282,40 @@ fn passkey_again_form(post_to: &str) -> String {
 
 /// What the certificate page says above its sections.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CertNotice {
+pub enum CertNotice<'a> {
     /// Something was done.
     Done(&'static str),
     /// Something was refused.
     Problem(&'static str),
+    /// A certificate was refused, and its subject.
+    Certificate(&'static str, &'a str),
+}
+
+impl<'a> CertNotice<'a> {
+    /// The refusal `text`, naming the certificate it is about when its subject is known.
+    pub fn refused(text: &'static str, subject: Option<&'a str>) -> Self {
+        match subject {
+            Some(subject) => Self::Certificate(text, subject),
+            None => Self::Problem(text),
+        }
+    }
+}
+
+/// The paragraph a page says `notice` in; empty without one.
+pub(super) fn notice_html(notice: Option<CertNotice<'_>>) -> String {
+    match notice {
+        Some(CertNotice::Done(text)) => {
+            format!("<p class=\"notice ok\" role=\"status\">{text}</p>")
+        }
+        Some(CertNotice::Problem(text)) => {
+            format!("<p class=\"notice\" role=\"alert\">{text}</p>")
+        }
+        Some(CertNotice::Certificate(text, subject)) => format!(
+            "<p class=\"notice\" role=\"alert\">{text}<br>Certificate sent: {}</p>",
+            escape(subject)
+        ),
+        None => String::new(),
+    }
 }
 
 /// `text` as HTML text. A certificate's subject is whatever its maker wrote.
@@ -320,18 +349,12 @@ pub fn render_certificate(
     user: &str,
     status: Option<&CertificateStatus>,
     needs_password: bool,
-    notice: Option<CertNotice>,
+    notice: Option<CertNotice<'_>>,
     links: Links,
 ) -> Vec<u8> {
     let name = brand.name_html();
     let mark = brand.mark();
-    let note = match notice {
-        Some(CertNotice::Done(text)) => {
-            format!("<p class=\"notice ok\" role=\"status\">{text}</p>")
-        }
-        Some(CertNotice::Problem(text)) => format!("<p class=\"notice\" role=\"alert\">{text}</p>"),
-        None => String::new(),
-    };
+    let note = notice_html(notice);
     let mut body = String::new();
     match status {
         None => body.push_str("<p class=\"hint\">This portal does not keep certificates.</p>"),
@@ -536,19 +559,13 @@ pub fn render_factor(
     standing: FactorStanding,
     stage: FactorStage<'_>,
     chosen: Option<&str>,
-    notice: Option<CertNotice>,
+    notice: Option<CertNotice<'_>>,
     signing_in: bool,
     links: Links,
 ) -> Vec<u8> {
     let name = brand.name_html();
     let mark = brand.mark();
-    let note = match notice {
-        Some(CertNotice::Done(text)) => {
-            format!("<p class=\"notice ok\" role=\"status\">{text}</p>")
-        }
-        Some(CertNotice::Problem(text)) => format!("<p class=\"notice\" role=\"alert\">{text}</p>"),
-        None => String::new(),
-    };
+    let note = notice_html(notice);
     let mut body = String::new();
     match standing {
         FactorStanding::Enrolled => body.push_str("<p>A code is set up for your account.</p>"),
@@ -691,18 +708,12 @@ pub fn render_passkeys(
     passkeys: Option<&[PasskeyInfo]>,
     stage: PasskeyStage<'_>,
     chosen: Option<&str>,
-    notice: Option<CertNotice>,
+    notice: Option<CertNotice<'_>>,
     links: Links,
 ) -> Vec<u8> {
     let name = brand.name_html();
     let mark = brand.mark();
-    let note = match notice {
-        Some(CertNotice::Done(text)) => {
-            format!("<p class=\"notice ok\" role=\"status\">{text}</p>")
-        }
-        Some(CertNotice::Problem(text)) => format!("<p class=\"notice\" role=\"alert\">{text}</p>"),
-        None => String::new(),
-    };
+    let note = notice_html(notice);
     let mut body = String::from("<h2>Your passkeys</h2>");
     match passkeys {
         None => body.push_str("<p class=\"hint\">Your passkeys could not be read.</p>"),

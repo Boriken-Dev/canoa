@@ -372,6 +372,16 @@ fn a_certificate_that_comes_with_the_password_is_tried_at_once_only_when_it_is_p
         "method=password&user=alice&password=pw",
     );
     let pending = cookie_of(&set_to(&other, steps::PENDING).expect("the sign-in goes on"));
+    // Tried as the step, another person's is refused by name.
+    let refused = form_holding(
+        &rig,
+        Some("10.1.2.3"),
+        Some("bob"),
+        Some(&pending),
+        "method=certificate",
+    );
+    assert_eq!(refused.status, 401);
+    assert!(refused.header("portal-certificate").is_some());
     let finished = form_holding(
         &rig,
         Some("10.1.2.3"),
