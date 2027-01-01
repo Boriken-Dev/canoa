@@ -4399,42 +4399,42 @@
         "mode": "checkout",
         "package": "caney",
         "path": ".",
-        "ref": "5df8ffc85bee54719763da5502e32a188193abd0",
+        "ref": "844eb795694736f091b2fe86cab6bb483348ceee",
         "url": "https://github.com/Boriken-Dev/caney.git"
       },
       {
         "mode": "checkout",
         "package": "caney_core",
         "path": "packages/caney_core",
-        "ref": "5df8ffc85bee54719763da5502e32a188193abd0",
+        "ref": "844eb795694736f091b2fe86cab6bb483348ceee",
         "url": "https://github.com/Boriken-Dev/caney.git"
       },
       {
         "mode": "checkout",
         "package": "caney_forms",
         "path": "packages/caney_forms",
-        "ref": "5df8ffc85bee54719763da5502e32a188193abd0",
+        "ref": "844eb795694736f091b2fe86cab6bb483348ceee",
         "url": "https://github.com/Boriken-Dev/caney.git"
       },
       {
         "mode": "checkout",
         "package": "coqui_acp",
         "path": "bindings/dart/coqui_acp",
-        "ref": "873d0bc5028a600d0bf368bcd02d7e6830498441",
+        "ref": "e294d7aade0f037d18f42a91e5fe0a45c05bfb3f",
         "url": "https://github.com/Boriken-Dev/coqui-acp.git"
       },
       {
         "mode": "checkout",
         "package": "coqui_acp_chat",
         "path": "bindings/dart/coqui_acp_chat",
-        "ref": "873d0bc5028a600d0bf368bcd02d7e6830498441",
+        "ref": "e294d7aade0f037d18f42a91e5fe0a45c05bfb3f",
         "url": "https://github.com/Boriken-Dev/coqui-acp.git"
       },
       {
         "mode": "checkout",
         "package": "coqui_acp_chat_ui",
         "path": "bindings/dart/coqui_acp_chat_ui",
-        "ref": "873d0bc5028a600d0bf368bcd02d7e6830498441",
+        "ref": "e294d7aade0f037d18f42a91e5fe0a45c05bfb3f",
         "url": "https://github.com/Boriken-Dev/coqui-acp.git"
       },
       {
@@ -4483,7 +4483,7 @@
         "mode": "checkout",
         "package": "caney_tui",
         "path": "packages/caney_tui",
-        "ref": "5df8ffc85bee54719763da5502e32a188193abd0",
+        "ref": "844eb795694736f091b2fe86cab6bb483348ceee",
         "url": "https://github.com/Boriken-Dev/caney.git"
       }
     ],
@@ -4657,7 +4657,7 @@
     "require": [],
     "systemPackages": []
   },
-  "sourceCommit": "119b1c6ca6e238d0f76d2fe559e77993c40c1826",
+  "sourceCommit": "967ce7d1588281da984ee378047e57a6b9fa3517",
   "trees": {
     "office-js": {
       "commit": "498e88261bc578243d40dd79083953d86f84e7f6",
@@ -8532,7 +8532,7 @@
       "crates": 839,
       "gitSources": 31,
       "lock": "Cargo.lock",
-      "lockSha256": "6294caed68dcdec3b9b769017464f684eeac355791a795f9dff10a6ece6681cc"
+      "lockSha256": "d3e3855e09c2dbb92cb3d38a82efa55bce3fdd7cf2fa0b94f6aafa5b09d9119e"
     },
     "crates-wasm-bindgen-cli": {
       "crates": 254,
