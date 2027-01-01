@@ -109,6 +109,8 @@ pub(crate) struct Run {
     pub(crate) moved: Option<Moved>,
     /// Every member the task was moved from, oldest first.
     earlier: Vec<String>,
+    /// The last session a member opened, and the seat that opened it. A member that fails before it opens one leaves this for the member after it.
+    pub(crate) opened: Option<(Seat, String)>,
 }
 
 /// A task's move from one member to another.
@@ -134,6 +136,7 @@ impl Run {
             ticket: pick.ticket,
             moved: None,
             earlier: Vec::new(),
+            opened: None,
         }
     }
 
@@ -168,6 +171,20 @@ impl Run {
         }
         served
     }
+}
+
+/// The session a later member is given, and the seat that opened it.
+///
+/// `opened_now` is the session the member that just ran opened. When it opened none, the last session a member did open is given, as that member.
+pub(crate) fn conversation_for(
+    just_ran: &Seat,
+    opened_now: Option<&str>,
+    last: Option<&(Seat, String)>,
+) -> Option<(Seat, String)> {
+    if let Some(session) = opened_now {
+        return Some((just_ran.clone(), session.to_owned()));
+    }
+    last.cloned()
 }
 
 fn invalid(what: impl Into<String>) -> A2aError {
@@ -523,5 +540,32 @@ mod tests {
         assert_eq!(served["model"], "m");
         assert!(served.get("account").is_none());
         assert_eq!(run.tried, ["a//m//"]);
+    }
+
+    #[test]
+    fn a_member_that_opened_nothing_still_hands_on_the_last_conversation() {
+        let opened = Seat {
+            id: "a".to_owned(),
+            agent: "claude".to_owned(),
+            account: Some("work".to_owned()),
+            ..Seat::default()
+        };
+        let failed = Seat {
+            id: "b".to_owned(),
+            agent: "codex".to_owned(),
+            ..Seat::default()
+        };
+        let last = (opened.clone(), "sess-a".to_owned());
+        assert_eq!(
+            conversation_for(&failed, None, Some(&last)),
+            Some(last.clone())
+        );
+        assert_eq!(
+            conversation_for(&failed, Some("sess-b"), Some(&last))
+                .expect("the session just opened")
+                .1,
+            "sess-b"
+        );
+        assert!(conversation_for(&failed, None, None).is_none());
     }
 }

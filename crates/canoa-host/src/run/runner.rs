@@ -932,13 +932,17 @@ pub(crate) fn drive(
                 row.last_kind = Some(row.state.clone());
                 row.last_at = Some(now_ms());
                 if let Some(who) = served(&task) {
-                    // A member that took the task over has a session and a model of its own, never the earlier one's.
+                    // A member that opened its own session replaces the earlier one's. One that has not yet keeps the
+                    // conversation already opened, so a later member and a follow-up still have it.
                     if row
                         .member
                         .as_deref()
                         .is_some_and(|member| member != who.member)
                     {
-                        row.session_id = bound.seat.agent_session(&task_id);
+                        row.session_id = session_on_move(
+                            row.session_id.take(),
+                            bound.seat.agent_session(&task_id),
+                        );
                         row.model = None;
                     }
                     if who.agent.is_some() {
@@ -1007,9 +1011,14 @@ pub(crate) fn drive(
     }
 }
 
+/// The session id kept when the member that has the task changes. The one it opened replaces what was there; until it opens one, the earlier session stays.
+fn session_on_move(had: Option<String>, opened: Option<String>) -> Option<String> {
+    opened.or(had)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{ACTIVITY_EVERY, Activity};
+    use super::{ACTIVITY_EVERY, Activity, session_on_move};
     use std::time::{Duration, Instant};
 
     #[test]
@@ -1047,5 +1056,18 @@ mod tests {
         assert_eq!(activity.due(failed), None);
         assert_eq!(activity.unwritten(), Some(("tool_call".to_owned(), 9000)));
         assert!(activity.due(failed + ACTIVITY_EVERY).is_some());
+    }
+
+    #[test]
+    fn a_member_that_opened_nothing_keeps_the_session_already_there() {
+        assert_eq!(
+            session_on_move(Some("sess-a".to_owned()), None),
+            Some("sess-a".to_owned())
+        );
+        assert_eq!(
+            session_on_move(Some("sess-a".to_owned()), Some("sess-b".to_owned())),
+            Some("sess-b".to_owned())
+        );
+        assert_eq!(session_on_move(None, None), None);
     }
 }

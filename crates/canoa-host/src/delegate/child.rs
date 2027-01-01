@@ -1805,10 +1805,19 @@ fn again(
         choice.account.clone_from(&run.seat.account);
         choice.profile.clone_from(&run.seat.profile);
         *lock(&child.source) = run.seat.agent.clone();
+        // A member that failed before it opened a session leaves the last one that was opened, as the member who opened it.
+        let carry = super::role::conversation_for(&from, old.as_deref(), run.opened.as_ref());
+        if old.is_some() {
+            run.opened.clone_from(&carry);
+        }
+        let (carry_seat, carry_session) = match &carry {
+            Some((seat, session)) => (seat, Some(session.as_str())),
+            None => (&from, None),
+        };
         let carried = carry_over(
             engine,
-            (&from, &run.seat),
-            old.as_deref(),
+            (carry_seat, &run.seat),
+            carry_session,
             folder,
             run.phrases.as_deref(),
             (Some(true), Some(&hit)),
