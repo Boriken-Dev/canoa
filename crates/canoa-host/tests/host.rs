@@ -391,8 +391,13 @@ fn a_provider_library_that_offers_nothing_by_that_id_fails_the_connection_alone(
     let failed = with_link(host.url("wrong"), &client, host.peer, |rpc| {
         rpc.initialize()
     })
-    .expect("the proof succeeds");
-    assert!(failed.is_err(), "{failed:?}");
+    .expect("the proof succeeds")
+    .expect_err("there is no provider to answer");
+    assert_eq!(failed["code"], -32603, "{failed}");
+    assert_eq!(
+        failed["message"],
+        "the provider did not start; the host's log says why"
+    );
     with_link(host.url("echo"), &client, host.peer, |rpc| {
         rpc.initialize().expect("the other entry still serves");
     })

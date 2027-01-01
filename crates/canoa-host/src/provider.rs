@@ -245,7 +245,7 @@ impl core::error::Error for ProviderError {
 /// [`ProviderError`] for a library or source that does not load, a provider it does not offer or settings it refuses, and
 /// for a transport or facade failure.
 pub fn serve_stdio(options: &ProviderOptions) -> Result<(), ProviderError> {
-    serve_on(options, std::io::stdin(), std::io::stdout())
+    serve_on(options, load(options)?, std::io::stdin(), std::io::stdout())
 }
 
 /// As [`serve_stdio`], on the socket `canoa serve` listens on at `address`, after sending it `token`. The process's
@@ -265,22 +265,24 @@ pub fn serve_connected(
             "the host's socket is on loopback",
         )));
     }
+    // Loaded first: to the host, a provider that connects is one that serves.
+    let loaded = load(options)?;
     let mut stream = TcpStream::connect(address).map_err(ProviderError::Transport)?;
     let _ = stream.set_nodelay(true);
     stream
         .write_all(format!("{token}\n").as_bytes())
         .map_err(ProviderError::Transport)?;
     let reader = stream.try_clone().map_err(ProviderError::Transport)?;
-    serve_on(options, reader, stream)
+    serve_on(options, loaded, reader, stream)
 }
 
 fn serve_on(
     options: &ProviderOptions,
+    // What the provider hands out points into the library, so the registry and its mapping outlive the facade.
+    (_registry, provider): (Arc<Registry>, Arc<dyn AgentProvider>),
     input: impl std::io::Read + Send + 'static,
     output: impl Write + Send + 'static,
 ) -> Result<(), ProviderError> {
-    // What the provider hands out points into the library, so the registry and its mapping outlive the facade.
-    let (_registry, provider) = load(options)?;
     let mut settings = FacadeSettings::default();
     settings.working_roots.clone_from(&options.working_roots);
     settings.max_sessions = options.max_sessions;

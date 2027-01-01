@@ -1723,7 +1723,12 @@ fn give_provider<C: Channel>(
     let mut prepared = match child::prepare(program, args) {
         Ok(prepared) => prepared,
         Err(error) => {
-            return tracing::warn!(entry = served.name, "the provider could not start: {error}");
+            return refuse_provider(
+                served,
+                channel,
+                peer,
+                &format!("the provider could not start: {error}"),
+            );
         }
     };
     let started = shared.record(|| {
@@ -1735,7 +1740,12 @@ fn give_provider<C: Channel>(
         Ok(Some(started)) => started,
         Ok(None) => return,
         Err(error) => {
-            return tracing::warn!(entry = served.name, "the provider could not start: {error}");
+            return refuse_provider(
+                served,
+                channel,
+                peer,
+                &format!("the provider could not start: {error}"),
+            );
         }
     };
     let end = child::serve(
@@ -1747,7 +1757,21 @@ fn give_provider<C: Channel>(
         shared.max_line,
         &crate::scope::Screening::new(channel),
     );
-    tracing::info!(entry = served.name, %peer, "left: {end}");
     shared.forget(key);
     running.stop();
+    match end {
+        Ok(end) => tracing::info!(entry = served.name, %peer, "left: {end}"),
+        Err(why) => refuse_provider(served, channel, peer, why),
+    }
+}
+
+/// Answers the client's first request with why its provider does not serve, so that it is not left with a link that only
+/// closed.
+fn refuse_provider<C: Channel>(served: &Served, channel: &C, peer: &PeerId, why: &str) {
+    tracing::warn!(entry = served.name, %peer, "{why}");
+    if let Ok(Some(first)) = channel.receive(Some(FIRST_MESSAGE))
+        && let Some(answer) = error_answer(&first, -32603, why)
+    {
+        let _ = channel.send(&answer);
+    }
 }

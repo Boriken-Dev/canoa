@@ -24,8 +24,8 @@ use crate::spawn::{Child, Command, Stdio};
 /// What a provider's process may write to its standard output and error, together, for one connection; the rest is
 /// dropped after a note in the log.
 pub const OUTPUT_LIMIT: usize = 1024 * 1024;
-/// How long a provider's process has to connect back and prove its token.
-pub const START_LIMIT: Duration = Duration::from_secs(30);
+/// How long a provider's process has to load its library, connect back and prove its token.
+pub const START_LIMIT: Duration = Duration::from_secs(120);
 /// Connections to the socket that fail the token, after which the process is not waited for.
 const WRONG_TOKENS: usize = 8;
 /// How long a connection has to send its token.
@@ -150,7 +150,8 @@ impl Prepared {
 }
 
 /// Serves one connection on `channel` with the process `running`, started from `prepared`, giving it the settings in
-/// `line`, and says why it ended. The caller stops the process.
+/// `line`, and says why it ended: an error when the provider never took the connection, so nothing was read from
+/// `channel`. The caller stops the process.
 pub(crate) fn serve<C: Channel>(
     entry: &str,
     prepared: Prepared,
@@ -159,7 +160,7 @@ pub(crate) fn serve<C: Channel>(
     line: &HostLine,
     max_line: usize,
     channel: &C,
-) -> &'static str {
+) -> Result<&'static str, &'static str> {
     let Streams {
         mut stdin,
         stdout,
@@ -176,14 +177,14 @@ pub(crate) fn serve<C: Channel>(
     let given = stdin.write_all(&bytes).and_then(|()| stdin.flush());
     drop(stdin);
     if given.is_err() {
-        return "the provider did not take its settings";
+        return Err("the provider did not take its settings");
     }
     match accept(&prepared.listener, &prepared.token, running) {
         Some(stream) => {
             drop(prepared);
-            relay(channel, &stream, max_line)
+            Ok(relay(channel, &stream, max_line))
         }
-        None => "the provider did not connect",
+        None => Err("the provider did not start; the host's log says why"),
     }
 }
 
