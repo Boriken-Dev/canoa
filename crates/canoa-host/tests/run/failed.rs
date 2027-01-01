@@ -135,3 +135,21 @@ fn a_limit_still_moves_the_run_to_the_next_member() {
         "{row}"
     );
 }
+
+/// An agent that answers "Internal error" and keeps the service's own words in the error's data.
+#[test]
+fn a_limit_named_only_in_an_errors_data_moves_the_run_to_the_next_member() {
+    let place = two("");
+    let output = place
+        .start(&format!("fail-data {LIMIT_WORDS}"))
+        .wait_with_output()
+        .expect("ended");
+    let (_, row) = the_run(&place);
+    assert!(
+        row["member"]
+            .as_str()
+            .is_some_and(|member| member.starts_with("bo")),
+        "{} {row}",
+        said(&output)
+    );
+}

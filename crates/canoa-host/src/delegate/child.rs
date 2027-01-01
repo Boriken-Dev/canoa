@@ -1537,10 +1537,8 @@ fn failed_request(method: &str, error: &Value) -> Outcome {
             reported,
         };
     }
-    let said = RpcError::deserialize(error)
-        .ok()
-        .and_then(|error| error.message);
-    let said = said.as_deref().unwrap_or("an error");
+    let said = RpcError::deserialize(error).map_or_else(|_| "an error".to_owned(), RpcError::words);
+    let said = said.as_str();
     // A prompt whose words name a policy stop is one, even with no structured failure. A usage limit named beside those words is not taken.
     if method == "session/prompt"
         && let Some(failure) = policy_of(said)
@@ -1557,6 +1555,36 @@ fn failed_request(method: &str, error: &Value) -> Outcome {
 #[derive(Deserialize)]
 struct RpcError {
     message: Option<String>,
+    data: Option<ErrorData>,
+}
+
+/// What an agent adds to an error. One may put "Internal error" in the message and the service's own words here.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ErrorData {
+    Words(String),
+    Object {
+        #[serde(alias = "details")]
+        message: String,
+    },
+    Other(serde::de::IgnoredAny),
+}
+
+impl RpcError {
+    fn words(self) -> String {
+        let detail = match self.data {
+            Some(ErrorData::Words(detail) | ErrorData::Object { message: detail }) => Some(detail),
+            Some(ErrorData::Other(_)) | None => None,
+        };
+        match (self.message, detail.filter(|detail| !detail.is_empty())) {
+            (Some(message), Some(detail)) if !message.contains(&detail) => {
+                format!("{message}: {detail}")
+            }
+            (Some(message), _) => message,
+            (None, Some(detail)) => detail,
+            (None, None) => "an error".to_owned(),
+        }
+    }
 }
 
 /// The limit `said` names that another member helps with, read by the role's phrases or the usual ones. A limit that follows the
@@ -3820,6 +3848,34 @@ mod tests {
         match super::failed_request("session/prompt", &json!({"message": "Internal error"})) {
             super::Outcome::Failed(why) => assert!(why.contains("Internal error"), "{why}"),
             _ => panic!("an unnamed error was not left as a failure"),
+        }
+    }
+
+    #[test]
+    fn a_limit_named_only_in_an_errors_data_is_read() {
+        let refused = "API error (status 429): usage limit reached for this plan";
+        for data in [
+            json!({"message": refused, "http_status": 429}),
+            json!({"details": refused}),
+            json!(refused),
+        ] {
+            let error = json!({"code": -32603, "message": "Internal error", "data": data});
+            match super::failed_request("session/prompt", &error) {
+                super::Outcome::Failed(why) => {
+                    assert!(why.contains("Internal error: API error"), "{why}");
+                    assert!(super::named_limit(&why, None).is_some(), "{why}");
+                }
+                _ => panic!("a used-up plan was not a failure with its words"),
+            }
+        }
+        for data in [json!(7), json!({"http_status": 500}), json!(null)] {
+            let error = json!({"message": "Internal error", "data": data});
+            match super::failed_request("session/prompt", &error) {
+                super::Outcome::Failed(why) => {
+                    assert_eq!(why, "session/prompt failed: Internal error");
+                }
+                _ => panic!("an unnamed error was not left as a failure"),
+            }
         }
     }
 }
