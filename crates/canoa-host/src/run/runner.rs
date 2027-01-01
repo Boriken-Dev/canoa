@@ -452,7 +452,7 @@ pub(crate) fn status_text(task: &Task) -> Option<String> {
         .filter(|text| !text.is_empty())
 }
 
-/// The key of a task's metadata that lists the overlays its session started without.
+/// The key of a task's metadata that lists what of its profile its session started without.
 const LEFT_OUT: &str = "left_out";
 /// The key of a task's metadata that lists the background work it waits for.
 const WAITS_ON: &str = "waits_on";
@@ -473,7 +473,7 @@ pub(crate) fn listed_unanswered(task: &Task) -> Vec<Unanswered> {
         .unwrap_or_default()
 }
 
-/// The overlays the task's session started without, each with why.
+/// What of its profile the task's session started without, each with why.
 pub(crate) fn left_out(task: &Task) -> Vec<String> {
     listed(task, LEFT_OUT)
 }

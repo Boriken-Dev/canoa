@@ -339,9 +339,7 @@ impl HostDb {
             Some(home) => {
                 std::fs::create_dir_all(home).map_err(Error::File)?;
                 let file = home.join(FILE);
-                // coqui-db makes a new file this user's alone; one that is there is brought to it. SQLite gives its journal and
-                // write-ahead files the database file's mode.
-                canoa::owned_files::restrict(&file, 0o600).map_err(Error::File)?;
+                canoa::owned_files::owned_database(&file).map_err(Error::File)?;
                 Location::file(&file)
             }
             None => Location::memory(),

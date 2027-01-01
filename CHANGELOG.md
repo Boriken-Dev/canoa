@@ -809,6 +809,10 @@ The terminal chat prints plain lines when you pass `--plain`, when TERM is dumb,
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- **A run says what of its profile its agent started without.** A hook, skill, MCP server or piece of context that could not be given is named beside the reply with why, as a left-out overlay already was.
+- **A conversation moved to another agent carries what its own program kept.** The program's session file is read first, which knows what it compacted and what was said outside this host; the host's record is used when there is none or it has fewer turns, and when you go on from an earlier turn.
+- **`config set` as root keeps the file's group.** A canoa.cfg that only root and a service's group may read stays readable by the service.
+- **The history and host databases are made yours alone.** On Linux and macOS a file that an earlier build or a copy left readable by others is narrowed when the host opens it, with the files SQLite keeps beside it.
 - **A refused certificate says which one it was, and why.** The sign-in page names the certificate the browser sent, and tells apart one that belongs to no account, one that fits several, and one whose account in the directory is not the computer's.
 - The Usage page asks every account's provider also when the host lists its accounts after the page opened, and says so while it waits.
 - A Grok login that is not on the computer is no longer listed as an account.

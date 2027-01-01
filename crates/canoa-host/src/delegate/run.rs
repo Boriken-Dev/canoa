@@ -351,7 +351,7 @@ impl RunSeat {
             .is_some_and(|child| child.tooled())
     }
 
-    /// The overlays the session of task `id` started without, each with why.
+    /// What of its profile the session of task `id` started without, each with why.
     pub(crate) fn left_out(&self, id: &str) -> Vec<String> {
         self.session
             .child_of(id)

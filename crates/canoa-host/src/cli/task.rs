@@ -546,7 +546,7 @@ fn not_an_option(question: &Question, said: &str) -> String {
     )
 }
 
-/// Says each overlay the run's agent started without, and each job still running when its agent was left, beside the reply,
+/// Says each part of its profile the run's agent started without, and each job still running when its agent was left, beside the reply,
 /// which a caller may be reading alone.
 fn say_left_out(front: &dyn Front, task: Option<&Task>) {
     for line in task.into_iter().flat_map(runner::left_out) {

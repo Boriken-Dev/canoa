@@ -1176,6 +1176,14 @@ fn prompt_text(prompt: &[Value]) -> String {
         .join("\n")
 }
 
+/// How many prompts `doc` holds, one to each turn.
+pub(crate) fn prompts(doc: &Document) -> usize {
+    doc.lines
+        .iter()
+        .filter(|line| matches!(line.body, Body::Prompt { .. }))
+        .count()
+}
+
 /// `doc` as it was before its turn number `turn` (from 0, one to each prompt), for a session that goes on from there. With
 /// `expect`, the prompt at `turn` must say that (its first text block or all its text, trimmed), so a count that does not agree
 /// with the history cuts nothing.

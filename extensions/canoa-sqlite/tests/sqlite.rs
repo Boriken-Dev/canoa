@@ -45,6 +45,28 @@ fn open(folder: &Folder, settings: &str) -> Result<SqliteDb, StoreError> {
     SqliteDb::open(&options)
 }
 
+#[cfg(unix)]
+#[test]
+fn a_file_others_could_read_is_made_this_users_alone_when_it_is_opened_to_write() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let folder = Folder::new("narrowed");
+    let settings = r#"{"path": "wide.sqlite3"}"#;
+    drop(open(&folder, settings).expect("made"));
+    let file = folder.0.join("wide.sqlite3");
+    let beside = folder.0.join("wide.sqlite3-journal");
+    std::fs::write(&beside, b"").expect("a file beside it");
+    let mode =
+        |path: &PathBuf| std::fs::metadata(path).expect("there").permissions().mode() & 0o777;
+    for path in [&file, &beside] {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o644)).expect("a mode");
+    }
+    let opened = open(&folder, settings).expect("opened");
+    assert_eq!(mode(&file), 0o600);
+    assert!(!beside.exists() || mode(&beside) == 0o600);
+    drop(opened);
+}
+
 fn session(id: &str) -> BTreeMap<String, Cell> {
     [
         ("id", Cell::text(id)),

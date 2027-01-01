@@ -33,7 +33,7 @@ A JSON object, every key optional, no other key accepted; they live in `canoa.cf
 
 ## Behaviour
 
-- A new file is created owner-only on Unix; on Windows the home folder's permissions protect it. Nothing is encrypted.
+- A new file is created owner-only on Unix, and one that is there is made so, with the files SQLite keeps beside it, unless it is opened read-only; on Windows the home folder's permissions protect it. Nothing is encrypted.
 - `migrate` keeps each migration as a record of `canoa_migrations` (key `to_version`, the typed steps as given) in the schema `canoa_catalog`; the host's tables are the schema `canoa_history`, rebuilt from that catalog at each open and whenever another connection added a migration, and revised by coqui-db's counters. `schema()` answers from the catalog, so `bool`, `json`, keys and `requires` survive a reopen. A table is `PRIMARY KEY (key columns)`; a `bool` is an integer, `json` text.
 - The file is `history.sqlite3`. A file an earlier build made (it holds a `canoa_tables` table) is not read: opening it, as `path` or otherwise, is `Corrupt` with words that say what it is, and the file is left as it was; delete it, or name another. Earlier conversations are not carried over.
 - `write` is one `BEGIN IMMEDIATE` transaction: every change or none. A key or unique-index duplicate is `Conflict`; `upsert` is `ON CONFLICT (key) DO UPDATE`. `{add: n}` is `col = COALESCE(col, 0) + n`.

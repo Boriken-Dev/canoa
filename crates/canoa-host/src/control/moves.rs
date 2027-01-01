@@ -307,8 +307,9 @@ impl Moves {
         Ok((session, report))
     }
 
-    /// `history/move`: the session as this host recorded it, else as its own agent exports it (the entry's provider, asked for
-    /// the session in `cwd`, which the move then needs from the caller), carried to the source `to`.
+    /// `history/move`: the session as its own agent exports it from where it ran, else as this host recorded it, carried to the
+    /// source `to`. An export with fewer prompts than the record is passed over, so no turn is lost. A move from before a turn
+    /// reads the record first: the caller counted the turns by it.
     pub(super) fn moved_from(
         &self,
         entry: &str,
@@ -324,13 +325,31 @@ impl Moves {
         } else {
             None
         };
-        match recorded {
-            Some(doc) => self.moved(&doc, params, "record"),
-            None => {
-                let doc = self.exported(entry, session, params)?;
-                self.moved(&doc, params, "provider")
+        let Some(recorded) = recorded else {
+            let doc = self.exported(entry, session, params)?;
+            return self.moved(&doc, params, "provider");
+        };
+        let whole = params.get("before").is_none_or(Value::is_null);
+        let cwd = text_param(params, "cwd")?
+            .map(str::to_owned)
+            .or_else(|| recorded.header.cwd.clone());
+        if whole && let Some(cwd) = cwd {
+            match self.program_history(entry, None, session, &cwd) {
+                Ok(doc) if history::prompts(&doc) < history::prompts(&recorded) => {
+                    tracing::debug!(
+                        "a conversation is moved from the host's record: its own agent's history has fewer prompts"
+                    )
+                }
+                Ok(mut doc) => {
+                    doc.header.cwd.get_or_insert(cwd);
+                    return self.moved(&doc, params, "provider");
+                }
+                Err(why) => {
+                    tracing::debug!("a conversation is moved from the host's record: {why}")
+                }
             }
         }
+        self.moved(&recorded, params, "record")
     }
 
     /// The history of `session` as the agent behind `entry` exports it.

@@ -494,7 +494,7 @@ pub(crate) struct Child {
     source: Mutex<String>,
     /// What a role chose for the task, as `served` in its metadata, for the attempt it is on.
     served: Mutex<Option<Value>>,
-    /// The overlays the agent's session started without, each with why, for the attempt it is on.
+    /// What of its profile the agent's session started without, each with why, for the attempt it is on.
     left_out: Mutex<Vec<String>>,
     /// The account its connection was given, which of a pool is one of its accounts, for the attempt it is on.
     account: Mutex<Option<String>>,
@@ -730,7 +730,7 @@ impl Child {
         *lock(&self.served) = Some(served);
     }
 
-    /// The overlays the task's session started without.
+    /// What of its profile the task's session started without.
     pub(crate) fn left_out(&self) -> Vec<String> {
         lock(&self.left_out).clone()
     }
@@ -2501,7 +2501,8 @@ struct ReportedItem {
     how: String,
 }
 
-/// The overlays an `initialize` answer says the session starts without, and the account it says the connection runs on.
+/// What of its profile an `initialize` answer says the session starts without (an overlay, a hook, a skill, an MCP server, a piece
+/// of context), and the account it says the connection runs on.
 fn started_with(initialized: &Value) -> (Vec<String>, Option<String>) {
     let Ok(Initialized { meta }) = Initialized::deserialize(initialized) else {
         return (Vec::new(), None);
@@ -2510,8 +2511,18 @@ fn started_with(initialized: &Value) -> (Vec<String>, Option<String>) {
         .profile
         .into_iter()
         .flat_map(|profile| profile.items)
-        .filter(|item| item.key == "overlay" && item.state == "refused")
-        .map(|item| format!("{}: {}", item.layer, item.how))
+        .filter(|item| {
+            let part = item.key.split('.').next().unwrap_or_default();
+            item.state == "refused"
+                && matches!(part, "overlay" | "hooks" | "skills" | "mcp" | "context")
+        })
+        .map(|item| {
+            if item.key == "overlay" {
+                format!("{}: {}", item.layer, item.how)
+            } else {
+                format!("{} of {}: {}", item.key, item.layer, item.how)
+            }
+        })
         .collect();
     (left_out, meta.account.map(|account| account.name))
 }
@@ -3412,7 +3423,7 @@ pub(super) fn policy_of(text: &str) -> Option<TurnFailure> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Choice, Said, Work, chosen, ending_limit, initialize_params};
+    use super::{Choice, Said, Work, chosen, ending_limit, initialize_params, started_with};
     use crate::profile::PROFILE_META;
     use coqui_acp_api::{DEFAULT_LIMIT_PHRASES, LimitHit, LimitKind, infer_limit};
     use serde_json::json;
@@ -3439,6 +3450,27 @@ mod tests {
         });
         assert!(!Work::overlay_guard(&off));
         assert!(!Work::overlay_guard(&json!({})));
+    }
+
+    #[test]
+    fn what_a_profile_could_not_give_is_told_with_its_overlay() {
+        let item = |key: &str, state: &str| json!({"key": key, "layer": "overlay:house", "state": state, "how": "why"});
+        let opened = json!({ "_meta": { PROFILE_META: { "items": [
+            item("overlay", "refused"),
+            item("hooks.guard.pre-tool", "refused"),
+            item("skills.review", "refused"),
+            item("skills.other", "applied"),
+            item("hooks.guard.stop", "not supported"),
+            item("model", "refused"),
+        ]}}});
+        assert_eq!(
+            started_with(&opened).0,
+            [
+                "overlay:house: why",
+                "hooks.guard.pre-tool of overlay:house: why",
+                "skills.review of overlay:house: why",
+            ]
+        );
     }
 
     #[test]

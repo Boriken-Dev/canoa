@@ -404,8 +404,8 @@ fn state_name(state: &TaskState) -> String {
         .to_ascii_lowercase()
 }
 
-/// A task as `task_status` answers it, with the member and attempt a role gave it as they stand now, and the overlays its agent
-/// started without.
+/// A task as `task_status` answers it, with the member and attempt a role gave it as they stand now, and what of its profile its
+/// agent started without.
 fn described(engine: &Engine, session: &Session, task: &Task) -> Value {
     let mut out = describe(task, engine.config.result_bytes);
     if let Some(served) = session.served_of(&task.id) {

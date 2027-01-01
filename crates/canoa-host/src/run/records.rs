@@ -199,9 +199,7 @@ impl Runs {
     pub(crate) fn open(dir: &Path) -> Result<Self, Error> {
         crate::control::owned_dir(dir).map_err(Error::Folder)?;
         let file = dir.join(FILE);
-        // coqui-db makes a new file this user's alone; one that is there is brought to it. SQLite gives its journal and
-        // write-ahead files the database file's mode.
-        canoa::owned_files::restrict(&file, 0o600).map_err(Error::Folder)?;
+        canoa::owned_files::owned_database(&file).map_err(Error::Folder)?;
         let table = table();
         let schema = RecordSchema::builder(SCHEMA, VERSION)
             .table(&table)

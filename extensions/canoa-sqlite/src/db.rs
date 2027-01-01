@@ -545,6 +545,10 @@ impl SqliteDb {
         }
         if exists {
             refuse_earlier_file(&options.path, busy_ms)?;
+            if !options.read_only {
+                // Best effort: a file another user owns keeps its mode and is opened all the same.
+                let _ = canoa::owned_files::owned_database(&options.path);
+            }
         }
         let mut builder = Database::builder(Location::file(&options.path))
             .busy_timeout(Duration::from_millis(busy_ms))

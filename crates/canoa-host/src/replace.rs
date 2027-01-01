@@ -1,5 +1,5 @@
 //! The one way the host writes a whole file (canoa.cfg, the overlay records, its state and caches): whole or not at all, and with
-//! the mode (Unix) or the access list (Windows) the file had. A file that grows by appends, or arrives in pieces over several
+//! the mode and group (Unix) or the access list (Windows) the file had. A file that grows by appends, or arrives in pieces over several
 //! requests, is not written here.
 
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -15,8 +15,8 @@ pub(crate) const PRIVATE: u32 = 0o600;
 pub(crate) const SHARED: u32 = 0o666;
 
 /// Writes `bytes` as the whole of `path`: a finished file is made beside it, synced, and put in its place, so a stop in the middle
-/// leaves the old file. A file that exists keeps its mode on Unix and its access list on Windows, and when `path` is a link it is
-/// the link's target that is replaced; a new file is made with `mode` on Unix (the access list of its folder on Windows). The
+/// leaves the old file. A file that exists keeps its mode on Unix, and its owner and group where the system lets this user set
+/// them, and its access list on Windows, and when `path` is a link it is the link's target that is replaced; a new file is made with `mode` on Unix (the access list of its folder on Windows). The
 /// folder is made when it is missing.
 ///
 /// # Errors
@@ -84,6 +84,11 @@ fn make_beside(beside: &Path, target: &Path, bytes: &[u8], mode: u32) -> io::Res
     let mut file = options.open(beside)?;
     #[cfg(unix)]
     if let Some(existing) = &existing {
+        use std::os::unix::fs::MetadataExt as _;
+        // Root writes a file another user's program reads by its owner or its group. Anyone else keeps what the system lets
+        // them, and before the mode, which a change of owner can clear.
+        let _ = std::os::unix::fs::fchown(&file, None, Some(existing.gid()));
+        let _ = std::os::unix::fs::fchown(&file, Some(existing.uid()), None);
         file.set_permissions(existing.permissions())?;
     }
     let _ = existing;
@@ -309,6 +314,29 @@ mod tests {
         write_file(&fresh, b"x", 0o600).expect("made");
         let now = fs::metadata(&fresh).expect("metadata").permissions().mode() & 0o777;
         assert_eq!(now, 0o600);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "a user in two groups, or root"]
+    fn a_file_keeps_the_group_it_had() {
+        use std::os::unix::fs::MetadataExt as _;
+        let dir = Dir::new("group");
+        let path = dir.0.join("canoa.cfg");
+        fs::write(&path, "old").expect("written");
+        let own = fs::metadata(&path).expect("metadata").gid();
+        let listed = std::process::Command::new("id")
+            .arg("-G")
+            .output()
+            .expect("id runs");
+        let other = String::from_utf8_lossy(&listed.stdout)
+            .split_whitespace()
+            .filter_map(|group| group.parse().ok())
+            .find(|group| *group != own)
+            .unwrap_or(own + 1);
+        std::os::unix::fs::chown(&path, None, Some(other)).expect("another group");
+        write_file(&path, b"new", 0o600).expect("replaced");
+        assert_eq!(fs::metadata(&path).expect("metadata").gid(), other);
     }
 
     /// A canoa.cfg that is a link is written through to what it points at, and stays a link.

@@ -22,6 +22,23 @@ impl Drop for Home {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn a_database_others_could_read_is_made_this_users_alone() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let home = Home::new("narrowed");
+    drop(HostDb::open(Some(home.path())).expect("made"));
+    let file = home.path().join(FILE);
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).expect("a mode");
+    let _db = HostDb::open(Some(home.path())).expect("opened");
+    let mode = std::fs::metadata(&file)
+        .expect("there")
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o600);
+}
+
 fn run(version: &str) -> LastRun {
     LastRun {
         version: version.to_owned(),
