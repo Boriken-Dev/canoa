@@ -26,4 +26,6 @@ Up on the first row and Down on the last row walk what you sent in this conversa
 
 Alt+E opens the draft in `VISUAL` or `EDITOR`, including arguments such as `code --wait`. The terminal returns to the conversation when the editor exits.
 
+When the terminal reports that its window is in the background, a finished turn or a new question sends a terminal notice. A plain terminal that reports focus writes a line instead. Use `--quiet` to turn off notices.
+
 A permission shows the lines an edit removes and adds. One that another window answered first closes here, with a line that says so.

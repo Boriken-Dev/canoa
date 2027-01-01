@@ -147,6 +147,7 @@ Future<int> runHost(
     }
     return await _conversation(
       plain: args.plain,
+      quiet: args.quiet,
       drive: drive,
       cwd: cwd,
       control: opened.control,
@@ -255,6 +256,7 @@ Future<void> _answered(ChatSession session) async {
 /// on the same link. The link stays the caller's.
 Future<int> _conversation({
   required bool plain,
+  required bool quiet,
   required String cwd,
   required ControlClient control,
   required String entry,
@@ -383,7 +385,10 @@ Future<int> _conversation({
     chat = opened;
     final shown = Conversation(opened.session)
       ..plain = plain
-      ..handTerminal = program.suspend;
+      ..handTerminal = program.suspend
+      ..quiet = quiet
+      ..inFront = conversation?.inFront
+      ..osc = program.osc;
     shown.note(banner);
     final folder = opened.session.cwd ?? cwd;
     Future<List<String>>? mentions;

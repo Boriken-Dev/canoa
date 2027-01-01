@@ -6,8 +6,21 @@ import 'package:test/test.dart';
 
 void main() {
   test('flags stop at the program', () {
-    final parsed = TuiArgs.parse(['--plain', '--host', 'other', '--agent', 'echo', '--resume', 'abc', 'prog', '--resume']);
+    final parsed = TuiArgs.parse([
+      '--plain',
+      '--host',
+      'other',
+      '--agent',
+      'echo',
+      '--resume',
+      'abc',
+      'prog',
+      '--resume',
+    ]);
     expect(parsed.plain, isTrue);
+    expect(parsed.quiet, isFalse);
+    expect(TuiArgs.parse(['--quiet']).quiet, isTrue);
+    expect(TuiArgs.parse(['--quiet', '--plain']).plain, isTrue);
     expect(parsed.host, 'other');
     expect(parsed.agent, 'echo');
     expect(parsed.resume, isTrue);
@@ -24,7 +37,10 @@ void main() {
   test('one agent, a remembered one, or a missing name', () {
     const echo = HostAgent('echo', 'Echo');
     const other = HostAgent('other', 'Other');
-    expect(agentToOpen(const [echo], named: null, remembered: null)?.name, 'echo');
+    expect(
+      agentToOpen(const [echo], named: null, remembered: null)?.name,
+      'echo',
+    );
     expect(agentToOpen(const [echo, other], remembered: other)?.name, 'other');
     expect(agentToOpen(const [echo, other]), isNull);
     expect(agentToOpen(const [echo, other], named: 'echo')?.name, 'echo');
@@ -56,7 +72,9 @@ void main() {
 
   test('the same folder ignores a trailing separator', () {
     final cwd = Directory.current.absolute.path;
-    final extra = cwd.endsWith(Platform.pathSeparator) ? cwd : '$cwd${Platform.pathSeparator}';
+    final extra = cwd.endsWith(Platform.pathSeparator)
+        ? cwd
+        : '$cwd${Platform.pathSeparator}';
     expect(sameFolder(cwd, extra), isTrue);
     expect(sameFolder(cwd, '$cwd${Platform.pathSeparator}other'), isFalse);
   });

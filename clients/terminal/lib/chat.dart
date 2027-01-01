@@ -286,6 +286,36 @@ class Conversation {
     _repaint();
   }
 
+  bool? inFront;
+  bool quiet = false;
+  bool Function(String command)? osc;
+
+  final _ran = <int>{};
+  final _toldPermission = <int>{};
+  final _toldQuestion = <int>{};
+
+  void _watch(List<Line> fixed) {
+    final away = !quiet && inFront == false;
+    void notice(String key) {
+      final text = tr(key);
+      if (osc?.call('9;$text') != true) fixed.add([Span(text)]);
+    }
+
+    for (final turn in session.turns) {
+      if (turn.isRunning) {
+        _ran.add(turn.id);
+      } else if (_ran.remove(turn.id) && away) {
+        notice('notice_done');
+      }
+    }
+    for (final question in session.pendingPermissions) {
+      if (_toldPermission.add(question.id) && away) notice('notice_question');
+    }
+    for (final question in session.pendingQuestions) {
+      if (_toldQuestion.add(question.id) && away) notice('notice_question');
+    }
+  }
+
   final input = InputLine(prompt: '› ');
 
   /// A multi-line paste, shown as one counted line until the draft changes.
@@ -524,6 +554,7 @@ class Conversation {
       live.addAll(_inputLines());
       if (_statusLine() case final status?) live.add([Span(status)]);
     }
+    _watch(fixed);
     paint(fixed, live);
   }
 
@@ -1111,6 +1142,11 @@ class Conversation {
   }
 
   Future<void> press(Stroke stroke) async {
+    if (stroke.focus case final focus?) {
+      inFront = focus;
+      _repaint();
+      return;
+    }
     final id = keyTable.idOf(stroke);
     if (_picking != null) {
       if (id == 'stop_turn_esc' || id == 'interrupt') {

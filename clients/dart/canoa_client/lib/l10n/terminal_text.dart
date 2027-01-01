@@ -1,6 +1,6 @@
 /// What the terminal client says, in English. `{cli}` is the command's name. Key names such as `{enter}` stay for the terminal to fill.
 const Map<String, String> terminalEnglish = {
-  'terminal.usage': 'Usage: {cli}-tui [--plain] [--host PROGRAM] [--agent NAME] [--resume [ID]] [PROGRAM [ARG ...]]',
+  'terminal.usage': 'Usage: {cli}-tui [--plain] [--quiet] [--host PROGRAM] [--agent NAME] [--resume [ID]] [PROGRAM [ARG ...]]',
   'terminal.connecting': 'Connecting…',
   'terminal.ready': '{enter} send · {newline} new line · {exit} exit · {interrupt} clear or exit',
   'terminal.working': 'Working… {stop_turn_esc} to stop · {steer} send now',
@@ -38,6 +38,8 @@ const Map<String, String> terminalEnglish = {
   'terminal.key.unqueue': 'Take the last waiting message back',
   'terminal.pasted': '{count} lines',
   'terminal.key.editor': 'Edit in an editor',
+  'terminal.notice_done': 'The turn ended.',
+  'terminal.notice_question': 'The agent has a question.',
   'terminal.no_editor': 'No editor is set.',
   'terminal.editor_failed': 'The editor could not edit the draft.',
   'terminal.stopping': 'Stopping… {interrupt} again to exit',
@@ -78,7 +80,7 @@ const Map<String, String> terminalEnglish = {
 
 /// The same sentences in Spanish.
 const Map<String, String> terminalSpanish = {
-  'terminal.usage': 'Uso: {cli}-tui [--plain] [--host PROGRAMA] [--agent NOMBRE] [--resume [ID]] [PROGRAMA [ARG ...]]',
+  'terminal.usage': 'Uso: {cli}-tui [--plain] [--quiet] [--host PROGRAMA] [--agent NOMBRE] [--resume [ID]] [PROGRAMA [ARG ...]]',
   'terminal.connecting': 'Conectando…',
   'terminal.ready': '{enter} enviar · {newline} otra línea · {exit} salir · {interrupt} borrar o salir',
   'terminal.working':
@@ -117,6 +119,8 @@ const Map<String, String> terminalSpanish = {
   'terminal.key.unqueue': 'Devolver el último mensaje en espera',
   'terminal.pasted': '{count} líneas',
   'terminal.key.editor': 'Editar en un editor',
+  'terminal.notice_done': 'El turno terminó.',
+  'terminal.notice_question': 'El agente tiene una pregunta.',
   'terminal.no_editor': 'No hay un editor configurado.',
   'terminal.editor_failed': 'El editor no pudo editar el borrador.',
   'terminal.stopping': 'Deteniendo… {interrupt} otra vez para salir',

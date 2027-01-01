@@ -23,7 +23,8 @@ agent cannot take it, the words say so and the draft stays. Alt+U takes the last
 message back into an empty draft. Esc stops the turn and keeps what waits. Up on the first
 row and Down on the last row walk this conversation's own messages; between those rows they
 move in the draft. A paste of many lines is one line that says how many, and Enter sends it
-whole. Alt+E gives the terminal to the editor named in `VISUAL` or `EDITOR`, then reads
+whole. When the terminal reports loss of focus, a finished turn or a new question sends
+one notice. `--quiet` disables these notices. Alt+E gives the terminal to the editor named in `VISUAL` or `EDITOR`, then reads
 its draft back. Arguments and quoting are accepted. The full permission
 goes into history. Its options take keys after 700 ms of quiet; earlier input stays in the
 draft, and Enter in that quiet time becomes a new line. A paste never answers a question.

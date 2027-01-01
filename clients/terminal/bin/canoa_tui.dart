@@ -26,10 +26,14 @@ Future<void> main(List<String> args) async {
   if (parsed.opensHost) {
     exit(await runHost(parsed));
   }
-  exit(await run(parsed.program, plain: parsed.plain));
+  exit(await run(parsed.program, plain: parsed.plain, quiet: parsed.quiet));
 }
 
-Future<int> run(List<String> args, {required bool plain}) async {
+Future<int> run(
+  List<String> args, {
+  required bool plain,
+  bool quiet = false,
+}) async {
   final store = ChatStore();
   final ready = Completer<void>();
   Process? child;
@@ -211,6 +215,8 @@ Future<int> run(List<String> args, {required bool plain}) async {
         conversation = Conversation(session)
           ..plain = plain
           ..handTerminal = program.suspend
+          ..quiet = quiet
+          ..osc = program.osc
           ..completeFiles = (prefix) => filesInFolder(cwd, prefix);
         session.addListener(program.redraw);
         program.redraw();
