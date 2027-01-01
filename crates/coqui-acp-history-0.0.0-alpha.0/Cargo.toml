@@ -1,4 +1,4 @@
-# coqui-acp/crates/coqui-acp-history at 64c9b190d683c656d01c01575f2bd96e512cb4d7, with what it inherits written out.
+# coqui-acp/crates/coqui-acp-history at 4538a3def33770bb4b29f9996943f805a5fcc38b, with what it inherits written out.
 example = [{ name = "history", required-features = ["cli"] }]
 [package]
 name = "coqui-acp-history"
