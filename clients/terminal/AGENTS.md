@@ -13,7 +13,9 @@ streams are terminals, or with `--plain` on pipes. It passes its own path as `--
 Drawing, keys and the run of the program are `caney_tui`. `TerminalProgram` owns the
 terminal: raw mode, bracketed paste, resize, and putting the modes back however it ends.
 `TERM=dumb`, an output that is not a terminal, and `--plain` print plain lines and do not
-touch the console modes. A plain line is the typed text and then Enter.
+touch the console modes. A plain line is the typed text and then Enter. When the input ends, the
+run waits for the answers still coming and ends with 0. A question nobody can answer any more is
+refused, and the run then ends with 2.
 
 Ctrl+D exits with an empty message. Ctrl+C stops the active turn, clears an idle draft,
 or exits when both are empty, and exits when pressed again for an agent that does not stop.

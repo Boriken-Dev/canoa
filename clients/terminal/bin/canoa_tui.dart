@@ -6,6 +6,7 @@ import 'package:canoa_terminal/args.dart';
 import 'package:canoa_terminal/chat.dart';
 import 'package:canoa_terminal/files.dart';
 import 'package:canoa_terminal/host_run.dart';
+import 'package:canoa_terminal/piped_input.dart';
 import 'package:caney_tui/caney_tui.dart';
 import 'package:coqui_acp/coqui_acp.dart';
 import 'package:coqui_acp_chat/coqui_acp_chat.dart';
@@ -70,6 +71,8 @@ Future<int> run(
     program.leave(code);
   }
 
+  final piped = PipedInput(quit);
+
   Future<void> fail(Object? cause) {
     if (left) return Future<void>.value();
     left = true;
@@ -82,7 +85,7 @@ Future<int> run(
   }
 
   List<Line> farewell(Object? error) {
-    if (ending == 0 && error == null) return const [];
+    if (ending != 1 && error == null) return const [];
     final cause = failure ?? error;
     final reason = clean(tail).trim().split(RegExp(r'\s+')).join(' ');
     final why = reason.isNotEmpty
@@ -137,12 +140,13 @@ Future<int> run(
         return;
       }
       try {
-        await readyChat.press(stroke);
+        await piped.press(() => readyChat.press(stroke));
       } on StateError catch (error) {
         // The stop is already on the screen. Nothing is attached to hear it, and the next Ctrl+C leaves.
         if (error.message != 'No active connected ACP session') rethrow;
       }
     },
+    inputEnded: piped.ended,
     farewell: farewell,
   );
 
@@ -212,14 +216,18 @@ Future<int> run(
               )
               ..applyOpened(opened)
               ..attach(connection);
-        conversation = Conversation(session)
+        final shown = conversation = Conversation(session)
           ..plain = terminalIsPlain(plain)
           ..handTerminal = program.suspend
           ..takesImages = connection.client.takesImages
           ..quiet = quiet
           ..osc = program.osc
           ..completeFiles = (prefix) => filesInFolder(cwd, prefix);
-        session.addListener(program.redraw);
+        session.addListener(() {
+          if (!left) piped.look();
+          program.redraw();
+        });
+        piped.show(shown);
         program.redraw();
       } catch (error) {
         await fail(error);

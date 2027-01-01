@@ -14,6 +14,7 @@ import 'args.dart';
 import 'chat.dart';
 import 'files.dart';
 import 'host_session.dart';
+import 'piped_input.dart';
 
 /// A numbered list. Plain mode prints it once. Null means the person left.
 Future<int?> pickLines({
@@ -234,27 +235,6 @@ Future<({ListedSession? session, bool quit})> _resume(
   return (session: sessions[index], quit: false);
 }
 
-/// Ends when [session] has no turn running and nothing waiting to be sent. The end of the input
-/// waits for it, so a program that pipes its lines in reads every answer.
-Future<void> _answered(ChatSession session) async {
-  bool busy() =>
-      session.status != ChatStatus.disconnected &&
-      (session.currentTurn != null ||
-          session.queue.isNotEmpty && session.queueHeld == null);
-  while (busy()) {
-    final changed = Completer<void>();
-    void look() {
-      if (!busy() && !changed.isCompleted) changed.complete();
-    }
-
-    session.addListener(look);
-    await changed.future;
-    session.removeListener(look);
-    // A queued message leaves the queue just before its turn begins.
-    await Future<void>.delayed(const Duration(milliseconds: 10));
-  }
-}
-
 /// The conversation [open] starts, drawn until the person leaves. `/new` and `/resume` open another
 /// on the same link. The link stays the caller's.
 Future<int> _conversation({
@@ -289,6 +269,8 @@ Future<int> _conversation({
     ending = code;
     program.leave(code);
   }
+
+  final piped = PipedInput(quit);
 
   Future<void> fail(Object? cause) {
     if (left) return Future<void>.value();
@@ -331,11 +313,15 @@ Future<int> _conversation({
       return;
     }
     try {
-      await current.press(stroke);
-      await _answered(current.session);
+      await piped.press(() => current.press(stroke));
     } on StateError catch (error) {
       if (error.message != 'No active connected ACP session') rethrow;
     }
+  }
+
+  void changed() {
+    if (!left) piped.look();
+    program.redraw();
   }
 
   /// Gives the conversation what was typed while it opened, in its order, once its first frame is drawn.
@@ -348,7 +334,7 @@ Future<int> _conversation({
   }
 
   List<Line> farewell(Object? error) {
-    if (ending == 0 && error == null && failure == null) return const [];
+    if (ending != 1 && error == null && failure == null) return const [];
     final cause = failure ?? error;
     final why = cause is ProgramEnded
         ? cause.message
@@ -367,6 +353,7 @@ Future<int> _conversation({
           plain: plain,
           draw: draw,
           press: press,
+          inputEnded: piped.ended,
           farewell: farewell,
         )
       : TerminalProgram.drive(
@@ -374,6 +361,7 @@ Future<int> _conversation({
           plain: plain,
           draw: draw,
           press: press,
+          inputEnded: piped.ended,
           farewell: farewell,
         );
 
@@ -424,8 +412,9 @@ Future<int> _conversation({
     };
     conversation = shown;
     answers = watchAnswers(opened, shown.note);
-    opened.session.addListener(program.redraw);
-    program.redraw();
+    opened.session.addListener(changed);
+    piped.show(shown);
+    changed();
   }
 
   swap = ({String? resumeId, required String entry, String title = ''}) async {
@@ -433,7 +422,7 @@ Future<int> _conversation({
     final previous = chat;
     final previousAnswers = answers;
     if (previous != null) {
-      previous.session.removeListener(program.redraw);
+      previous.session.removeListener(changed);
       await previousAnswers?.cancel();
       answers = null;
       chat = null;

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:canoa_terminal/chat.dart';
@@ -102,7 +103,7 @@ void main() {
       await until('✓ Edit src/calc.js');
       for (var i = 0; i < 200; i++) {
         await send('Say turn-$i');
-        await until('turn-$i');
+        await until('\nturn-$i\n');
       }
       expect(out.toString().split('\n').where((line) => line == 'hello'), [
         'hello',
@@ -125,6 +126,48 @@ void main() {
       expect(await errors, isEmpty);
     },
     timeout: const Timeout(Duration(minutes: 2)),
+    skip: agent == null
+        ? 'Set CANOA_TEST_AGENT to the stdio_agent example'
+        : false,
+  );
+  test(
+    'lines sent at once are all answered, and a question left open is refused',
+    () async {
+      final tmp = await Directory.current.createTemp('terminal-test-');
+      addTearDown(() => tmp.delete(recursive: true));
+      final binary = Platform.environment['CANOA_TEST_TUI'];
+      Future<(int, String)> piped(String lines) async {
+        final p = await Process.start(
+          binary ?? Platform.resolvedExecutable,
+          [
+            if (binary == null) 'bin/canoa_tui.dart',
+            agent!,
+            '--scripted',
+            '--state=${tmp.path}/state',
+          ],
+          environment: {'NO_COLOR': '1'},
+        );
+        addTearDown(() async {
+          if (p.kill()) await p.exitCode;
+        });
+        final out = p.stdout.transform(utf8.decoder).join();
+        unawaited(p.stderr.drain<void>());
+        p.stdin.write(lines);
+        await p.stdin.close();
+        return (await p.exitCode, await out);
+      }
+
+      final (said, answers) = await piped('Say one\nSay two\nSay three\n');
+      expect(said, 0);
+      for (final answer in ['one', 'two', 'three']) {
+        expect(answers.split('\n').where((line) => line == answer), [answer]);
+      }
+      final (asked, refusal) = await piped('Permission\n');
+      expect(asked, 2);
+      expect(refusal, contains(tr('input_ended')));
+      expect(refusal, contains('refused'));
+    },
+    timeout: const Timeout(Duration(minutes: 1)),
     skip: agent == null
         ? 'Set CANOA_TEST_AGENT to the stdio_agent example'
         : false,

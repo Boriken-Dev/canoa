@@ -21,7 +21,7 @@ The API and every setting are in the crate's [API header](https://github.com/Bor
 
 Run `{{ program }}` with input and output connected to a terminal to start a chat in the current folder.
 `--agent NAME` chooses an agent, `--resume` lists earlier sessions, and `--resume ID` opens one directly.
-`--plain` works with pipes. With redirected input or output, calling the program without `--plain` shows command help.
+`--plain` works with pipes: once the piped lines are done, a question from the agent is refused and the command ends with 2. With redirected input or output, calling the program without `--plain` shows command help.
 The launcher finds `{{ program }}-tui` beside itself or on PATH. Build the terminal client with
 `python app/tool/build.py terminal` and place it beside the host or on PATH.
 

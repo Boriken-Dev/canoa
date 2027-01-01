@@ -71,6 +71,8 @@ const Map<String, String> terminalEnglish = {
   'terminal.reject_always': 'Always reject',
   'terminal.question':
       'This agent needs a form. Press {stop_turn_esc} to stop.',
+  'terminal.input_ended':
+      'The input ended before this question was answered, so it was refused.',
   'terminal.agents': 'Agents',
   'terminal.sessions': 'Earlier conversations',
   'terminal.resume_empty': 'No earlier conversation in this folder.',
@@ -96,7 +98,7 @@ const Map<String, String> terminalEnglish = {
   'terminal.diff.deleted': 'deleted',
   'terminal.diff.renamed': '{from} renamed to {to}',
   'terminal.diff.copied': '{from} copied to {to}',
-  'terminal.pick_again': 'Enter a number from the list.'
+  'terminal.pick_again': 'Enter a number from the list.',
   'terminal.key.show_changes': 'Show the whole change',
   'terminal.show_changes': '{show_changes} show the whole change',
   'terminal.left': '{n}% of the allowance left',
@@ -147,7 +149,8 @@ const Map<String, String> terminalSpanish = {
   'terminal.key.editor': 'Editar en un editor',
   'terminal.key.paste_file': 'Pegar una imagen del portapapeles',
   'terminal.clipboard_name': 'portapapeles',
-  'terminal.clipboard_empty': 'No hay una imagen disponible en el portapapeles.',
+  'terminal.clipboard_empty':
+      'No hay una imagen disponible en el portapapeles.',
   'terminal.image_mark': '[imagen {number}: {name}]',
   'terminal.image_large': 'La imagen supera el límite de {limit}.',
   'terminal.image_count': 'Un mensaje puede llevar hasta {count} imágenes.',
@@ -179,6 +182,7 @@ const Map<String, String> terminalSpanish = {
   'terminal.reject_always': 'Rechazar siempre',
   'terminal.question':
       'El agente necesita un formulario. Pulsa {stop_turn_esc} para detener.',
+  'terminal.input_ended': 'La entrada terminó antes de responder a esta pregunta, así que se rechazó.',
   'terminal.agents': 'Agentes',
   'terminal.sessions': 'Conversaciones anteriores',
   'terminal.resume_empty': 'No hay una conversación anterior en esta carpeta.',
@@ -191,7 +195,8 @@ const Map<String, String> terminalSpanish = {
   'terminal.diff.more': '{count} líneas más, {changed} modificadas',
   'terminal.diff.characters': '{count} caracteres más en esta línea',
   'terminal.diff.large': 'El cambio es demasiado largo para mostrarlo.',
-  'terminal.diff.rough': 'La comparación muestra grupos de líneas anteriores y nuevas.',
+  'terminal.diff.rough':
+      'La comparación muestra grupos de líneas anteriores y nuevas.',
   'terminal.diff.cut': 'Solo está disponible el principio de este cambio.',
   'terminal.diff.spaces': 'solo cambian los espacios',
   'terminal.diff.only_end': 'solo cambia el fin de línea: {from} → {to}',
@@ -199,12 +204,13 @@ const Map<String, String> terminalSpanish = {
   'terminal.diff.end_is': 'el fin de línea es {ending}',
   'terminal.diff.no_end': 'ninguno',
   'terminal.diff.no_newline': 'sin salto de línea al final',
-  'terminal.diff.uncounted': 'el recuento de líneas de esta sección es incorrecto',
+  'terminal.diff.uncounted':
+      'el recuento de líneas de esta sección es incorrecto',
   'terminal.diff.new': 'archivo nuevo',
   'terminal.diff.deleted': 'eliminado',
   'terminal.diff.renamed': '{from} renombrado a {to}',
   'terminal.diff.copied': '{from} copiado a {to}',
-  'terminal.pick_again': 'Introduce un número de la lista.'
+  'terminal.pick_again': 'Introduce un número de la lista.',
   'terminal.key.show_changes': 'Mostrar el cambio completo',
   'terminal.show_changes': '{show_changes} mostrar el cambio completo',
   'terminal.left': 'Queda el {n}% del cupo',

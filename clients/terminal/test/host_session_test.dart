@@ -15,7 +15,9 @@ import 'package:test/test.dart';
 
 void main() {
   final host = Platform.environment['CANOA_TEST_HOST'];
-  final skip = host == null || !File(host).existsSync() ? 'CANOA_TEST_HOST names a built canoa' : null;
+  final skip = host == null || !File(host).existsSync()
+      ? 'CANOA_TEST_HOST names a built canoa'
+      : null;
 
   test('a session begun in the terminal is listed by a second link', () async {
     await _withHost(host!, (env, work, binary, config) async {
@@ -29,10 +31,16 @@ void main() {
           cwd: work.absolute.path,
         );
         await chat.session.send('Say hello');
-        await _until(() => chat.session.messages.any((message) => message.text == 'hello'));
+        await _until(
+          () => chat.session.messages.any((message) => message.text == 'hello'),
+        );
         final id = chat.session.sessionId;
         expect(id, isNotNull);
-        final listed = await _untilSessions(second.control, work.absolute.path, id!);
+        final listed = await _untilSessions(
+          second.control,
+          work.absolute.path,
+          id!,
+        );
         expect(listed.first.sessionId, id, reason: 'newest first');
         expect(listed.first.entry, 'echo');
         await chat.close();
@@ -101,14 +109,27 @@ void main() {
         final watch = watchAnswers(other, lines.add);
         final sent = asked.session.send('Permission');
         await _until(
-          () => asked.session.pendingPermissions.isNotEmpty && other.session.pendingPermissions.isNotEmpty,
+          () =>
+              asked.session.pendingPermissions.isNotEmpty &&
+              other.session.pendingPermissions.isNotEmpty,
         );
-        expect(asked.session.choosePermission(asked.session.pendingPermissions.first.options.first), isTrue);
-        await _until(() => lines.isNotEmpty && other.session.pendingPermissions.isEmpty);
+        expect(
+          asked.session.choosePermission(
+            asked.session.pendingPermissions.first.options.first,
+          ),
+          isTrue,
+        );
+        await _until(
+          () => lines.isNotEmpty && other.session.pendingPermissions.isEmpty,
+        );
         expect(lines, [tr('elsewhere')]);
         expect(other.session.pendingPermissions, isEmpty);
         await sent;
-        await _until(() => asked.session.messages.any((message) => message.text == 'allowed'));
+        await _until(
+          () => asked.session.messages.any(
+            (message) => message.text == 'allowed',
+          ),
+        );
         await watch.cancel();
         await asked.close();
         await other.close();
@@ -130,7 +151,9 @@ void main() {
           cwd: work.absolute.path,
         );
         await chat.session.send('Say hello');
-        await _until(() => chat.session.messages.any((message) => message.text == 'hello'));
+        await _until(
+          () => chat.session.messages.any((message) => message.text == 'hello'),
+        );
         final id = chat.session.sessionId!;
         await chat.close();
         final control = ControlClient(
@@ -145,10 +168,19 @@ void main() {
           cwd: work.absolute.path,
           resumeId: id,
         );
-        expect(again.session.messages.map((message) => message.text), contains('Say hello'));
-        expect(again.session.messages.map((message) => message.text), contains('hello'));
+        expect(
+          again.session.messages.map((message) => message.text),
+          contains('Say hello'),
+        );
+        expect(
+          again.session.messages.map((message) => message.text),
+          contains('hello'),
+        );
         await again.session.send('Say again');
-        await _until(() => again.session.messages.any((message) => message.text == 'again'));
+        await _until(
+          () =>
+              again.session.messages.any((message) => message.text == 'again'),
+        );
         await again.close();
       } finally {
         await opened.link.close();
@@ -174,7 +206,11 @@ Future<({ProgramLink link, ControlClient control})> _open(
 }
 
 /// Polls until [id] is in the host's list for [cwd]. The record is written as the turn ends.
-Future<List<ListedSession>> _untilSessions(ControlClient control, String cwd, String id) async {
+Future<List<ListedSession>> _untilSessions(
+  ControlClient control,
+  String cwd,
+  String id,
+) async {
   final until = DateTime.now().add(const Duration(seconds: 30));
   while (DateTime.now().isBefore(until)) {
     final listed = await readSessions(control, cwd);
@@ -195,7 +231,13 @@ Future<void> _until(bool Function() done) async {
 /// A home, a configuration and a PATH that are this test's, never the person's.
 Future<void> _withHost(
   String host,
-  Future<void> Function(Map<String, String> env, Directory work, String binary, File config) body,
+  Future<void> Function(
+    Map<String, String> env,
+    Directory work,
+    String binary,
+    File config,
+  )
+  body,
 ) async {
   final binary = File(host).absolute;
   final agent = File(
@@ -205,7 +247,15 @@ Future<void> _withHost(
   final root = await Directory.systemTemp.createTemp('canoa-tui-test-');
   final home = Directory('${root.path}/home')..createSync();
   final work = Directory('${root.path}/work')..createSync();
-  for (final name in ['config', 'data', 'cache', 't', 'claude', 'codex', 'system']) {
+  for (final name in [
+    'config',
+    'data',
+    'cache',
+    't',
+    'claude',
+    'codex',
+    'system',
+  ]) {
     Directory('${root.path}/$name').createSync();
   }
   final config = File('${root.path}/${Brand.configFile}');
@@ -234,7 +284,14 @@ shared_idle_seconds = 1
 
 Map<String, String> _systemOnly() {
   final env = <String, String>{};
-  for (final name in ['SystemRoot', 'WINDIR', 'PATH', 'PATHEXT', 'COMSPEC', 'SystemDrive']) {
+  for (final name in [
+    'SystemRoot',
+    'WINDIR',
+    'PATH',
+    'PATHEXT',
+    'COMSPEC',
+    'SystemDrive',
+  ]) {
     final value = Platform.environment[name];
     if (value != null && value.isNotEmpty) env[name] = value;
   }
@@ -243,7 +300,9 @@ Map<String, String> _systemOnly() {
 
 Map<String, String> _sandbox(Directory root, Directory home, File config) {
   final systemRoot = Platform.environment['SystemRoot'] ?? r'C:\Windows';
-  final path = Platform.isWindows ? '$systemRoot\\System32;$systemRoot' : '/usr/bin:/bin';
+  final path = Platform.isWindows
+      ? '$systemRoot\\System32;$systemRoot'
+      : '/usr/bin:/bin';
   return {
     ..._systemOnly(),
     'PATH': path,
