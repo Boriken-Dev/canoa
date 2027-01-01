@@ -14,6 +14,9 @@ final class HostGrants extends ChangeNotifier {
   /// The grant that installs, updates, rolls back and removes agent programs.
   static const programs = 'store.programs';
 
+  /// The grant that reads installed overlays.
+  static const overlayRead = 'overlay.read';
+
   /// The grant that lists, adds, signs in to and removes accounts.
   static const accounts = 'accounts';
 
@@ -73,9 +76,7 @@ final class HostGrants extends ChangeNotifier {
   Future<void> refresh() async {
     final Set<String> held;
     try {
-      final result = await (await _control()).call('host/grants', const {});
-      final names = result is Map ? result['grants'] : null;
-      held = {if (names is List) for (final name in names) if (name is String) name};
+      held = await read(await _control());
     } on ControlFailed catch (error) {
       if (error.code != -32601) return;
       _set(const {});
@@ -84,6 +85,13 @@ final class HostGrants extends ChangeNotifier {
       return;
     }
     _set(held);
+  }
+
+  /// Asks for the grants on an open control channel.
+  static Future<Set<String>> read(ControlClient control) async {
+    final result = await control.call('host/grants', const {});
+    final names = result is Map ? result['grants'] : null;
+    return {if (names is List) for (final name in names) if (name is String) name};
   }
 
   void _set(Set<String> held) {

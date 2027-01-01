@@ -130,6 +130,25 @@ void main() {
       expect(app.reachable, isFalse);
       await app.close();
     });
+
+    test('installed overlays are read only with the overlay grant', () async {
+      var grants = ['ledger.read'];
+      final link = _Link((method, params) => switch (method) {
+        'host/grants' => {'grants': grants},
+        'overlay/installed' when grants.contains('overlay.read') => {'overlays': {}},
+        _ => throw StateError('denied'),
+      });
+      final app = ServedApp.over(_host(), HostControl.dialing(() async => link));
+      addTearDown(app.close);
+      await app.refreshOverlays();
+      expect(link.asked, ['host/grants']);
+      expect(app.configProblem, isNull);
+
+      grants = ['ledger.read', 'overlay.read'];
+      await app.refreshOverlays();
+      expect(link.asked.skip(1), ['host/grants', 'overlay/installed']);
+      expect(app.configProblem, isNull);
+    });
   });
 
   group('canoa.cfg on the host', () {

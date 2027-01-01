@@ -9,6 +9,7 @@ import '../brand.dart';
 import '../config/canoa_config.dart';
 import '../desktop/control_client.dart' show ControlClient, ControlFailed, ControlListener;
 import '../desktop/host_control.dart';
+import '../desktop/host_grants.dart';
 import '../desktop/host_supervisor.dart';
 import '../desktop/host_tool.dart';
 import '../ledger/host_ledger_backend.dart';
@@ -346,6 +347,8 @@ final class ServedApp {
   /// Reads which overlays the host has installed, which the store shows as installed.
   Future<void> refreshOverlays() async {
     try {
+      final grants = await HostGrants.read(await control.ready());
+      if (!grants.contains(HostGrants.overlayRead)) return;
       await overlays.refresh();
     } on Object catch (error) {
       debugPrint('${Brand.name}: the host\'s overlays cannot be read: $error');

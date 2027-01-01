@@ -804,6 +804,7 @@ The terminal chat prints plain lines when you pass `--plain`, when TERM is dumb,
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- A served page reads installed overlays only if its key allows it, so pages such as the Office pane can open without an overlay error covering the composer.
 - **An account that serves again is no longer called refused.** A task that ends well now clears the limit its account ran into on that model, as a turn of a conversation already did, so `canoa roles` stops saying that nothing has been heard since.
 - Someone watching the sign-ins is told only of the ones they may list, and the same note about an agent named twice in canoa.cfg is logged once.
 - **An account refused for a limit that names no end is tried again less and less often.** It was offered as serving again after a quarter of an hour, each time. It now waits twice as long after each refusal, up to four hours, until a reading or a turn shows room. `canoa roles` says when it was refused, and `canoa task` shows what the service said.
