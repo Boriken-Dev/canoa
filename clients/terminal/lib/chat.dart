@@ -207,11 +207,11 @@ const _tool = {
   ToolStatus.cancelled: '–',
   ToolStatus.stopped: '■',
 };
-const _plan = {
-  PlanStatus.pending: '○',
-  PlanStatus.running: '›',
-  PlanStatus.done: '✓',
-  PlanStatus.cancelled: '–',
+String _planWord(PlanStatus status) => switch (status) {
+  PlanStatus.done => tr('plan_done'),
+  PlanStatus.running => tr('plan_doing'),
+  PlanStatus.pending => tr('plan_todo'),
+  PlanStatus.cancelled => tr('plan_cancelled'),
 };
 
 String _optionName(AcpPermissionOption option) => switch (option.kind) {
@@ -260,6 +260,10 @@ class Conversation {
   /// Lines of ours, each painted into the history once.
   final _said = <Line>[];
   var _noted = 0;
+
+  /// The plan last drawn, and the snapshot already written into the history.
+  List<PlanEntry> _planSeen = const [];
+  String? _planWrote;
 
   /// A line of ours, such as a permission that was answered in another window.
   void note(String text) {
@@ -386,12 +390,7 @@ class Conversation {
         }
       }
     }
-    if (session.plan.isNotEmpty) {
-      live.add([Span(tr('plan'), Style.bold)]);
-      for (final entry in session.plan) {
-        live.add([Span('${_plan[entry.status]} ${entry.content}')]);
-      }
-    }
+    _foldPlan(fixed, live);
     if (_noted < _said.length) {
       fixed.addAll(_said.skip(_noted));
       _noted = _said.length;
@@ -627,6 +626,59 @@ class Conversation {
     if (percent == null) return null;
     return tr('context', {'n': (100 - percent).clamp(0, 100)});
   }
+
+  /// The steps, while they change. One copy reaches the history when the plan ends or its steps change as a whole.
+  void _foldPlan(List<Line> fixed, List<Line> live) {
+    final now = session.plan;
+    final running = session.currentTurn?.isRunning ?? false;
+    final ended =
+        now.isEmpty ||
+        !running ||
+        now.every(
+          (entry) =>
+              entry.status == PlanStatus.done ||
+              entry.status == PlanStatus.cancelled,
+        );
+    final whole =
+        _planSeen.isNotEmpty && _planContents(now) != _planContents(_planSeen);
+    if (whole && !plain) _commitPlan(fixed, _planSeen);
+    if (plain && now.isNotEmpty && (_planSeen.isEmpty || whole)) {
+      _commitPlan(fixed, now);
+    }
+    if (ended) _commitPlan(fixed, now.isEmpty ? _planSeen : now);
+    final show = ended || plain ? const <PlanEntry>[] : List<PlanEntry>.of(now);
+    _planSeen = now.isEmpty ? const [] : List<PlanEntry>.of(now);
+    if (show.isNotEmpty) live.addAll(_planLines(show));
+  }
+
+  void _commitPlan(List<Line> fixed, List<PlanEntry> plan) {
+    if (plan.isEmpty) return;
+    final signature = _planFull(plan);
+    if (signature == _planWrote) return;
+    _planWrote = signature;
+    fixed.addAll(_planLines(plan));
+  }
+
+  List<Line> _planLines(List<PlanEntry> plan) => [
+    [Span(tr('plan'), Style.bold)],
+    for (var i = 0; i < plan.length; i++)
+      [
+        Span(
+          '${i + 1}  ${_planWord(plan[i].status)}  ${oneRow(disclose(plan[i].content), size.columns)}',
+        ),
+      ],
+  ];
+
+  String _planContents(List<PlanEntry> plan) => plan
+      .map((entry) => '${entry.content.length}:${entry.content}')
+      .join('\u0001');
+
+  String _planFull(List<PlanEntry> plan) => plan
+      .map(
+        (entry) =>
+            '${entry.status.name}:${entry.content.length}:${entry.content}',
+      )
+      .join('\u0001');
 
   void _repaint() {
     final paint = _paint;

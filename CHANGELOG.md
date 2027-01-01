@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 The terminal chat prints plain lines when you pass `--plain`, when TERM is dumb, or when its output is not a terminal.
 
 ### Added
+- **The terminal shows the agent's plan as it changes.** The steps are numbered and marked done, in progress, to do, or cancelled. The finished text keeps one copy when the plan ends or its steps change as a whole.
 - **A sign-in goes on when the page that started it loses its connection.** Adding an account or signing in again answers at once and the host keeps the sign-in: leaving the page, or the browser ending that connection, no longer stops it. Opening Add account again, or reloading, shows the same sign-in, its page and its question. It is cancelled after five minutes with nobody watching, a question still waits four minutes, and a finished one stays to be read for ten minutes. Closing the dialog leaves it running.
 - **The terminal completes commands and files, and shows what the agent is using.** Typing `/` lists the agent's commands and Tab completes one. Typing `@` lists files of the folder. The model, the mode and what is left of the usage sit on one line under the prompt when the agent says them.
 - **A permission answered in another window closes in the terminal.** The line says it was answered elsewhere. Answering it here settles it for the other window.

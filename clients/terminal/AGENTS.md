@@ -46,6 +46,10 @@ Typing `/` lists that agent's commands, and Tab completes the marked one, or the
 the folder itself. Twenty are shown and the rest are counted. A digit stays in the draft.
 The model, the mode and what is left of the usage are one line under the prompt, when the
 agent has said them. Plain mode prints a completion list once, as numbered lines.
+The agent's plan is a numbered checklist (done, in progress, to do, cancelled) drawn again
+while its steps change. It is written into the history once when the plan ends or the steps
+change as a whole. A status change alone stays on the checklist. Plain mode, which cannot
+redraw, also writes the first look.
 `Choice` is the list. caney_tui has no completion popup, diff view or status line.
 
 `lib/args.dart` reads the flags. `lib/host_session.dart` opens the link, the agents and the

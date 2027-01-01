@@ -1,7 +1,6 @@
 /// What the terminal client says, in English. `{cli}` is the command's name. Key names such as `{enter}` stay for the terminal to fill.
 const Map<String, String> terminalEnglish = {
-  'terminal.usage':
-      'Usage: {cli}_tui [--plain] [--host PROGRAM] [--agent NAME] [--resume [ID]] [PROGRAM [ARG ...]]',
+  'terminal.usage': 'Usage: {cli}_tui [--plain] [--host PROGRAM] [--agent NAME] [--resume [ID]] [PROGRAM [ARG ...]]',
   'terminal.connecting': 'Connecting…',
   'terminal.ready': '{enter} send · {newline} new line · {exit} exit · {interrupt} clear or exit',
   'terminal.working': 'Working… {stop_turn_esc} to stop',
@@ -13,6 +12,10 @@ const Map<String, String> terminalEnglish = {
   'terminal.closed': 'The agent disconnected',
   'terminal.error': 'Could not talk to the agent',
   'terminal.plan': 'Plan',
+  'terminal.plan_done': 'done',
+  'terminal.plan_doing': 'in progress',
+  'terminal.plan_todo': 'to do',
+  'terminal.plan_cancelled': 'cancelled',
   'terminal.permission': 'Permission',
   'terminal.left_out': '{count} more changes are not listed.',
   'terminal.choose': 'Choose a number, then {enter} · {stop_turn_esc} to stop',
@@ -21,7 +24,8 @@ const Map<String, String> terminalEnglish = {
   'terminal.allow_always': 'Always allow',
   'terminal.reject_once': 'Reject once',
   'terminal.reject_always': 'Always reject',
-  'terminal.question': 'This agent needs a form. Press {stop_turn_esc} to stop.',
+  'terminal.question':
+      'This agent needs a form. Press {stop_turn_esc} to stop.',
   'terminal.agents': 'Agents',
   'terminal.sessions': 'Earlier conversations',
   'terminal.resume_empty': 'No earlier conversation in this folder.',
@@ -38,8 +42,7 @@ const Map<String, String> terminalEnglish = {
 
 /// The same sentences in Spanish.
 const Map<String, String> terminalSpanish = {
-  'terminal.usage':
-      'Uso: {cli}_tui [--plain] [--host PROGRAMA] [--agent NOMBRE] [--resume [ID]] [PROGRAMA [ARG ...]]',
+  'terminal.usage': 'Uso: {cli}_tui [--plain] [--host PROGRAMA] [--agent NOMBRE] [--resume [ID]] [PROGRAMA [ARG ...]]',
   'terminal.connecting': 'Conectando…',
   'terminal.ready': '{enter} enviar · {newline} otra línea · {exit} salir · {interrupt} borrar o salir',
   'terminal.working': 'En curso… {stop_turn_esc} para detener',
@@ -51,15 +54,21 @@ const Map<String, String> terminalSpanish = {
   'terminal.closed': 'El agente se desconectó',
   'terminal.error': 'No se pudo comunicar con el agente',
   'terminal.plan': 'Plan',
+  'terminal.plan_done': 'hecho',
+  'terminal.plan_doing': 'en curso',
+  'terminal.plan_todo': 'por hacer',
+  'terminal.plan_cancelled': 'cancelado',
   'terminal.permission': 'Permiso',
   'terminal.left_out': 'Faltan {count} cambios en la lista.',
-  'terminal.choose': 'Elige un número y pulsa {enter} · {stop_turn_esc} para detener',
+  'terminal.choose':
+      'Elige un número y pulsa {enter} · {stop_turn_esc} para detener',
   'terminal.confirm': '{enter} para confirmar · {stop_turn_esc} para detener',
   'terminal.allow_once': 'Permitir una vez',
   'terminal.allow_always': 'Permitir siempre',
   'terminal.reject_once': 'Rechazar una vez',
   'terminal.reject_always': 'Rechazar siempre',
-  'terminal.question': 'El agente necesita un formulario. Pulsa {stop_turn_esc} para detener.',
+  'terminal.question':
+      'El agente necesita un formulario. Pulsa {stop_turn_esc} para detener.',
   'terminal.agents': 'Agentes',
   'terminal.sessions': 'Conversaciones anteriores',
   'terminal.resume_empty': 'No hay una conversación anterior en esta carpeta.',

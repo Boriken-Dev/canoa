@@ -16,4 +16,6 @@ Type `/` for the agent's commands. Tab completes the marked one, or the first. T
 
 When the agent has said them, one line under the prompt shows the model, the mode and what is left of its usage.
 
+While the agent works, its plan is a numbered checklist: done, in progress, to do, or cancelled. That checklist changes with the plan. The finished text keeps a copy when the plan ends, or when the steps change as a whole, and not on every status.
+
 A permission shows the lines an edit removes and adds. One that another window answered first closes here, with a line that says so.
