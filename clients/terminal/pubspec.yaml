@@ -10,22 +10,22 @@ dependencies:
     git:
       url: https://github.com/Boriken-Dev/caney.git
       path: packages/caney_core
-      ref: 5df8ffc85bee54719763da5502e32a188193abd0
+      ref: 844eb795694736f091b2fe86cab6bb483348ceee
   coqui_acp:
     git:
       url: https://github.com/Boriken-Dev/coqui-acp.git
       path: bindings/dart/coqui_acp
-      ref: 873d0bc5028a600d0bf368bcd02d7e6830498441
+      ref: e294d7aade0f037d18f42a91e5fe0a45c05bfb3f
   coqui_acp_chat:
     git:
       url: https://github.com/Boriken-Dev/coqui-acp.git
       path: bindings/dart/coqui_acp_chat
-      ref: 873d0bc5028a600d0bf368bcd02d7e6830498441
+      ref: e294d7aade0f037d18f42a91e5fe0a45c05bfb3f
   caney_tui:
     git:
       url: https://github.com/Boriken-Dev/caney.git
       path: packages/caney_tui
-      ref: 5df8ffc85bee54719763da5502e32a188193abd0
+      ref: 844eb795694736f091b2fe86cab6bb483348ceee
 
 # coqui_acp_chat may name another caney_core: this client has the app's.
 dependency_overrides:
@@ -33,7 +33,7 @@ dependency_overrides:
     git:
       url: https://github.com/Boriken-Dev/caney.git
       path: packages/caney_core
-      ref: 5df8ffc85bee54719763da5502e32a188193abd0
+      ref: 844eb795694736f091b2fe86cab6bb483348ceee
 
 dev_dependencies:
   characters: ^1.4.1
