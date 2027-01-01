@@ -330,7 +330,7 @@ fn shown(schema: &Value, without: Option<&str>, switches: &[Switch]) -> Value {
     let mut schema = schema.clone();
     let secrets: Vec<String> = SchemaRef::new(&schema)
         .map(|read| {
-            let secret = read.fields().filter(|field| field.is_sensitive());
+            let secret = read.fields().filter(|field| field.is_secret());
             secret.map(|field| field.key().to_owned()).collect()
         })
         .unwrap_or_default();

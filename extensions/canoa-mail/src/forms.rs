@@ -17,11 +17,12 @@ use serde_json::{Map, Value as JsonValue};
 
 /// The settings a schema marks as secrets: a read never answers them.
 pub(crate) fn secrets_of(schema: &Described) -> BTreeSet<String> {
-    SchemaRef::new(schema)
+    let inlined = inline_refs(schema).ok();
+    SchemaRef::new(inlined.as_ref().unwrap_or(schema))
         .map(|schema| {
             schema
                 .fields()
-                .filter(|field| field.is_sensitive())
+                .filter(|field| field.is_secret())
                 .map(|field| field.key().to_owned())
                 .collect()
         })
@@ -89,5 +90,30 @@ fn object(value: &Described) -> Result<Map<String, JsonValue>, String> {
     {
         JsonValue::Object(object) => Ok(object),
         _ => Err("settings are not an object".to_owned()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_secret_is_a_field_either_mark_hides_and_a_nested_group_is_none() {
+        for mark in ["writeOnly", "x-sensitive"] {
+            let schema = guatiao_serde::from_serde(serde_json::json!({
+                "type": "object",
+                "properties": {
+                    "limits": {"$ref": "#/$defs/Limits"},
+                    "token": {"anyOf": [{"type": "string", mark: true}, {"type": "null"}]},
+                },
+                "$defs": {"Limits": {"type": "object", "properties": {"most": {"type": "integer"}}}},
+            }))
+            .expect("a schema");
+            assert_eq!(
+                secrets_of(&schema),
+                BTreeSet::from(["token".to_owned()]),
+                "{mark}"
+            );
+        }
     }
 }

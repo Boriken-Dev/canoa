@@ -22,7 +22,7 @@ use guacara::guacara_api::{
 };
 use guacara::{Error, Guacara, InstanceSettings, Settings, field_of};
 use guatiao::library::Registry;
-use guatiao::schema::SchemaRef;
+use guatiao::schema::{SchemaRef, inline_refs};
 use guatiao::{Map, Secret, ToValue, Value};
 
 use crate::lent::Lent;
@@ -226,9 +226,10 @@ fn password_that_makes(lock: &Standing) -> Option<String> {
         return None;
     }
     let action = lock.actions.iter().find(|action| action.name == SET_UP)?;
-    let form = SchemaRef::new(action.form.as_ref()?)?;
+    let form = inline_refs(action.form.as_ref()?).ok()?;
+    let form = SchemaRef::new(&form)?;
     let mut asked = form.fields().filter(|field| field.is_required());
-    let password = asked.next().filter(|field| field.is_sensitive())?;
+    let password = asked.next().filter(|field| field.is_secret())?;
     asked.next().is_none().then(|| password.key().to_owned())
 }
 
