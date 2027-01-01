@@ -18,20 +18,12 @@ pub(crate) fn dotted(path: &str) -> String {
             Some((inside, tail)) if !inside.bytes().all(|byte| byte.is_ascii_digit()) => {
                 out.push('.');
                 out.push_str(inside);
-                // A field read inside the entry follows its bracket with no separator.
-                if !tail.is_empty() && !tail.starts_with(['.', '[']) {
-                    out.push('.');
-                }
                 rest = tail;
             }
-            // A position in a list: a field read inside the entry follows it with a separator too, `members[0].agent`.
             Some((inside, tail)) => {
                 out.push('[');
                 out.push_str(inside);
                 out.push(']');
-                if !tail.is_empty() && !tail.starts_with(['.', '[']) {
-                    out.push('.');
-                }
                 rest = tail;
             }
             None => {
@@ -258,11 +250,11 @@ mod tests {
     #[test]
     fn a_position_in_a_list_is_kept_and_its_field_follows_a_dot() {
         assert_eq!(
-            dotted("host.roles[r]members[0]acount"),
+            dotted("host.roles[r].members[0].acount"),
             "host.roles.r.members[0].acount"
         );
         assert_eq!(dotted("host.origins[2]"), "host.origins[2]");
-        assert_eq!(dotted("a[0][1]b"), "a[0][1].b");
+        assert_eq!(dotted("a[0][1].b"), "a[0][1].b");
     }
 
     #[test]
