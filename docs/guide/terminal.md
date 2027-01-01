@@ -9,6 +9,7 @@
 `--agent NAME` chooses an agent. One agent, or the one this folder last used, skips the list. `--resume` lists earlier sessions of this folder, newest first, and `--resume ID` opens one. With a program and its arguments, it talks to that program.
 
 `--plain`, a dumb terminal, or output that is not a terminal prints numbered lines and does not redraw.
+Chat uses the terminal's foreground and background colours. The `+` and `-` on diff lines show what was added or removed, and reverse video marks the changed text within those lines. Set `NO_COLOR` to turn off styling while keeping redraws.
 
 ## While you type
 
@@ -41,7 +42,7 @@ editor = "Alt+G"
 unqueue = "none"
 ```
 
-Use `none` to unbind a shortcut. A single startup line names unknown IDs, chords the terminal cannot send, and bindings that claim the same chord. Those shortcuts keep their defaults. Starting the client with an agent command uses the default bindings. In plain mode, Enter still submits each input line.
+Use `none` to unbind a shortcut. Entries without an ID in `/keys`, such as Tab completion and Ctrl+A to move to the start of a draft, are fixed. A single startup line names unknown IDs, chords the terminal cannot send, and bindings that claim the same chord. Those shortcuts keep their defaults. Starting the client with an agent command uses the default bindings. In plain mode, Enter still submits each input line.
 
 ## Notices and changes
 

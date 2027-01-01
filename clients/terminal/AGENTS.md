@@ -12,6 +12,8 @@ streams are terminals, or with `--plain` on pipes. It passes its own path as `--
 
 Drawing, keys and the run of the program are `caney_tui`. `TerminalProgram` owns the
 terminal: raw mode, bracketed paste, resize, and putting the modes back however it ends.
+`NO_COLOR` turns off styling. Chat text and diffs use the terminal's default colours,
+with bold, dim and reverse video for emphasis.
 `TERM=dumb`, an output that is not a terminal, and `--plain` print plain lines and do not
 touch the console modes. A plain line is the typed text and then Enter. When the input ends, the
 run waits for the answers still coming and ends with 0. A question nobody can answer any more is

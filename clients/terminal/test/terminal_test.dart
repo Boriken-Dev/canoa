@@ -78,12 +78,51 @@ void main() {
     expect(rows[1].first.text, '• ');
     expect(
       rows[1].map((span) => span.style),
-      containsAll([Style.bold, Style.italic]),
+      containsAll([Style.bold, Style.dim]),
     );
     expect(
-      rows[2].where((span) => span.style == Style.code).single.text,
+      rows[2].where((span) => span.style == Style.bold).single.text,
       'code',
     );
     expect(rows.last.single.text, '*literal*');
+    expect(rows.last.single.style, Style.bold);
+  });
+
+  test('terminal styles use default colours and can all be disabled', () async {
+    for (final (plain, noColor) in [
+      (false, false),
+      (false, true),
+      (true, false),
+    ]) {
+      final output = StringBuffer();
+      final program = TerminalProgram.drive(
+        TerminalDrive(
+          bytes: const Stream.empty(),
+          write: output.write,
+          raw: () => () {},
+          measure: () => (columns: 80, rows: 24),
+          noColor: noColor,
+        ),
+        plain: plain,
+        draw: (screen) =>
+            screen.draw(markdown('`code` and *emphasis*'), const []),
+        press: (_) {},
+      );
+      expect(await program.run(), 0);
+      final text = output.toString();
+      final styles = RegExp(
+        r'\x1b\[([0-9;]+)m',
+      ).allMatches(text).map((m) => m[1]).toSet();
+      expect(
+        styles,
+        plain
+            ? isEmpty
+            : noColor
+            ? {'0'}
+            : {'0', '1', '2'},
+      );
+      expect(text, contains('code'));
+      if (plain) expect(text, isNot(contains('\x1b')));
+    }
   });
 }

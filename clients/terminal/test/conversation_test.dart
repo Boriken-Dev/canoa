@@ -14,6 +14,7 @@ void main() {
   late Screen screen;
   late Renderer renderer;
   late Conversation chat;
+  late StringBuffer escapes;
   void draw() {
     chat.size = renderer.size;
     chat.render(renderer.draw);
@@ -55,7 +56,11 @@ void main() {
   setUp(() {
     session = ChatSession(id: 's');
     screen = Screen((columns: 60, rows: 6));
-    renderer = Renderer(screen.write, screen.size);
+    escapes = StringBuffer();
+    renderer = Renderer((text) {
+      escapes.write(text);
+      screen.write(text);
+    }, screen.size);
     chat = Conversation(session);
     update('state_update', {'state': 'running'});
   });
@@ -105,7 +110,7 @@ void main() {
   });
   test('the diff in the question', () {
     final before = [for (var i = 0; i < 20; i++) 'line $i'];
-    final after = [...before]..[10] = 'changed\u200b';
+    final after = [...before]..[10] = 'line 10 changed\u200b';
     session.askPermission(
       visibleRequest(
         AcpPermissionRequest(
@@ -141,13 +146,18 @@ void main() {
         '│ src/a.dart',
         '│   line 7',
         '│ - line 10',
-        '│ + changed<U+200B>',
+        '│ + line 10 changed<U+200B>',
         '│   line 13',
         '… 6 unchanged lines',
         '│ - two',
         '│ + three',
       ]),
     );
+    final styles = RegExp(
+      r'\x1b\[([0-9;]+)m',
+    ).allMatches(escapes.toString()).map((match) => match[1]).toSet();
+    expect(styles, contains('7'));
+    expect(styles.difference({'0', '1', '2', '7'}), isEmpty);
     session.withdraw(session.pendingPermissions.first, Withdrawal.elsewhere);
     session.askPermission(
       visibleRequest(

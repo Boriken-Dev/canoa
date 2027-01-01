@@ -136,7 +136,17 @@ class _Changes {
         around: rows == null ? null : 3,
         words: const _DiffWords(),
       );
-      lines.addAll(change.lines);
+      for (final line in change.lines) {
+        lines.add([
+          for (final span in line)
+            Span(span.text, switch (span.style) {
+              Style.added || Style.removed => Style.normal,
+              Style.addedPart || Style.removedPart => Style.cursor,
+              Style.warning => Style.bold,
+              _ => span.style,
+            }),
+        ]);
+      }
       whole = whole && change.whole;
     }
     return (lines: lines, whole: whole);
@@ -204,7 +214,7 @@ Iterable<Line> markdown(String text) sync* {
       continue;
     }
     if (fenced || line.startsWith('    ')) {
-      yield [Span(line, Style.code)];
+      yield [Span(line, Style.bold)];
       continue;
     }
     final heading = RegExp(r'^#{1,6} +').firstMatch(line);
@@ -220,11 +230,7 @@ Iterable<Line> markdown(String text) sync* {
       spans.add(
         Span(
           content,
-          match[1] != null
-              ? Style.code
-              : match[2] != null || match[3] != null
-              ? Style.bold
-              : Style.italic,
+          match[4] != null || match[5] != null ? Style.dim : Style.bold,
         ),
       );
       offset = match.end;
@@ -574,7 +580,7 @@ class Conversation {
       yield [
         Span(
           oneRow('${_tool[tool.status]} ${tool.title}', size.columns),
-          Style.code,
+          Style.bold,
         ),
       ];
     } else if (m.role == MessageRole.agent) {
