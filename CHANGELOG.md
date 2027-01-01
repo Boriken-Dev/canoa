@@ -814,6 +814,9 @@ The terminal chat prints plain lines when you pass `--plain`, when TERM is dumb,
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- **An account moved to another network route gives up its place on the old one.** The old route's lease ends when nothing uses it any more, and no longer counts towards `[network] max_leases`.
+- **A network route whose provider never answers is not opened over and over.** After eight opens that have not come back, another is tried only every ten minutes, or as soon as one of them ends.
+- **A command that runs after a host stopped in the same program opens its network routes anew.** It used the ended host's, whose programs were gone.
 - **A run whose service says it is out of usage only in an error's details moves on.** `canoa run` reads the words beside "Internal error" too, so the role's next account takes the work and the reason is shown.
 - **A run says what of its profile its agent started without.** A hook, skill, MCP server or piece of context that could not be given is named beside the reply with why, as a left-out overlay already was.
 - **A conversation moved to another agent carries what its own program kept.** The program's session file is read first, which knows what it compacted and what was said outside this host; the host's record is used when there is none or it has fewer turns, and when you go on from an earlier turn.

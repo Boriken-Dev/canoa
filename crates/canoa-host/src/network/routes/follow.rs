@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use canoa::brand::CONFIG_FILE;
 use canoa::config_store::ConfigStore;
 
-use super::{Held, STATE, State};
+use super::{Held, Pin, STATE, State};
 use crate::config::Config;
 use crate::generation::Generations;
 
@@ -138,17 +138,25 @@ impl State {
     /// the process's network was made from it.
     pub(super) fn let_go(&self) {
         let pinned = || self.pinned.lock().unwrap_or_else(PoisonError::into_inner);
-        let now: Vec<Arc<Held>> = pinned().clone();
+        let now: Vec<Pin> = pinned().clone();
         let stale: Vec<Arc<Held>> = now
             .into_iter()
-            .filter(|held| {
+            .filter(|pin| {
+                let held = &pin.held;
                 self.host.get().is_none_or(|host| !Arc::ptr_eq(host, held))
-                    && held.definition != self.definition_text(&held.route)
+                    && (held.definition != self.definition_text(&held.route)
+                        || !pin.by_host
+                            && !pin.accounts.iter().any(|id| {
+                                self.accounts.get(id).is_some_and(|route| {
+                                    held.definition == self.definition_text(route)
+                                })
+                            }))
             })
+            .map(|pin| pin.held)
             .collect();
-        pinned().retain(|held| {
-            Arc::strong_count(&held.network) > 1
-                || !stale.iter().any(|each| Arc::ptr_eq(each, held))
+        pinned().retain(|pin| {
+            Arc::strong_count(&pin.held.network) > 1
+                || !stale.iter().any(|each| Arc::ptr_eq(each, &pin.held))
         });
         // The last hold on a lease let go is `stale`'s, which ends it here: that may take a moment, and nobody waits for it.
         drop(stale);

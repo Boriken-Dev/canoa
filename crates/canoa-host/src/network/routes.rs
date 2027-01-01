@@ -13,7 +13,7 @@
     reason = "locks, threads and the clock are std's"
 )]
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock, Weak};
 use std::time::Duration;
@@ -117,7 +117,7 @@ struct State {
     idle: Duration,
     /// The leases of the host's own use and of its accounts: held as long as these routes are the host's, and by the ones read
     /// again from canoa.cfg after them.
-    pinned: Arc<Mutex<Vec<Arc<Held>>>>,
+    pinned: Arc<Mutex<Vec<Pin>>>,
     /// The lease the process's network was made from. Unset until the host's route opens, and for good in a process whose
     /// network these routes did not make.
     host: Arc<OnceLock<Arc<Held>>>,
@@ -125,6 +125,16 @@ struct State {
     startup: Arc<startup::Startup>,
     /// Whether this is a command that runs no host: no default route is installed, so an account with none takes `default`.
     standalone: bool,
+}
+
+/// A lease held for the host's own use or for its accounts.
+#[derive(Clone)]
+struct Pin {
+    held: Arc<Held>,
+    /// Whether the host's own use took it.
+    by_host: bool,
+    /// The accounts that took it, by id.
+    accounts: BTreeSet<String>,
 }
 
 /// Where a [`State`] finds the providers of its routes.
@@ -409,21 +419,40 @@ fn held_with(
         key.push('\n');
         key.push_str(scope);
     }
-    {
+    let open_leases = || {
         let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
         let held = held.get_or_insert_with(HashMap::new);
         held.retain(|_, each| each.strong_count() > 0);
         // What one connection unlocked is opened again with each answer: the lease of an earlier answer may be revoked.
         if !asks && let Some(found) = held.get(&key).and_then(Weak::upgrade) {
-            return Ok(pinned(state, scope, found));
+            return Ok(found);
         }
-        if state.max_leases.is_some_and(|max| held.len() >= max) {
+        Err(held.len())
+    };
+    let full = |open: usize| state.max_leases.is_some_and(|max| open >= max);
+    let mut shared = open_leases();
+    if shared.as_ref().is_err_and(|open| full(*open)) {
+        // An account that moved to another route may still hold the lease of its old one.
+        state.let_go();
+        shared = open_leases();
+    }
+    match shared {
+        Ok(found) => return Ok(pinned(state, scope, found)),
+        Err(open) if full(open) => {
             return Err(failure(
                 name,
                 FailureKind::Unreachable,
                 "[network] max_leases leases are open already",
             ));
         }
+        Err(_) => {}
+    }
+    if !state.startup.may_open(&key) {
+        return Err(failure(
+            name,
+            FailureKind::Timeout,
+            "it is still opening from earlier attempts, none of which has ended",
+        ));
     }
     let (through, wait) = match through {
         Some((network, wait)) => (Some(network), wait),
@@ -432,7 +461,10 @@ fn held_with(
     let (sender, receiver) = mpsc::channel();
     let opening = Arc::clone(&route);
     let programs = Arc::clone(&state.startup.programs);
+    let inside = Arc::new(());
+    let still_inside = Arc::downgrade(&inside);
     std::thread::spawn(move || {
+        let _inside = inside;
         programs.keep_what_this_thread_starts();
         let opened = match through {
             Some(network) => canoa::network::within(network, || opening.open(request)),
@@ -446,6 +478,7 @@ fn held_with(
             return Err(failure(name, FailureKind::Unreachable, error.to_string()));
         }
         Err(_) => {
+            state.startup.left_inside(key, still_inside);
             return Err(failure(
                 name,
                 FailureKind::Timeout,
@@ -514,8 +547,22 @@ fn held_with(
 fn pinned(state: &State, scope: &str, found: Arc<Held>) -> Arc<Held> {
     if scope == "host" || scope.starts_with("account:") {
         let mut pinned = state.pinned.lock().unwrap_or_else(PoisonError::into_inner);
-        if !pinned.iter().any(|each| Arc::ptr_eq(each, &found)) {
-            pinned.push(Arc::clone(&found));
+        let at = pinned
+            .iter()
+            .position(|pin| Arc::ptr_eq(&pin.held, &found))
+            .unwrap_or_else(|| {
+                pinned.push(Pin {
+                    held: Arc::clone(&found),
+                    by_host: false,
+                    accounts: BTreeSet::new(),
+                });
+                pinned.len() - 1
+            });
+        match scope.strip_prefix("account:") {
+            Some(id) => {
+                pinned[at].accounts.insert(id.to_owned());
+            }
+            None => pinned[at].by_host = true,
         }
     }
     found
@@ -603,10 +650,14 @@ pub(crate) fn install_following(
 
 /// The routes of a command that runs no host: what it asks of an account leaves by the route that account names, else by
 /// `[network] route`, each opened at its first use. `store` holds the configuration `config` was read from. A process that has
-/// routes already keeps them, unless they are an earlier command's whose programs were ended.
+/// routes already keeps them, unless the programs of those routes were ended, as an earlier command's or a stopped host's are.
 pub(crate) fn stand_alone(config: &Config, store: Arc<dyn ConfigStore>) {
     let mut commands = commands();
-    if state().is_some_and(|now| !(now.standalone && now.startup.programs.ended())) {
+    let before = state();
+    if before
+        .as_ref()
+        .is_some_and(|now| !now.startup.programs.ended())
+    {
         return;
     }
     // A lease of those routes has no program left behind it.
@@ -616,6 +667,10 @@ pub(crate) fn stand_alone(config: &Config, store: Arc<dyn ConfigStore>) {
     state.standalone = true;
     commands.programs = Some(Arc::clone(&state.startup.programs));
     put(Arc::new(state));
+    if before.is_some_and(|before| !before.standalone) {
+        // The stopped host's network may lead through a program that ended with it.
+        super::forget_installed();
+    }
     follow::follow(Some(store), None);
 }
 
@@ -1091,6 +1146,9 @@ mod tests;
 
 #[cfg(test)]
 mod named_tests;
+
+#[cfg(test)]
+mod leases_tests;
 
 #[cfg(test)]
 pub(crate) mod discovery_tests;

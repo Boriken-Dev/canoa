@@ -7,9 +7,10 @@
     reason = "locks, threads and the clock are std's"
 )]
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use batey_net::network::Network;
@@ -28,6 +29,13 @@ const SHORTEST_PAUSE: Duration = Duration::from_secs(1);
 const GLANCE: Duration = Duration::from_millis(100);
 /// How often canoa.cfg is read for a change nobody announced, as a hand edit is.
 const REREAD: Duration = Duration::from_secs(2);
+/// How many opens of one lease may be inside a provider that does not answer before another waits for [`OVERDUE_PAUSE`]: each
+/// keeps a thread.
+const MOST_OVERDUE: usize = 8;
+const OVERDUE_PAUSE: Duration = Duration::from_mins(10);
+
+/// When the caller of an open stopped waiting, and a mark that lives while the open is inside its provider.
+type Overdue = (Instant, Weak<()>);
 
 /// How the opening of the host's route stands, shared by the installed routes and the ones read again after them.
 #[derive(Debug, Default)]
@@ -38,6 +46,35 @@ pub(super) struct Startup {
     stopped: AtomicBool,
     /// The programs its routes started.
     pub(super) programs: Arc<Programs>,
+    /// The opens whose caller stopped waiting, by the key of their lease.
+    overdue: Mutex<HashMap<String, Vec<Overdue>>>,
+}
+
+impl Startup {
+    /// Whether another open of the lease `key` may start, for the ones still inside the provider.
+    pub(super) fn may_open(&self, key: &str) -> bool {
+        let mut overdue = self.overdue.lock().unwrap_or_else(PoisonError::into_inner);
+        overdue.retain(|_, opens| {
+            opens.retain(|(_, inside)| inside.strong_count() > 0);
+            !opens.is_empty()
+        });
+        overdue.get(key).is_none_or(|opens| {
+            opens.len() < MOST_OVERDUE
+                || opens
+                    .last()
+                    .is_none_or(|(since, _)| since.elapsed() >= OVERDUE_PAUSE)
+        })
+    }
+
+    /// Records an open of the lease `key` that nobody waits for any more.
+    pub(super) fn left_inside(&self, key: String, inside: Weak<()>) {
+        self.overdue
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(key)
+            .or_default()
+            .push((Instant::now(), inside));
+    }
 }
 
 /// Why the host's own route is not open, when it is not and is tried again.

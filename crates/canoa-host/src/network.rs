@@ -77,6 +77,15 @@ fn set_installed(settings: NetworkSettings) {
     *INSTALLED.write().unwrap_or_else(PoisonError::into_inner) = Some(settings);
 }
 
+/// Gives the process the system's network again.
+fn forget_installed() {
+    *INSTALLED.write().unwrap_or_else(PoisonError::into_inner) = None;
+    drop(canoa::network::install(
+        canoa::network::system(),
+        canoa::network::GitTls::System,
+    ));
+}
+
 /// What [`install`] last made the process's network from.
 static INSTALLED: RwLock<Option<NetworkSettings>> = RwLock::new(None);
 
