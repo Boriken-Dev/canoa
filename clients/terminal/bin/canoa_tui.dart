@@ -215,6 +215,7 @@ Future<int> run(
         conversation = Conversation(session)
           ..plain = terminalIsPlain(plain)
           ..handTerminal = program.suspend
+          ..takesImages = connection.client.takesImages
           ..quiet = quiet
           ..osc = program.osc
           ..completeFiles = (prefix) => filesInFolder(cwd, prefix);

@@ -389,6 +389,7 @@ Future<int> _conversation({
     final shown = Conversation(opened.session)
       ..plain = terminalIsPlain(plain, drive)
       ..handTerminal = program.suspend
+      ..takesImages = opened.connection.client.takesImages
       ..quiet = quiet
       ..inFront = conversation?.inFront
       ..osc = program.osc;

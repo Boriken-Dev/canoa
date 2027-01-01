@@ -1,7 +1,11 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:canoa_client/acp/local_agent.dart';
+import 'package:canoa_client/chat/attachments.dart';
+
 import 'editor.dart';
+import 'pictures.dart';
 
 import 'package:canoa_client/brand.dart';
 import 'package:canoa_client/chat/modes.dart' show choiceLabel;
@@ -188,6 +192,7 @@ final keyTable = KeyTable(const [
     keys: 'Alt+U',
   ),
   KeySpec(id: 'show_changes', what: 'Show the whole change', keys: 'F4'),
+  KeySpec(id: 'paste_file', what: 'Paste a clipboard image', keys: 'Alt+V'),
   KeySpec(id: 'editor', what: 'Edit in an editor', keys: 'Alt+E'),
 ]);
 
@@ -323,6 +328,7 @@ class Conversation {
       if (hand == null) throw StateError('No terminal to suspend');
       final text = await editDraft(input.text, command, hand, runEditor);
       _showRecalled(text);
+      _pruneImages();
       await _followInput();
     } on Exception {
       note(tr('editor_failed'));
@@ -359,6 +365,168 @@ class Conversation {
     }
     for (final question in session.pendingQuestions) {
       if (_toldQuestion.add(question.id) && away) notice('notice_question');
+    }
+  }
+
+  bool takesImages = false;
+  ClipboardReader clipboard = readClipboardPicture;
+  var _imageNumber = 0;
+  final _draftImages = <String, Attachment>{};
+  final _imagePaths = <String, String>{};
+  final _clipboardHistory = <String, Attachment>{};
+  Map<String, Attachment> _recallImages = const {};
+
+  Future<void>? _draftWork;
+
+  Future<void> _holdDraft(Future<void> Function() work) async {
+    final done = Completer<void>();
+    _draftWork = done.future;
+    try {
+      await work();
+    } finally {
+      _draftWork = null;
+      done.complete();
+    }
+  }
+
+  Future<void> _pasteIntoDraft(String text) async {
+    if (text.isEmpty) return;
+    try {
+      final picture = await droppedPicture(text, folder: session.cwd);
+      if (picture != null) {
+        _insertPicture(picture);
+      } else {
+        input.before += text;
+        _pruneImages();
+        _recallAt = null;
+        _paste = input.text.contains('\n') ? input.text : null;
+      }
+      await _followInput();
+    } on PictureTooLarge {
+      _pictureTooLarge();
+    }
+    _repaint();
+  }
+
+  Future<void> _clipboardImage() async {
+    try {
+      final picture = await clipboardPicture(clipboard, tr('clipboard_name'));
+      if (picture == null) {
+        note(tr('clipboard_empty'));
+      } else {
+        _insertPicture(picture);
+        await _followInput();
+      }
+    } on PictureTooLarge {
+      _pictureTooLarge();
+    }
+    _repaint();
+  }
+
+  void _pictureTooLarge() =>
+      note(tr('image_large', {'limit': sizeLabel(maxAttachedImage)}));
+
+  void _insertPicture(Attachment picture) {
+    _pruneImages();
+    if (_draftImages.length >= maxAttachments) {
+      note(tr('image_count', {'count': maxAttachments}));
+      return;
+    }
+    final mark = tr('image_mark', {
+      'number': ++_imageNumber,
+      'name': disclose(picture.name),
+    });
+    _draftImages[mark] = picture;
+    final before = input.before;
+    if (before.isNotEmpty && !RegExp(r'\s$').hasMatch(before)) {
+      input.before += ' ';
+    }
+    input.before += mark;
+    if (input.after.isNotEmpty && !input.after.startsWith(RegExp(r'\s'))) {
+      input.before += ' ';
+    }
+    _recallAt = null;
+    _paste = null;
+  }
+
+  void _pruneImages() =>
+      _draftImages.removeWhere((mark, _) => !input.text.contains(mark));
+
+  bool _eraseImage({required bool back}) {
+    final text = input.text;
+    final cursor = input.before.length;
+    for (final mark in _draftImages.keys.toList()) {
+      final from = text.indexOf(mark);
+      if (from < 0) continue;
+      final to = from + mark.length;
+      if (back
+          ? cursor > from && cursor <= to
+          : cursor >= from && cursor < to) {
+        input.before = text.substring(0, from);
+        input.after = text.substring(to);
+        _draftImages.remove(mark);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  Future<({String text, List<AcpAttachment> blocks})> _imagePrompt(
+    String text,
+    Map<String, Attachment> pictures,
+  ) async {
+    if (pictures.isEmpty) return (text: text, blocks: const []);
+    if (!takesImages) {
+      note(tr('no_images'));
+      for (final mark in pictures.keys) {
+        text = text.replaceAll(mark, '');
+      }
+      return (text: text.trimRight(), blocks: const []);
+    }
+    const takes = PromptTakes(images: true, files: false);
+    final blocks = <AcpAttachment>[];
+    final marks = pictures.keys.toList()
+      ..sort((a, b) => text.indexOf(a).compareTo(text.indexOf(b)));
+    for (final mark in marks) {
+      final picture = pictures[mark]!;
+      blocks.add(
+        await toAcp(
+          picture,
+          takes,
+          embedLimit: maxAttachedImage,
+          read: readLocalFile,
+        ),
+      );
+      if (picture.path case final path?) {
+        _imagePaths[mark] = path;
+      } else {
+        _clipboardHistory[mark] = picture;
+        if (_clipboardHistory.length > maxAttachments) {
+          _clipboardHistory.remove(_clipboardHistory.keys.first);
+        }
+      }
+    }
+    return (text: text, blocks: blocks);
+  }
+
+  Future<void> _restoreImages(String text) async {
+    final marks = RegExp(r'\[(?:image|imagen) \d+: [^\n]*?\]');
+    for (final match in marks.allMatches(text)) {
+      final mark = match[0]!;
+      var picture = _clipboardHistory[mark];
+      final path = _imagePaths[mark];
+      if (picture == null && path != null) {
+        try {
+          picture = await pictureAtPath(path);
+        } on PictureTooLarge {
+          // The original image cannot be recalled.
+        }
+      }
+      if (picture == null) {
+        input.before = input.before.replaceFirst(mark, '');
+      } else {
+        _draftImages[mark] = picture;
+      }
     }
   }
 
@@ -781,9 +949,9 @@ class Conversation {
     _repaint();
   }
 
-  Future<void> _submit(String prompt) async {
+  Future<void> _submit(String prompt, Map<String, Attachment> pictures) async {
     final slash = _slash(prompt);
-    if (slash != null && !_agentOwns(slash.$1)) {
+    if (pictures.isEmpty && slash != null && !_agentOwns(slash.$1)) {
       final own = _owns()
           .where((command) => command.name.toLowerCase() == slash.$1)
           .firstOrNull;
@@ -793,7 +961,12 @@ class Conversation {
         return;
       }
     }
-    await session.send(prompt);
+    final (:text, :blocks) = await _imagePrompt(prompt, pictures);
+    await session.send(
+      text,
+      attachments: blocks,
+      origin: blocks.isEmpty ? null : pictures,
+    );
     await _untilSettled();
   }
 
@@ -1033,17 +1206,26 @@ class Conversation {
   /// Sends the draft into the running turn. The words say so when the agent cannot take it, and the draft stays.
   Future<void> _steer() async {
     final text = input.text;
+    _pruneImages();
     if (text.trim().isEmpty) return;
     if (session.currentTurn?.isRunning != true) {
       note(tr('cannot_steer'));
       return;
     }
+    final pictures = Map<String, Attachment>.of(_draftImages);
+    _draftImages.clear();
     input.clear();
     try {
-      await session.steer(text);
+      final prompt = await _imagePrompt(text, pictures);
+      await session.steer(
+        prompt.text,
+        attachments: prompt.blocks,
+        origin: prompt.blocks.isEmpty ? null : pictures,
+      );
     } on Object {
       input.before = text;
       input.after = '';
+      _draftImages.addAll(pictures);
       note(tr('cannot_steer'));
     }
     _repaint();
@@ -1071,7 +1253,7 @@ class Conversation {
   ];
 
   /// Up and Down. On the first or last row they walk this conversation's messages. Between those rows they move in the draft.
-  void _walk(bool down) {
+  Future<void> _walk(bool down) async {
     final collapsed = _paste != null && input.text == _paste;
     final first = collapsed || !input.before.contains('\n');
     final last = collapsed || !input.after.contains('\n');
@@ -1084,10 +1266,10 @@ class Conversation {
       return;
     }
     if (!down) {
-      _older();
+      await _older();
       return;
     }
-    _newer();
+    await _newer();
   }
 
   void _shiftRow(bool down) {
@@ -1104,19 +1286,24 @@ class Conversation {
     input.before = input.before.substring(0, at);
   }
 
-  void _older() {
+  Future<void> _older() async {
     final said = _ownMessages();
     if (said.isEmpty) return;
     if (_recallAt == null) {
       _recallDraft = input.text;
+      _pruneImages();
+      _recallImages = Map.of(_draftImages);
       _recallAt = said.length;
     }
     if (_recallAt == 0) return;
     _recallAt = _recallAt! - 1;
-    _showRecalled(said[_recallAt!]);
+    final text = said[_recallAt!];
+    _showRecalled(text);
+    _draftImages.clear();
+    await _restoreImages(text);
   }
 
-  void _newer() {
+  Future<void> _newer() async {
     final at = _recallAt;
     if (at == null) return;
     final said = _ownMessages();
@@ -1124,10 +1311,17 @@ class Conversation {
     if (next >= said.length) {
       _recallAt = null;
       _showRecalled(_recallDraft);
+      _draftImages
+        ..clear()
+        ..addAll(_recallImages);
+      _recallImages = const {};
       return;
     }
     _recallAt = next;
-    _showRecalled(said[next]);
+    final text = said[next];
+    _showRecalled(text);
+    _draftImages.clear();
+    await _restoreImages(text);
   }
 
   void _showRecalled(String text) {
@@ -1142,6 +1336,10 @@ class Conversation {
     final last = session.queue.last;
     final text = last.text;
     if (!session.unqueue(last)) return;
+    _draftImages.clear();
+    if (last.origin case final Map<String, Attachment> images) {
+      _draftImages.addAll(images);
+    }
     input.before = text;
     input.after = '';
   }
@@ -1166,6 +1364,9 @@ class Conversation {
       inFront = focus;
       _repaint();
       return;
+    }
+    while (_draftWork != null) {
+      await _draftWork;
     }
     if (!plain &&
         _picking == null &&
@@ -1207,6 +1408,7 @@ class Conversation {
         await session.cancel();
       } else if (id == 'interrupt') {
         input.clear();
+        _draftImages.clear();
         _repaint();
       }
       return;
@@ -1227,8 +1429,12 @@ class Conversation {
       }
       _repaint();
     } else if (session.pendingQuestions.isEmpty) {
+      if (id == 'paste_file') {
+        await _holdDraft(_clipboardImage);
+        return;
+      }
       if (id == 'editor') {
-        await _edit();
+        await _holdDraft(_edit);
         return;
       }
       if (id == 'steer') {
@@ -1241,31 +1447,37 @@ class Conversation {
         return;
       }
       if (stroke.pasted) {
-        if (stroke.text.isNotEmpty) {
-          input.before += stroke.text;
-          _recallAt = null;
-          _paste = input.text.contains('\n') ? input.text : null;
-          await _followInput();
-        }
-        _repaint();
+        await _holdDraft(() => _pasteIntoDraft(stroke.text));
         return;
       }
 
       if (id == 'recall_prompt' || id == 'next_prompt') {
-        _walk(id == 'next_prompt');
+        await _holdDraft(() => _walk(id == 'next_prompt'));
         await _followInput();
         _repaint();
         return;
       }
+      if ((id == 'erase' || id == 'delete') &&
+          _eraseImage(back: id == 'erase')) {
+        _recallAt = null;
+        await _followInput();
+        _repaint();
+        return;
+      }
+      _pruneImages();
       final prompt = input.press(stroke);
       _recallAt = null;
       if (_paste != null && input.text != _paste) _paste = null;
       if (prompt != null) {
         _clearOffers();
         _repaint();
-        await _submit(prompt);
+        final pictures = Map<String, Attachment>.of(_draftImages);
+        _draftImages.clear();
+        _recallImages = const {};
+        await _submit(prompt, pictures);
         return;
       }
+      _pruneImages();
       await _followInput();
       _repaint();
     }

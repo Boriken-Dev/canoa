@@ -24,6 +24,8 @@ Enter during that work queues what you wrote, and the lines that wait are shown.
 
 Up on the first row and Down on the last row walk what you sent in this conversation. In the middle of a message they move between its rows. A paste of many lines shows as one line that says how many, and Enter sends the whole paste.
 
+Drop a PNG, JPEG, GIF or WebP file into the terminal, or use Alt+V to paste an image from the clipboard. An attachment appears as `[image 1: name.png]`. Erase that marker to remove the attachment. Images can be up to 5 MiB each, with up to eight per message. Queued messages keep their images. Recalling a message drops any marker whose image is no longer available. When the agent cannot take images, the terminal says so and sends the text.
+
 Alt+E opens the draft in `VISUAL` or `EDITOR`, including arguments such as `code --wait`. The terminal returns to the conversation when the editor exits.
 
 When the terminal reports that its window is in the background, a finished turn or a new question sends a terminal notice. A plain terminal that reports focus writes a line instead. Use `--quiet` to turn off notices.

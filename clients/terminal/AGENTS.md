@@ -41,6 +41,9 @@ settles it there.
   sends, stops or chooses. `exits(Stroke)` is whether that key ends the program. `Choice`
   is the question and `InputLine` is the prompt. `visibleRequest` spells hidden characters
   before the chat session prepares a permission. `markdown` and `tr` are the text.
+- `lib/pictures.dart` recognizes one dropped picture path or file URI and reads the clipboard
+  with PowerShell, `wl-paste` or `xclip`, or `osascript`. Images use the shared ACP attachment
+  type and limits. The draft marker controls what is attached, including after recall or unqueue.
 - `bin/canoa_tui.dart` starts the agent, and says in words when it cannot. The exit code is
   not 0. The child is stopped after the terminal is put back.
 - `tool/tmux/` tries the compiled program in a real terminal: `stream_and_resize.sh`,
