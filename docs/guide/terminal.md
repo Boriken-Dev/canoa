@@ -18,4 +18,6 @@ When the agent has said them, one line under the prompt shows the model, the mod
 
 While the agent works, its plan is a numbered checklist: done, in progress, to do, or cancelled. That checklist changes with the plan. The finished text keeps a copy when the plan ends, or when the steps change as a whole, and not on every status.
 
+Enter during that work queues what you wrote, and the lines that wait are shown. Alt+S sends it now into the running turn, when the agent can take it. Alt+U takes the last waiting line back into an empty draft. Esc stops the turn and keeps what waits.
+
 A permission shows the lines an edit removes and adds. One that another window answered first closes here, with a line that says so.

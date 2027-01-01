@@ -11,7 +11,11 @@ touch the console modes. A plain line is the typed text and then Enter.
 
 Ctrl+D exits with an empty message. Ctrl+C stops the active turn, clears an idle draft,
 or exits when both are empty, and exits when pressed again for an agent that does not stop.
-Alt+Enter and Shift+Enter insert a newline. Up and Down recall drafts. The full permission
+Alt+Enter and Shift+Enter insert a newline. Enter while the agent works queues the message and
+the waiting lines stay on screen. Alt+S sends the draft now into the running turn; when the
+agent cannot take it, the words say so and the draft stays. Alt+U takes the last waiting
+message back into an empty draft. Esc stops the turn and keeps what waits. Up and Down
+recall drafts. The full permission
 goes into history. Its options take keys after 700 ms of quiet; earlier input stays in the
 draft, and Enter in that quiet time becomes a new line. A paste never answers a question.
 If the options do not fit, enlarge the window. Pick a number or use the arrows, then press

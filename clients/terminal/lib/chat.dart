@@ -140,6 +140,12 @@ final keyTable = KeyTable(const [
   KeySpec(id: 'word_right', what: 'Next word', keys: 'Ctrl+Right'),
   KeySpec(id: 'erase', what: 'Erase the previous character', keys: 'Backspace'),
   KeySpec(id: 'delete', what: 'Erase the next character', keys: 'Delete'),
+  KeySpec(id: 'steer', what: 'Send now into the running turn', keys: 'Alt+S'),
+  KeySpec(
+    id: 'unqueue',
+    what: 'Take the last waiting message back',
+    keys: 'Alt+U',
+  ),
 ]);
 
 /// `en`, or `es` when this program's locale is Spanish.
@@ -264,6 +270,9 @@ class Conversation {
   /// The plan last drawn, and the snapshot already written into the history.
   List<PlanEntry> _planSeen = const [];
   String? _planWrote;
+
+  /// The waiting lines already written in plain mode.
+  String? _queueWrote;
 
   /// A line of ours, such as a permission that was answered in another window.
   void note(String text) {
@@ -391,6 +400,7 @@ class Conversation {
       }
     }
     _foldPlan(fixed, live);
+    _foldQueue(fixed, live);
     if (_noted < _said.length) {
       fixed.addAll(_said.skip(_noted));
       _noted = _said.length;
@@ -680,6 +690,66 @@ class Conversation {
       )
       .join('\u0001');
 
+  /// What waits for this turn. Plain mode writes it once per change.
+  void _foldQueue(List<Line> fixed, List<Line> live) {
+    final waiting = session.queue;
+    final held = session.queueHeld;
+    if (waiting.isEmpty && held == null) {
+      _queueWrote = null;
+      return;
+    }
+    final lines = <Line>[
+      if (waiting.isNotEmpty) [Span(tr('waiting'), Style.bold)],
+      for (var i = 0; i < waiting.length; i++)
+        [Span('${i + 1}  ${oneRow(disclose(waiting[i].text), size.columns)}')],
+      if (held != null) [Span(_heldWord(held))],
+    ];
+    if (plain) {
+      final signature =
+          '${waiting.map((message) => '${message.text.length}:${message.text}').join('\u0001')}|$held';
+      if (signature == _queueWrote) return;
+      _queueWrote = signature;
+      fixed.addAll(lines);
+      return;
+    }
+    live.addAll(lines);
+  }
+
+  String _heldWord(String held) => switch (held) {
+    'the turn was stopped' => tr('queue_stopped'),
+    'the turn failed' => tr('queue_failed'),
+    _ => disclose(held),
+  };
+
+  /// Sends the draft into the running turn. The words say so when the agent cannot take it, and the draft stays.
+  Future<void> _steer() async {
+    final text = input.text;
+    if (text.trim().isEmpty) return;
+    if (session.currentTurn?.isRunning != true) {
+      note(tr('cannot_steer'));
+      return;
+    }
+    input.clear();
+    try {
+      await session.steer(text);
+    } on Object {
+      input.before = text;
+      input.after = '';
+      note(tr('cannot_steer'));
+    }
+    _repaint();
+  }
+
+  /// The last waiting message, back into an empty draft. A draft that already has text is left as it is.
+  void _takeBack() {
+    if (session.queue.isEmpty || input.text.trim().isNotEmpty) return;
+    final last = session.queue.last;
+    final text = last.text;
+    if (!session.unqueue(last)) return;
+    input.before = text;
+    input.after = '';
+  }
+
   void _repaint() {
     final paint = _paint;
     if (paint != null) render(paint);
@@ -729,6 +799,15 @@ class Conversation {
       }
       _repaint();
     } else if (session.pendingQuestions.isEmpty) {
+      if (id == 'steer') {
+        await _steer();
+        return;
+      }
+      if (id == 'unqueue') {
+        _takeBack();
+        _repaint();
+        return;
+      }
       final chord = stroke.chord;
       if (_inserts.isNotEmpty &&
           (chord == const Chord('Up') || chord == const Chord('Down'))) {
