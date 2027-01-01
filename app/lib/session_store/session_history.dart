@@ -508,9 +508,7 @@ extension SessionHistory on SessionStore {
     final task = session.tasks[taskId];
     if (client == null ||
         remote == null ||
-        task == null ||
-        task.native ||
-        task.phase.ended) {
+        task?.canStop != true) {
       return;
     }
     if (await client.stopTasks(remote, taskId: taskId)) {

@@ -7,6 +7,7 @@ import '../chat/child_thread.dart';
 import '../chat/delegate_dialog.dart';
 import '../chat/delegation_row.dart';
 import '../chat/delegation_view.dart';
+import '../l10n/app_text.dart';
 import '../session_store.dart';
 import '../shell/surface.dart';
 import '../sources/source_icons.dart';
@@ -44,9 +45,9 @@ class SubagentsSurface extends WorkSurface {
 
 /// One thread the person opened in the panel: what the child said and where its reader had scrolled to, kept while the panel is.
 class _Page {
-  _Page(DelegateTask task) : thread = ChildThread(task);
+  _Page(DelegateTask task) : thread = DesktopChildThread(task);
 
-  final ChildThread thread;
+  final DesktopChildThread thread;
   final ScrollController scroll = ScrollController();
 }
 
@@ -113,7 +114,7 @@ class _SubagentsPanelState extends State<SubagentsPanel> {
 
   Future<void> _stopTree(SessionStore store, DelegateTask task) async {
     final tasks = widget.session.tasks;
-    final targets = [...tasks.descendantsOf(task.id), task].where((each) => !each.phase.ended && !each.native).toList();
+    final targets = [...tasks.descendantsOf(task.id), task].where((each) => each.canStop).toList();
     for (final each in targets) {
       await store.stopTask(widget.session, each.id);
     }
@@ -141,7 +142,7 @@ class _SubagentsPanelState extends State<SubagentsPanel> {
       listenable: store,
       builder: (context, _) {
         final look = context.chatLook;
-        final tree = Lineage.of(session);
+        final tree = sessionLineage(session);
         final open = _open != null && tree[_open!] != null ? _open : null;
         final all = DelegationView(tree.views);
         final canStopAll = session.tasks.hostLive.isNotEmpty;
@@ -236,7 +237,7 @@ class _List extends StatelessWidget {
                   const SizedBox(width: 10),
                   Expanded(child: Text(child.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: look.text, fontSize: 14))),
                   const SizedBox(width: 8),
-                  Text(child.word, style: TextStyle(color: stateColor(look, child), fontSize: 13)),
+                  Text(AppText.of(context)(child.wordKey), style: TextStyle(color: stateColor(look, child), fontSize: 13)),
                   if (timeWord(child, now()) case final time?)
                     Padding(padding: const EdgeInsets.only(left: 8), child: Text(time, style: TextStyle(color: look.muted, fontSize: 13))),
                   if (session.tasks[child.id] case final task?)
@@ -269,8 +270,8 @@ class _StopMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     if (!view.live) return const SizedBox(width: 40);
     if (task.native) {
-      return const Tooltip(
-        message: "Started by the conversation's agent: only that agent can stop it",
+      return Tooltip(
+        message: AppText.of(context)('children.stop.native'),
         child: Padding(padding: EdgeInsets.symmetric(horizontal: 11), child: Icon(Icons.lock_outline, size: 18)),
       );
     }
@@ -280,8 +281,8 @@ class _StopMenu extends StatelessWidget {
       icon: const Icon(Icons.stop_circle_outlined, size: 18),
       onSelected: (value) => value == 'tree' ? onStopTree() : onStopOne(),
       itemBuilder: (_) => [
-        PopupMenuItem(key: Key('stop-one-${task.id}'), value: 'one', child: const Text('Stop this one')),
-        PopupMenuItem(key: Key('stop-tree-${task.id}'), value: 'tree', child: const Text('Stop with descendants')),
+        PopupMenuItem(key: Key('stop-one-${task.id}'), value: 'one', child: Text(AppText.of(context)('children.stop.one'))),
+        PopupMenuItem(key: Key('stop-tree-${task.id}'), value: 'tree', child: Text(AppText.of(context)('children.stop.tree'))),
       ],
     );
   }
@@ -312,7 +313,7 @@ class _Detail extends StatelessWidget {
   Widget build(BuildContext context) {
     final look = context.chatLook;
     final child = tree[task.id] ?? ChildView.of(task);
-    final below = session.tasks.descendantsOf(task.id).any((each) => !each.phase.ended && !each.native);
+    final below = session.tasks.descendantsOf(task.id).any((each) => each.canStop);
     final back = TextButton.icon(
       key: const Key('subagent-back'),
       onPressed: onBack,
@@ -334,7 +335,7 @@ class _Detail extends StatelessWidget {
           Ticking(
             active: child.live,
             builder: (context) => Text(
-              childLine(child, store.clock()),
+              childLine(child, store.clock(), language: AppText.of(context).language),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(color: stateColor(look, child), fontSize: 12),
@@ -344,9 +345,9 @@ class _Detail extends StatelessWidget {
       ),
     ]);
     final stops = [
-      if (child.live && !task.native) TextButton(key: const Key('subagent-stop'), onPressed: onStopOne, child: const Text('Stop')),
-      if (child.live && !task.native && below)
-        TextButton(key: const Key('subagent-stop-tree'), onPressed: onStopTree, child: const Text('Stop with descendants')),
+      if (task.canStop) TextButton(key: const Key('subagent-stop'), onPressed: onStopOne, child: const Text('Stop')),
+      if (task.canStop && below)
+        TextButton(key: const Key('subagent-stop-tree'), onPressed: onStopTree, child: Text(AppText.of(context)('children.stop.tree'))),
     ];
     return Column(children: [
       Material(

@@ -8,7 +8,10 @@ import 'editor.dart';
 import 'for_you.dart';
 import 'keys.dart';
 import 'pictures.dart';
+import 'subagents.dart';
 
+import 'package:canoa_client/acp/child_view.dart'
+    show ChildView, isDelegationCall;
 import 'package:canoa_client/brand.dart';
 import 'package:canoa_client/chat/modes.dart' show choiceLabel;
 import 'package:canoa_client/chat/session_options.dart'
@@ -171,6 +174,8 @@ AcpPermissionRequest visibleRequest(AcpPermissionRequest q) =>
       },
       toolCall: q.toolCall,
       options: q.options,
+      meta: q.meta,
+      withdrawn: q.withdrawn,
     );
 
 bool terminalIsPlain(bool plain, [TerminalDrive? drive]) =>
@@ -192,6 +197,7 @@ String tr(
   final full =
       key.startsWith('terminal.') ||
           key.startsWith('asks.') ||
+          key.startsWith('children.') ||
           key.startsWith('session.state.')
       ? key
       : 'terminal.$key';
@@ -276,12 +282,17 @@ final class _Own {
 }
 
 class Conversation {
-  Conversation(this.session, {TerminalKeys? keys}) : keys = keys ?? defaultKeys;
+  Conversation(this.session, {TerminalKeys? keys, Subagents? subagents})
+    : keys = keys ?? defaultKeys,
+      subagents = subagents ?? Subagents(session);
 
   final TerminalKeys keys;
 
   String _hint(String key) => tr(key, const {}, plain ? defaultKeys : keys);
   final ChatSession session;
+  final Subagents subagents;
+  final _finishedChildren = <String>{};
+  Timer? _childClock;
 
   /// The screen's size for this frame. The program sets it before [render].
   TerminalSize size = (columns: 80, rows: 24);
@@ -338,7 +349,11 @@ class Conversation {
   bool Function(String command)? osc;
 
   /// Only the front conversation may draw, including after an asynchronous key action.
-  void hide() => _paint = null;
+  void hide() {
+    _paint = null;
+    _childClock?.cancel();
+    _childClock = null;
+  }
 
   void showAgain() {
     _ran.removeWhere(
@@ -662,9 +677,17 @@ class Conversation {
   }
 
   Iterable<Line> _prompt(PermissionQuestion q) sync* {
-    yield [Span(oneRow(disclose(q.title), size.columns), Style.bold)];
+    yield [Span(oneRow(_permissionTitle(q), size.columns), Style.bold)];
     yield* _choice.lines();
     yield [Span(_hint(_choice.selected == null ? 'choose' : 'confirm'))];
+  }
+
+  String _permissionTitle(PermissionQuestion question) {
+    final title = disclose(question.title);
+    final child = subagents.questionTask(question);
+    return child == null
+        ? title
+        : "${tr('children.permission', {'child': disclose(child)})} · $title";
   }
 
   // A fence takes its contents with it. A list ends at a blank line
@@ -699,6 +722,38 @@ class Conversation {
     final messages = session.messages;
     final active = session.currentTurn;
     final fixed = <Line>[], live = <Line>[];
+    final now = DateTime.now();
+    subagents.sync(now);
+    final tasks = subagents.tasks;
+    if (!plain && tasks.live.isNotEmpty) {
+      _childClock ??= Timer.periodic(
+        const Duration(seconds: 1),
+        (_) => _repaint(),
+      );
+    } else {
+      _childClock?.cancel();
+      _childClock = null;
+    }
+    final children = subagents.rows(messages);
+    _finishedChildren.removeWhere((id) => tasks[id] == null);
+    if (plain) fixed.addAll(subagents.plainRows(now));
+    bool childRows(Iterable<ChildView> rows, {required bool held}) {
+      var pending = held;
+      if (plain) return pending;
+      for (final child in rows) {
+        if (_finishedChildren.contains(child.id)) continue;
+        final row = [Span(oneRow(subagents.label(child, now), size.columns))];
+        pending = pending || child.live;
+        if (pending) {
+          live.add(row);
+        } else {
+          fixed.add(row);
+          _finishedChildren.add(child.id);
+        }
+      }
+      return pending;
+    }
+
     final start = _last == null ? 0 : messages.lastIndexOf(_last!) + 1;
     // Only the contiguous, settled prefix can move into history.
     if (_stream != null &&
@@ -707,9 +762,29 @@ class Conversation {
       _committed = 0;
     }
     var blocked = false;
+    for (final m in messages.take(start)) {
+      blocked = childRows(children.remove(m) ?? const [], held: blocked);
+    }
+    blocked = childRows(children.remove(null) ?? const [], held: blocked);
     for (final m in messages.skip(start)) {
+      final rows = children.remove(m) ?? const <ChildView>[];
+      final tool = m.tool;
+      if (rows.isNotEmpty &&
+          tool != null &&
+          (isDelegationCall(tool) || tasks.nativeOf(tool.id) != null)) {
+        blocked = childRows(rows, held: blocked);
+        if (!blocked) _last = m;
+        continue;
+      }
       if (blocked) {
-        live.addAll(_message(m));
+        if (identical(m, _stream)) {
+          live.addAll(
+            markdown(m.text.substring(_committed.clamp(0, m.text.length))),
+          );
+        } else {
+          live.addAll(_message(m));
+        }
+        childRows(rows, held: true);
         continue;
       }
       final running = active != null && m.turn == active.id;
@@ -718,6 +793,7 @@ class Conversation {
           (status == ToolStatus.pending || status == ToolStatus.running)) {
         blocked = true;
         live.addAll(_message(m));
+        childRows(rows, held: true);
         continue;
       }
       if (m.role == MessageRole.agent &&
@@ -741,6 +817,7 @@ class Conversation {
         if (running && identical(m, messages.last)) {
           if (end < text.length) live.addAll(markdown(text.substring(end)));
           blocked = true;
+          childRows(rows, held: true);
           continue;
         }
         _stream = null;
@@ -761,7 +838,9 @@ class Conversation {
         }
       }
       _last = m;
+      blocked = childRows(rows, held: blocked);
     }
+    childRows(children.values.expand((rows) => rows), held: blocked);
     if (session.turns.lastOrNull case final turn?) {
       if (!turn.isRunning && turn != _ended) {
         _ended = turn;
@@ -807,7 +886,7 @@ class Conversation {
       if (pending != null) {
         fixed.add([
           Span(tr('permission'), Style.bold),
-          Span(' · ' + disclose(pending.title)),
+          Span(' · ' + _permissionTitle(pending)),
         ]);
         if (pending.detail case final detail?) {
           fixed.addAll(_barred(detail));
@@ -846,6 +925,10 @@ class Conversation {
       }
     } else if (session.pendingQuestions.isNotEmpty) {
       live.add([Span(_hint('question'))]);
+    } else if (subagents.open) {
+      live.clear();
+      subagents.draw(live, size, now, _message);
+      live.addAll(statusLine(_statusParts(), columns: size.columns));
     } else if (forYou case final view? when view.open) {
       view.draw(fixed, live, size);
       live.addAll(statusLine(_statusParts(), columns: size.columns));
@@ -932,6 +1015,7 @@ class Conversation {
 
   bool _reserved(String name) =>
       name == 'keys' ||
+      name == 'subagents' ||
       onSessions != null && (name == 'sessions' || name == 'close');
 
   bool _agentOwns(String name) =>
@@ -968,6 +1052,7 @@ class Conversation {
       ..add(const _Own('resume', 'cmd_resume'))
       ..add(const _Own('sessions', 'cmd_sessions'))
       ..add(const _Own('close', 'cmd_close'))
+      ..add(const _Own('subagents', 'children.title'))
       ..add(const _Own('foryou', 'asks.title'));
     return owns;
   }
@@ -1073,6 +1158,13 @@ class Conversation {
           return;
         }
         await close();
+      case 'subagents':
+        final now = DateTime.now();
+        if (plain && rest.isNotEmpty) {
+          await subagents.readNumber(rest, _said, now, _message);
+        } else {
+          subagents.show(_said, now, plain: plain);
+        }
       case 'foryou':
         final view = forYou;
         if (view == null) {
@@ -1197,6 +1289,17 @@ class Conversation {
     if (_left() case final left?) yield StatusPart(left);
     if (forYou?.count case final count? when count > 0) {
       yield StatusPart(tr('asks.count', {'n': count}));
+    }
+    final working = subagents.tree.views
+        .where(
+          (child) =>
+              child.live && !child.asking && !child.phase.waitingOnPerson,
+        )
+        .length;
+    if (working > 0) {
+      yield StatusPart(
+        tr('children.working.${working == 1 ? 'one' : 'many'}', {'n': working}),
+      );
     }
   }
 
@@ -1463,7 +1566,7 @@ class Conversation {
   /// Whether [stroke] ends the program: with nothing written, or with Ctrl+C again where the agent did not stop. A held key is not again.
   bool exits(Stroke stroke) {
     final id = keys.idOf(stroke, plain: plain);
-    if (id == 'interrupt' && _showingForYou) return false;
+    if (id == 'interrupt' && (_showingForYou || _showingChildren)) return false;
     final turn = session.currentTurn;
     if (id == 'interrupt' && turn != null) {
       return turn == _stopping && _asked.elapsedMilliseconds >= 500;
@@ -1476,6 +1579,8 @@ class Conversation {
       session.pendingPermissions.isEmpty &&
       session.pendingQuestions.isEmpty;
 
+  bool get _showingChildren => subagents.open && !session.needsYou;
+
   Future<void> press(Stroke stroke) async {
     if (stroke.focus case final focus?) {
       inFront = focus;
@@ -1487,6 +1592,17 @@ class Conversation {
     }
     final id = keys.idOf(stroke, plain: plain);
     final pieceStroke = keys.forPiece(stroke, id);
+    if (_showingChildren) {
+      if (id == 'stop_turn_esc' ||
+          id == 'interrupt' ||
+          stroke.chord?.key == 'Esc') {
+        subagents.back();
+      } else if (pieceStroke != null) {
+        await _holdDraft(() => subagents.press(pieceStroke, _said));
+      }
+      _repaint();
+      return;
+    }
     if (_showingForYou) {
       final view = forYou!;
       if (id == 'stop_turn_esc' ||
@@ -1518,7 +1634,7 @@ class Conversation {
       }
     }
     if (id == 'show_changes' && _showChanges()) return;
-    if (_picking != null) {
+    if (_picking != null && !session.needsYou) {
       if (id == 'stop_turn_esc' || id == 'interrupt') {
         _closePick();
         _repaint();

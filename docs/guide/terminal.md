@@ -41,6 +41,16 @@ When another conversation asks for an answer, {{ name }} shows how many need you
 
 Use `/close` to end the conversation you are viewing, or choose **Close a conversation** from the list to end one by number. When you quit the terminal, shared conversations stay open on the host until its idle limit, the agent exits or the host stops. The others end with their links. A line says what happens to the conversations you were away from.
 
+## Subagents
+
+When an agent hands off work, {{ name }} shows a row with the task's title, agent or model when known, state, and elapsed time. The row updates while the task runs. A failed task shows the reason when one is available. The status line counts working subagents.
+
+Type `/subagents` to see the conversation's task tree. Within each branch, tasks waiting for you come first, followed by working and finished tasks. Move with the arrows and press Enter to read the task's brief, replies, tools, and result or error when available. Press Esc to go back. A permission shows which subagent asks and counts toward the conversation needing you in `/sessions`.
+
+In the tree, press S to stop the selected task or T to stop it and the tasks it started. Only the agent that started one of its own subagents can stop it.
+
+In plain mode, {{ name }} prints a line at the start and end of each task. Type `/subagents` for the numbered tree and `/subagents 2` to read its second entry.
+
 ## For you
 
 When an agent leaves something that needs your attention, {{ name }} shows a notice and counts the items waiting under the prompt. Type `/foryou` to read them. Your workspace comes first, with open items before answered ones. Items from other workspaces show their folder.

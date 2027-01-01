@@ -8,12 +8,14 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:canoa_client/brand.dart';
+import 'package:canoa_client/acp/delegate.dart';
 import 'package:canoa_client/control/control_client.dart';
 import 'package:canoa_client/control/program_link.dart';
 import 'package:canoa_terminal/args.dart';
 import 'package:canoa_terminal/chat.dart';
 import 'package:canoa_terminal/host_run.dart';
 import 'package:canoa_terminal/host_session.dart';
+import 'package:caney_core/chords.dart';
 import 'package:caney_tui/caney_tui.dart';
 import 'package:test/test.dart';
 
@@ -25,6 +27,60 @@ void main() {
   final skip = host == null || !File(host).existsSync()
       ? 'CANOA_TEST_HOST names a built canoa'
       : null;
+
+  test('the terminal opts in, answers a child, and reads its result', () async {
+    await _withHost(host!, (env, work, binary, config) async {
+      final opened = await _open(binary, work, env, config);
+      try {
+        final chat = await openEntry(
+          link: opened.link,
+          control: opened.control,
+          entry: 'echo',
+          cwd: work.path,
+        );
+        final view = Conversation(chat.session, subagents: chat.subagents)
+          ..plain = true;
+        final screen = StringBuffer();
+        void paint(Iterable<Line> fixed, Iterable<Line> live) {
+          for (final line in fixed) {
+            screen.writeln(line.map((span) => span.text).join());
+          }
+        }
+
+        chat.session.addListener(() => view.render(paint));
+        final start = chat.session.send(
+          'CallOn canoa-delegate delegate_task '
+          '{"source":"worker","title":"Proofread","task":"Permission"}',
+        );
+        await start;
+        await _until(
+          () => chat.session.pendingPermissions.isNotEmpty,
+          waitingFor: () => screen.toString(),
+        );
+        expect(screen.toString(), contains('Proofread asks'));
+        final task = chat.subagents.tasks.all.single;
+        expect(task.source, 'worker');
+        expect(chat.session.answerPermission(allow: true), isTrue);
+        await _until(
+          () => task.phase.ended,
+          waitingFor: () => task.message ?? '',
+        );
+        expect(task.phase, TaskPhase.completed);
+        expect(task.result, isNotEmpty);
+        expect(screen.toString(), isNot(contains('\n${task.result}\n')));
+        await view.press(Stroke.typed('/subagents'));
+        await view.press(const Stroke.chord(Chord('Enter')));
+        expect(screen.toString(), contains('1  Proofread'));
+        await view.press(Stroke.typed('/subagents 1'));
+        await view.press(const Stroke.chord(Chord('Enter')));
+        expect(screen.toString(), contains(task.result!));
+        view.hide();
+        await chat.close();
+      } finally {
+        await opened.link.close();
+      }
+    }, worker: true);
+  }, skip: skip);
 
   test('one link keeps two conversations with the same agent', () async {
     await _withHost(host!, (env, work, binary, config) async {
@@ -440,11 +496,13 @@ Future<void> _withHost(
     String binary,
     File config,
   )
-  body,
-) async {
+  body, {
+  bool worker = false,
+}) async {
   final binary = File(host).absolute;
   final agent = File(
-    '${binary.parent.uri.resolve('examples/').toFilePath()}${Platform.isWindows ? 'stdio_agent.exe' : 'stdio_agent'}',
+    Platform.environment['CANOA_TEST_AGENT'] ??
+        '${binary.parent.uri.resolve('examples/').toFilePath()}${Platform.isWindows ? 'stdio_agent.exe' : 'stdio_agent'}',
   );
   expect(agent.existsSync(), isTrue, reason: agent.path);
   final root = await Directory.systemTemp.createTemp('canoa-tui-test-');
@@ -469,12 +527,27 @@ link_idle_seconds = 2
 
 [host.agents.echo]
 program = ${jsonEncode(agent.path)}
-args = ["--scripted", ${jsonEncode('--state=$state')}]
+args = ["--scripted", ${jsonEncode('--state=$state')}${worker ? ', "--mcp-http"' : ''}]
 shared = true
 shared_idle_seconds = 1
+${worker ? '''
+listen = "127.0.0.1:0"
+
+[host.agents.worker]
+program = ${jsonEncode(agent.path)}
+args = ["--scripted", "--mcp-http"]
+listen = "127.0.0.1:0"
+''' : ''}
 ''');
   try {
     await body(_sandbox(root, home, config), work, binary.path, config);
+  } on Object {
+    final log = File('${home.path}/link-host.log');
+    if (await log.exists()) {
+      final lines = await log.readAsLines();
+      print(lines.reversed.take(16).toList().reversed.join('\n'));
+    }
+    rethrow;
   } finally {
     await deleteFolder(root);
   }

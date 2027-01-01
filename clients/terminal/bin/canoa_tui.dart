@@ -238,6 +238,7 @@ Future<int> run(
     },
   );
   try {
+    conversation?.hide();
     child?.kill();
     store.dispose();
     final connection = link;

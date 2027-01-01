@@ -582,13 +582,14 @@ Future<int> _conversation({
   void show(LinkedChat opened, String banner) {
     final previous = currentView();
     previous?.hide();
-    final shown = Conversation(opened.session, keys: keys)
-      ..plain = linesOnce
-      ..handTerminal = program.suspend
-      ..takesImages = opened.connection.client.takesImages
-      ..quiet = quiet
-      ..inFront = focused
-      ..osc = program.osc;
+    final shown =
+        Conversation(opened.session, keys: keys, subagents: opened.subagents)
+          ..plain = linesOnce
+          ..handTerminal = program.suspend
+          ..takesImages = opened.connection.client.takesImages
+          ..quiet = quiet
+          ..inFront = focused
+          ..osc = program.osc;
     shown.note(banner);
     if (previous == null && keys.rejected.isNotEmpty) {
       shown.note(tr('keys_rejected', {'ids': keys.rejected.join(', ')}));
@@ -636,7 +637,10 @@ Future<int> _conversation({
       changed();
     }
 
-    openChats.add(opened.session);
+    openChats.add(
+      opened.session,
+      childNeedsYou: () => opened.subagents.needsYou,
+    );
     chats[opened.session] = (
       linked: opened,
       view: shown,

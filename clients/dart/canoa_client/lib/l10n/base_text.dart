@@ -1,5 +1,6 @@
 import 'package:caney_core/caney_core.dart' show WordPack;
 
+import 'children_text.dart';
 import 'link_text.dart';
 import 'roles_text.dart';
 import 'terminal_text.dart';
@@ -15,6 +16,7 @@ const WordPack canoaWords = WordPack(defaultLanguage: baseLanguage, strings: bas
 /// under `shell.` that caney says too replaces caney's text.
 const Map<String, Map<String, String>> baseStrings = {
   'en': {
+    ...childrenEnglish,
     ...rolesEnglish,
     ...linkEnglish,
     ...terminalEnglish,
@@ -2025,6 +2027,7 @@ const Map<String, Map<String, String>> baseStrings = {
         'that can write there, an agent included, decides what runs next.',
   },
   'es': {
+    ...childrenSpanish,
     ...rolesSpanish,
     ...linkSpanish,
     ...terminalSpanish,

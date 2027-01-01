@@ -93,6 +93,11 @@ the terminal leaves. Its other conversations end when their links close.
 `/foryou` opens the host's For you list. Its waiting count and new-item notices follow the
 host's pushes. `lib/for_you.dart` draws the list, the item and its actions using the shared
 asks model. The picker and answer text have their own input, with numbered lines in plain mode.
+`/subagents` lists the current conversation's children as a tree, with waiting tasks first
+among siblings. Enter reads a child and Esc returns. S stops a host task and T also stops
+its descendants. Plain mode prints the numbered tree, and `/subagents 2` reads the second
+entry. `lib/subagents.dart` draws the rows and reader from the shared child models.
+`lib/host_session.dart` opts in to delegated tasks and routes their events and requests.
 `CompletionList`, `statusLine` and `NumberedList` are the shared terminal pieces.
 
 `lib/args.dart` reads the flags. `lib/host_session.dart` opens the link, the agents and the

@@ -1,6 +1,7 @@
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/app_text.dart';
 import '../session_store.dart';
 import '../sources/source_icons.dart' show SourceMark;
 import 'delegation_row.dart' show Ticking, stateColor;
@@ -126,7 +127,7 @@ class _BackgroundTasksState extends State<BackgroundTasks> {
           const SizedBox(width: 8),
           Expanded(child: Text(child.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13))),
           const SizedBox(width: 8),
-          Text(child.word, style: TextStyle(color: stateColor(look, child), fontSize: 12)),
+          Text(AppText.of(context)(child.wordKey), style: TextStyle(color: stateColor(look, child), fontSize: 12)),
           if (elapsed != null) Padding(padding: const EdgeInsets.only(left: 8), child: Text(spanLabel(elapsed), style: TextStyle(color: look.muted, fontSize: 12))),
           if (child.live && !child.native && stop != null)
             IconButton(

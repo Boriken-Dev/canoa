@@ -124,7 +124,7 @@ void main() {
       scene.host.ask(10, 'Edit a.txt', task: 't1');
       await _let(tester);
       final task = scene.session.tasks['t1']!;
-      final thread = ChildThread(task);
+      final thread = DesktopChildThread(task);
       await tester.pumpWidget(_app(
         ListenableBuilder(
           listenable: scene.store,

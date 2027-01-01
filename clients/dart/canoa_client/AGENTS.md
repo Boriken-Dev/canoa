@@ -49,6 +49,7 @@ HostControl.dialing(Future<HostLink> Function() dial, {Duration wait});   // a h
 | `acp/client.dart` | `VerifiedAgent` (`VerifiedAgent.open`: no client until the peer is proven by a `VerifyAcpPeer`), `AgentDecider`, `AgentElicitor`; re-exports `coqui_acp` |
 | `acp/chat_connection.dart` | `VerifiedChatConnection`: a `ChatConnection` over that client |
 | `acp/delegate.dart`, `acp/delegate_targets.dart` | subagent tasks and who a conversation may hand work to |
+| `acp/child_view.dart`, `acp/child_thread.dart` | the shared child tree, state labels, and transcript built from a child's own updates |
 | `acp/hub_wire.dart`, `acp/mcp_list.dart`, `acp/usage_wire.dart`, `acp/message_limit.dart` | what the host says beside ACP: its hub, the MCP servers, usage and profile approvals, the message limit |
 | `acp/answers.dart` | who answered a permission request: `answerDevice` (where this program's answers are given), `AnswerRecord` (the host's record: how, who, what, when); `HubWire.answerMeta(how:, rule:, then:)` is the `_meta` a program puts on an answer (`ChatSession.permissionMeta`), null unless a device is set and the host says it reads it; the hub's `HubAnswered` event brings the record |
 | `acp/link_secret.dart`, `acp/secret_wire.dart`, `acp/noise_secret.dart` | the sealed secret prompts: `linkSecretIdentity`, `SecretIdentity`, `AgentSecrets` |

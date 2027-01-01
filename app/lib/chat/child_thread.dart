@@ -1,8 +1,9 @@
-import 'package:coqui_acp/coqui_acp.dart' show AcpSessionUpdate;
+import 'package:canoa_client/acp/child_thread.dart';
 import 'package:coqui_acp_chat/coqui_acp_chat.dart' as pkg;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/app_text.dart';
 import '../session_store.dart';
 import '../sources/source_icons.dart';
 import '../theme/look.dart';
@@ -15,39 +16,25 @@ import 'reply_voice.dart' show followReplies;
 import 'session_views.dart';
 import 'web_picture.dart';
 
-/// What a child said, built from the updates the host sent, through the same model the conversation's own agent's updates go
-/// through, so every card the transcript draws for the agent it draws for the child.
-final class ChildThread {
-  ChildThread(DelegateTask task) : _session = pkg.ChatSession(id: task.id, agent: task.source);
+/// Adds the desktop renderers to the shared child's transcript.
+final class DesktopChildThread {
+  DesktopChildThread(DelegateTask task) : thread = ChildThread(task);
 
-  final pkg.ChatSession _session;
+  final ChildThread thread;
   final _terminals = KeptTerminals();
-  int _applied = 0;
 
-  /// Takes what [task] heard since the last call.
-  void sync(DelegateTask task) {
-    final fresh = task.updatesSeen - _applied;
-    if (fresh <= 0) return;
-    final updates = task.updates;
-    for (final raw in updates.sublist(updates.length - (fresh > updates.length ? updates.length : fresh))) {
-      _session.apply(AcpSessionUpdate(task.id, raw));
-    }
-    _applied = task.updatesSeen;
-  }
-
-  List<ChatEntryData> get entries => [for (final message in _session.messages) ModelEntry(message)];
-
-  /// What the child has said, in order, for voice mode to follow.
-  List<pkg.ChatMessage> get messages => _session.messages;
-  Map<String, pkg.TerminalView> get terminals => _terminals.of(_session.terminals);
-  List<pkg.PlanEntry> get plan => _session.plan;
+  void sync(DelegateTask task) => thread.sync(task);
+  List<ChatEntryData> get entries => [for (final message in messages) ModelEntry(message)];
+  List<pkg.ChatMessage> get messages => thread.messages;
+  Map<String, pkg.TerminalView> get terminals => _terminals.of(thread.terminals);
+  List<pkg.PlanEntry> get plan => thread.plan;
 }
 
 /// What a child's header says in one line: its source, state, how long it ran (or when it was last heard of) and that the person
 /// cannot write to it.
-String childLine(ChildView child, DateTime now) {
+String childLine(ChildView child, DateTime now, {String language = 'en'}) {
   final time = timeWord(child, now);
-  return '${child.source} · ${child.word}${time == null ? '' : ' · $time'} · read only';
+  return '${child.source} · ${child.wordIn(language)}${time == null ? '' : ' · $time'} · read only';
 }
 
 /// The tools a child's updates show it used, each once with how many times, in the order first used.
@@ -79,6 +66,7 @@ class ChildFacts extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final look = context.chatLook;
+    final words = AppText.of(context);
     final muted = TextStyle(color: look.muted, fontSize: 13);
     final head = muted.copyWith(fontWeight: FontWeight.w600);
     final tools = toolsOf(task);
@@ -97,7 +85,7 @@ class ChildFacts extends StatelessWidget {
     final failure = (task.phase == TaskPhase.failed || task.phase == TaskPhase.rejected) ? task.message : null;
     final bare = task.native && !task.reportsProgress;
     final parts = <Widget>[
-      if (task.brief != null && (full || bare)) part('Task', Text(task.brief!, maxLines: 6, overflow: TextOverflow.ellipsis), const Key('child-task')),
+      if (task.brief != null && (full || bare)) part(words('children.task'), Text(task.brief!, maxLines: 6, overflow: TextOverflow.ellipsis), const Key('child-task')),
       if (full && where.isNotEmpty) part('Context', Text(where, style: muted), const Key('child-context')),
       if (full && tools.isNotEmpty)
         part(
@@ -111,10 +99,10 @@ class ChildFacts extends StatelessWidget {
           ),
           const Key('child-tools'),
         ),
-      if (task.result != null && (full || bare)) part('Result', Text(task.result!, maxLines: 12, overflow: TextOverflow.ellipsis), const Key('child-result')),
+      if (task.result != null && (full || bare)) part(words('children.result'), Text(task.result!, maxLines: 12, overflow: TextOverflow.ellipsis), const Key('child-result')),
       if (full) part('Tokens', Text(tokensLine(task.usage), style: muted), const Key('child-tokens')),
-      if (failure != null) part('Error', Text(failure, style: TextStyle(color: look.danger, fontSize: 13)), const Key('child-error')),
-      if (bare) Text('Live progress not reported', key: const Key('child-not-reported'), style: muted),
+      if (failure != null) part(words('children.error'), Text(failure, style: TextStyle(color: look.danger, fontSize: 13)), const Key('child-error')),
+      if (bare) Text(words('children.no_progress'), key: const Key('child-not-reported'), style: muted),
     ];
     if (parts.isEmpty) return const SizedBox.shrink();
     return Padding(
@@ -143,7 +131,7 @@ class ChildThreadBody extends StatelessWidget {
   final SessionStore store;
   final ChatSession session;
   final DelegateTask task;
-  final ChildThread thread;
+  final DesktopChildThread thread;
   final ChildView? parent;
   final ScrollController? scroll;
 
@@ -209,7 +197,7 @@ class ChildThreadView extends StatefulWidget {
 }
 
 class _ChildThreadViewState extends State<ChildThreadView> {
-  late ChildThread _thread = ChildThread(widget.task);
+  late DesktopChildThread _thread = DesktopChildThread(widget.task);
 
   @override
   void initState() {
@@ -241,7 +229,7 @@ class _ChildThreadViewState extends State<ChildThreadView> {
       widget.store.addListener(_follow);
     }
     if (oldWidget.task.id != widget.task.id) {
-      _thread = ChildThread(widget.task);
+      _thread = DesktopChildThread(widget.task);
       _follow();
     }
   }
@@ -250,7 +238,7 @@ class _ChildThreadViewState extends State<ChildThreadView> {
   Widget build(BuildContext context) {
     final task = widget.task, session = widget.session, store = widget.store;
     final look = context.chatLook;
-    final tree = Lineage.of(session);
+    final tree = sessionLineage(session);
     final child = tree[task.id] ?? ChildView.of(task);
     return Column(children: [
       Material(
@@ -273,7 +261,7 @@ class _ChildThreadViewState extends State<ChildThreadView> {
                 Ticking(
                   active: child.live,
                   builder: (context) => Text(
-                    childLine(child, store.clock()),
+                    childLine(child, store.clock(), language: AppText.of(context).language),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: stateColor(look, child), fontSize: 12),
@@ -281,7 +269,7 @@ class _ChildThreadViewState extends State<ChildThreadView> {
                 ),
               ]),
             ),
-            if (child.live && !task.native)
+            if (task.canStop)
               TextButton.icon(
                 key: const Key('child-stop'),
                 onPressed: () => store.stopTask(session, task.id),

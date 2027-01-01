@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/app_text.dart';
 import '../sources/source_icons.dart';
 import 'delegation_view.dart';
 
@@ -251,7 +252,7 @@ class _ChildLine extends StatelessWidget {
                 builder: (context, _) => ConstrainedBox(
                   constraints: BoxConstraints(maxWidth: (MediaQuery.sizeOf(context).width * 0.4).clamp(120.0, 260.0)),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Flexible(child: Text(child.word, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: color, fontSize: 13))),
+                    Flexible(child: Text(AppText.of(context)(child.wordKey), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: color, fontSize: 13))),
                     if (elapsed != null)
                       Flexible(child: Padding(padding: const EdgeInsets.only(left: 8), child: Text(elapsed, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: look.muted, fontSize: 13)))),
                   ]),

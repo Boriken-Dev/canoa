@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:coqui_acp/coqui_acp.dart' show AcpPermissionRequest;
 import 'package:coqui_acp_chat/coqui_acp_chat.dart' as pkg;
 
 import '../brand.dart';
@@ -10,6 +11,18 @@ import 'delegate_targets.dart';
 /// The `_meta` key of `initialize` with which a client tells the host it can show a delegated task, answer what the task's agent
 /// asks of the person and stop it. Without it the host gives its agents no delegation tool.
 const delegateMeta = 'dev.boriken.canoa/delegate';
+
+/// The task whose permission the host relayed to its parent session.
+String? permissionTaskId(AcpPermissionRequest request) {
+  final named = request.meta?[delegateMeta];
+  if (named is Map) {
+    final id = named['taskId'];
+    if (id is String && id.isNotEmpty) return id;
+  }
+  final id = request.toolCallId;
+  final colon = id.indexOf(':');
+  return colon <= 0 ? null : id.substring(0, colon);
+}
 
 /// The host's notification of what became of a task and of what its agent said.
 const delegateEventMethod = '_canoa/delegate/event';
@@ -99,6 +112,7 @@ final class DelegateTask {
   final int order;
   String title = '';
   String source = '';
+  String? model;
   String? folder;
 
   /// What the task was handed besides its text, as the host recorded it ("2 turns, 1,204 bytes"); null when only the task.
@@ -123,8 +137,10 @@ final class DelegateTask {
   /// the child was given are known.
   bool reportsProgress = true;
 
-  /// What a native task was asked to do.
+  /// What the task was asked to do, when the client has the brief.
   String? brief;
+
+  bool get canStop => !native && !phase.ended;
 
   /// How many of the child's updates a native task has taken.
   int nativeApplied = 0;
@@ -176,7 +192,7 @@ final class DelegateTasks {
   bool get isEmpty => _byId.isEmpty;
 
   /// The tasks the host runs and has not ended: what Stop all asks the host to stop.
-  List<DelegateTask> get hostLive => [for (final task in live) if (!task.native) task];
+  List<DelegateTask> get hostLive => all.where((task) => task.canStop).toList();
 
   /// The task that started [task]: the one the host's metadata names, else the first whose own delegation call named it.
   DelegateTask? parentOf(DelegateTask task) {
@@ -233,6 +249,7 @@ final class DelegateTasks {
         changed = true;
       }
       task.parentCall = child.parentToolCallId;
+      task.model = child.model;
       task.reportsProgress = child.reportsProgress;
       final title = child.title ?? (child.task == null ? null : _text(child.task!.split('\n').first, 80));
       if (title != null && task.title != title) {
@@ -365,6 +382,7 @@ final class DelegateTasks {
       if (metadata is Map) {
         task.title = _text(metadata['title'], 80) ?? task.title;
         task.source = _text(metadata['source']) ?? task.source;
+        task.model = _text(metadata['model']) ?? task.model;
         task.folder = _text(metadata['folder'], 1000) ?? task.folder;
         if (metadata['remote'] == true) task.remote = true;
         task.handed = _handed(metadata['context']) ?? task.handed;

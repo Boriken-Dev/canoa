@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:caney_tui/caney_tui.dart' show disclose;
 import 'package:canoa_client/acp/answers.dart';
+import 'package:canoa_client/acp/delegate.dart';
 import 'package:canoa_client/acp/hub_wire.dart';
 import 'package:canoa_client/brand.dart';
 import 'package:canoa_client/control/control_client.dart';
@@ -15,6 +16,7 @@ import 'package:coqui_acp/coqui_acp.dart';
 import 'package:coqui_acp_chat/coqui_acp_chat.dart';
 
 import 'chat.dart';
+import 'subagents.dart';
 
 /// One agent the host's configuration offers.
 final class HostAgent {
@@ -59,6 +61,10 @@ final class LinkedChat {
     this.connection,
     this.hub,
     this._entry,
+    this.subagents,
+    this._delegate,
+    this._taskEvents,
+    this._toolUpdates,
   );
 
   final ProgramLink link;
@@ -68,6 +74,10 @@ final class LinkedChat {
   final AcpChatConnection connection;
   final HubWire hub;
   final HostLink _entry;
+  final Subagents subagents;
+  final DelegateWire _delegate;
+  final StreamSubscription<DelegateNotice> _taskEvents;
+  final StreamSubscription<AcpSessionUpdate> _toolUpdates;
 
   /// A shared conversation needs an explicit end. An unshared one ends with its stream.
   Future<void> endSession() async {
@@ -78,6 +88,9 @@ final class LinkedChat {
 
   /// Closes this conversation and leaves the control stream open for the next one.
   Future<void> releaseSession() async {
+    await _taskEvents.cancel();
+    await _toolUpdates.cancel();
+    _delegate.close();
     hub.close();
     await connection.close();
     await _entry.close();
@@ -299,14 +312,18 @@ Future<LinkedChat> _open(
   String title,
 ) async {
   final incoming = StreamController<String>();
+  final delegate = DelegateWire(raw.send, optIn: true);
   raw.messages.listen(
     (message) {
-      if (!incoming.isClosed) incoming.add(hub.incoming(message));
+      if (!incoming.isClosed && !delegate.takes(message)) {
+        incoming.add(hub.incoming(message));
+      }
     },
     onError: (Object error, StackTrace stack) {
       if (!incoming.isClosed) incoming.addError(error, stack);
     },
     onDone: () {
+      delegate.close();
       if (!incoming.isClosed) unawaited(incoming.close());
     },
   );
@@ -315,47 +332,113 @@ Future<LinkedChat> _open(
     store,
     (decide, ask) => AcpClient(
       incoming: incoming.stream,
-      send: (message) => raw.send(hub.outgoing(message)),
+      send: (message) => raw.send(delegate.outgoing(hub.outgoing(message))),
       clientName: Brand.shortName,
       requestTimeout: const Duration(seconds: 90),
       decider: (request) => decide(visibleRequest(request)),
       textFlush: 1,
     ),
   );
-  await connection.client.initialize();
-  final ChatSession session;
-  if (resumeId == null) {
-    final pending = <AcpSessionUpdate>[];
-    final heard = connection.client.updates.listen(pending.add);
-    final opened = await connection.client.openSession(cwd: cwd);
-    await heard.cancel();
-    session =
-        store.add(title: title, agent: entry, sessionId: opened.id, cwd: cwd)
-          ..applyOpened(opened)
-          ..attach(connection);
-    for (final update in pending) {
-      if (update.sessionId == opened.id) session.apply(update);
+  Subagents? children;
+  final pendingTasks = <DelegateNotice>[];
+  void applyTask(DelegateNotice notice) {
+    final view = children;
+    if (view == null) {
+      pendingTasks.add(notice);
+      return;
     }
-  } else {
-    session = store.add(
-      title: title,
-      agent: entry,
-      sessionId: resumeId,
-      cwd: cwd,
-    )..attach(connection);
-    await session.reopen(() async {
-      // The host offers resume, so the client asks for that. The hub replays the conversation as
-      // updates before the answer, which that request does not say. Asking to load replays from the start.
-      hub.arm(resumeId);
-      final opened = await connection.client.reopenSession(resumeId, cwd: cwd);
-      if (opened.replayed || session.messages.isNotEmpty) {
-        return AcpOpenedSession(opened.id, opened.raw, replayed: true);
-      }
-      return opened;
-    });
+    if (notice['sessionId'] == view.session.sessionId &&
+        view.tasks.apply(notice, at: DateTime.now())) {
+      view.withdrawEnded();
+      view.session.notifyListeners();
+    }
   }
-  session.permissionMeta = (request, decision, by) => hub.answerMeta();
-  return LinkedChat(link, control, store, session, connection, hub, raw);
+
+  final taskEvents = delegate.events.listen(applyTask);
+  final briefs = <String, String>{};
+  final toolUpdates = connection.client.updates.listen((update) {
+    final raw = update.raw;
+    final call = raw['toolCallId'];
+    final args = raw['rawInput'];
+    if (raw['sessionUpdate'] != 'tool_call' || call is! String || args is! Map)
+      return;
+    final brief = args['task'];
+    if (brief is! String) return;
+    if (children case final view?) {
+      view.noteBrief(call, brief);
+    } else {
+      if (briefs.length >= maxTasks) briefs.remove(briefs.keys.first);
+      briefs[call] = brief;
+    }
+  });
+  try {
+    await connection.client.initialize();
+    final ChatSession session;
+    if (resumeId == null) {
+      final pending = <AcpSessionUpdate>[];
+      final heard = connection.client.updates.listen(pending.add);
+      final opened = await connection.client.openSession(cwd: cwd);
+      await heard.cancel();
+      session =
+          store.add(title: title, agent: entry, sessionId: opened.id, cwd: cwd)
+            ..applyOpened(opened)
+            ..attach(connection);
+      for (final update in pending) {
+        if (update.sessionId == opened.id) session.apply(update);
+      }
+    } else {
+      session = store.add(
+        title: title,
+        agent: entry,
+        sessionId: resumeId,
+        cwd: cwd,
+      )..attach(connection);
+      await session.reopen(() async {
+        // The host offers resume, so the client asks for that. The hub replays the conversation as
+        // updates before the answer, which that request does not say. Asking to load replays from the start.
+        hub.arm(resumeId);
+        final opened = await connection.client.reopenSession(
+          resumeId,
+          cwd: cwd,
+        );
+        if (opened.replayed || session.messages.isNotEmpty) {
+          return AcpOpenedSession(opened.id, opened.raw, replayed: true);
+        }
+        return opened;
+      });
+    }
+    session.permissionMeta = (request, decision, by) => hub.answerMeta();
+    final subagents = children = Subagents(
+      session,
+      stop: (id) => delegate.stop(session.sessionId!, taskId: id),
+      history: (id) => delegate.history(session.sessionId!, id),
+    );
+    briefs.forEach(subagents.noteBrief);
+    for (final notice in pendingTasks) {
+      applyTask(notice);
+    }
+    pendingTasks.clear();
+    return LinkedChat(
+      link,
+      control,
+      store,
+      session,
+      connection,
+      hub,
+      raw,
+      subagents,
+      delegate,
+      taskEvents,
+      toolUpdates,
+    );
+  } on Object {
+    await taskEvents.cancel();
+    await toolUpdates.cancel();
+    delegate.close();
+    await connection.close();
+    store.dispose();
+    rethrow;
+  }
 }
 
 /// The paths `fs/mentions` lists under [folder], relative, a folder ending in `/`. Empty when that is not a folder.

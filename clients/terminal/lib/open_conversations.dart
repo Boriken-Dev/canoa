@@ -20,8 +20,12 @@ final class OpenConversations {
   ChatSession? get shown => _shown;
   Iterable<ChatSession> get sessions => _rows.keys;
 
-  void add(ChatSession session) {
-    _rows[session] = _Row(_finished(session), session.needsYou);
+  void add(ChatSession session, {bool Function()? childNeedsYou}) {
+    _rows[session] = _Row(
+      _finished(session),
+      session.needsYou || (childNeedsYou?.call() ?? false),
+      childNeedsYou,
+    );
     show(session);
   }
 
@@ -38,7 +42,7 @@ final class OpenConversations {
   /// True once when a conversation in the background starts waiting for the person.
   bool changed(ChatSession session) {
     final row = _rows[session]!;
-    final waiting = session.needsYou;
+    final waiting = session.needsYou || (row.childNeedsYou?.call() ?? false);
     final notice = waiting && !row.waiting && session != _shown;
     row.waiting = waiting;
     if (session == _shown) row.seen = _finished(session);
@@ -83,7 +87,8 @@ final class OpenConversations {
 }
 
 final class _Row {
-  _Row(this.seen, this.waiting);
+  _Row(this.seen, this.waiting, this.childNeedsYou);
+  final bool Function()? childNeedsYou;
   ChatTurn? seen;
   bool waiting;
 }
