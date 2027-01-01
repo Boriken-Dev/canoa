@@ -526,7 +526,9 @@ class Conversation {
     _setOffers(
       token: token,
       labels: [for (final path in shown) disclose(path)],
-      inserts: [for (final path in shown) '@$path '],
+      inserts: [
+        for (final path in shown) path.endsWith('/') ? '@$path' : '@$path ',
+      ],
       hidden: found.length - shown.length,
     );
   }
@@ -613,20 +615,13 @@ class Conversation {
     return option.current;
   }
 
-  /// What is left, as the agent said it: the allowances still remaining, else the context.
+  /// What is left, as the agent said it: of the allowance nearest its end, else of the context.
   String? _left() {
     final report = session.usageReport;
     if (report != null) {
-      var sum = 0;
-      var any = false;
-      for (final bucket in report.buckets) {
-        if (bucket.isDisabled) continue;
-        final remaining = bucket.remaining;
-        if (remaining == null) continue;
-        sum += remaining;
-        any = true;
-      }
-      if (any) return tr('left', {'n': sum});
+      final model = optionIn(session.options, OptionRole.model)?.current;
+      final left = allowanceLeft(report, model);
+      if (left != null) return tr('left', {'n': left});
     }
     final percent = session.usage.percent;
     if (percent == null) return null;
@@ -736,4 +731,17 @@ class Conversation {
       await done.future;
     }
   }
+}
+
+/// The percent left of the allowance nearest its end among those of [report] that cover [model]; null when none says.
+int? allowanceLeft(UsageReport report, String? model) {
+  int? most;
+  for (final bucket in report.buckets) {
+    if (bucket.isDisabled) continue;
+    final covered = bucket.models;
+    if (covered.kind == 'only' && !covered.models.contains(model)) continue;
+    final used = bucket.isExhausted ? 1000 : bucket.fractionPermille;
+    if (used != null && (most == null || used > most)) most = used;
+  }
+  return most == null ? null : (1000 - most) ~/ 10;
 }

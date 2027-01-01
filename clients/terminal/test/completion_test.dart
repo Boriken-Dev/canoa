@@ -78,6 +78,13 @@ void main() {
     await key(const Stroke.chord(Chord('Tab')));
     expect(chat.input.text, '@src/f19.dart ');
 
+    chat.input.clear();
+    chat.completeFiles = (prefix) async => ['src/'];
+    await key(const Stroke.typed('@s'));
+    await key(const Stroke.chord(Chord('Tab')));
+    expect(chat.input.text, '@src/', reason: 'a folder is gone on into');
+    chat.input.clear();
+
     update('config_option_update', {
       'configOptions': [
         {
@@ -165,5 +172,26 @@ void main() {
     final written = plainText.length;
     await key(const Stroke.chord(Chord('Down')));
     expect(plainText.length, written);
+  });
+
+  test('what is left is of the tightest allowance of the model in use', () {
+    const report = UsageReport(
+      supported: true,
+      buckets: [
+        UsageBucket(id: 'week', used: 250, limit: 1000),
+        UsageBucket(id: 'hours', remaining: 40, limit: 100),
+        UsageBucket(
+          id: 'big',
+          used: 900,
+          limit: 1000,
+          models: UsageCoverage('only', ['big']),
+        ),
+        UsageBucket(id: 'off', used: 1, limit: 1, status: 'disabled'),
+        UsageBucket(id: 'unmeasured', remaining: 3),
+      ],
+    );
+    expect(allowanceLeft(report, 'small'), 40);
+    expect(allowanceLeft(report, 'big'), 10);
+    expect(allowanceLeft(const UsageReport(supported: true), null), isNull);
   });
 }

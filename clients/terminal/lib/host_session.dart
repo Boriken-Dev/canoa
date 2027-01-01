@@ -139,12 +139,17 @@ Future<List<HostAgent>> readAgents(ControlClient control) async {
 }
 
 /// Earlier sessions whose folder is [cwd], newest first. The host's pages are filtered here: its text filter matches titles.
-Future<List<ListedSession>> readSessions(ControlClient control, String cwd) async {
+/// With [enough], reading stops at the first session it holds for.
+Future<List<ListedSession>> readSessions(
+  ControlClient control,
+  String cwd, {
+  bool Function(ListedSession session)? enough,
+}) async {
   final found = <ListedSession>[];
   String? after;
-  for (var page = 0; page < 40; page++) {
+  for (var page = 0; page < 10; page++) {
     final result = await control.call('history/sessions', {
-      'limit': 50,
+      'limit': 200,
       if (after != null) 'after': after,
     });
     if (result is! Map) break;
@@ -169,6 +174,7 @@ Future<List<ListedSession>> readSessions(ControlClient control, String cwd) asyn
           cwd: folder,
         ),
       );
+      if (enough != null && enough(found.last)) return found;
     }
     final next = result['next'];
     if (next is! String || next.isEmpty) break;

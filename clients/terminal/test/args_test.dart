@@ -18,6 +18,7 @@ void main() {
     expect(TuiArgs.parse(['--resume']).resumeId, isNull);
     expect(() => TuiArgs.parse(['--agent']), throwsFormatException);
     expect(() => TuiArgs.parse(['--host', '--plain']), throwsFormatException);
+    expect(() => TuiArgs.parse(['--help']), throwsFormatException);
   });
 
   test('one agent, a remembered one, or a missing name', () {

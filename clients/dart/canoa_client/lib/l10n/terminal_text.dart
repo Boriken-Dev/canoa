@@ -31,7 +31,7 @@ const Map<String, String> terminalEnglish = {
   'terminal.more_lines': '{count} more lines.',
   'terminal.more_files': '{count} more files.',
   'terminal.too_long': 'The change is too long to show.',
-  'terminal.left': '{n} left',
+  'terminal.left': '{n}% of the allowance left',
   'terminal.context': '{n}% of the context left',
   'terminal.untitled': 'Untitled',
 };
@@ -69,7 +69,7 @@ const Map<String, String> terminalSpanish = {
   'terminal.more_lines': '{count} líneas más.',
   'terminal.more_files': '{count} archivos más.',
   'terminal.too_long': 'El cambio es demasiado largo para mostrarlo.',
-  'terminal.left': 'Quedan {n}',
+  'terminal.left': 'Queda el {n}% del cupo',
   'terminal.context': 'Queda el {n}% del contexto',
   'terminal.untitled': 'Sin título',
 };

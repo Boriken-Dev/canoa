@@ -55,6 +55,7 @@ final class TuiArgs {
           }
           break;
         default:
+          if (args[i].startsWith('-')) throw FormatException('${args[i]} is not an option');
           program.add(args[i]);
       }
     }

@@ -82,30 +82,36 @@ Future<int> runHost(TuiArgs args) async {
       stderr.writeln(tr('unknown_agent', {'name': args.agent}));
       return 1;
     }
-    final sessions = await readSessions(opened.control, cwd);
-    var agent = agentToOpen(agents, named: args.agent, remembered: rememberedAgent(agents, sessions));
-    if (agent == null) {
-      final index = await pickLines(
-        plain: args.plain,
-        title: tr('agents'),
-        labels: [for (final one in agents) one.title],
-      );
-      if (index == null) return 0;
-      agent = agents[index];
-    }
+    bool offered(ListedSession session) => agents.any((agent) => agent.name == session.entry);
     ListedSession? earlier;
+    final String entry;
     if (args.resume) {
+      final id = args.resumeId;
+      final sessions = await readSessions(opened.control, cwd, enough: id == null ? null : (session) => session.named(id));
       final chosen = await _resume(args, sessions, args.plain);
       if (chosen.quit) return 0;
       final resumed = chosen.session;
       if (resumed == null) return 1;
-      earlier = resumed;
-      if (!agents.any((one) => one.name == resumed.entry)) {
+      if (!offered(resumed)) {
         stderr.writeln(tr('unknown_agent', {'name': resumed.entry}));
         return 1;
       }
+      earlier = resumed;
+      entry = resumed.entry;
+    } else {
+      var agent = agentToOpen(agents, named: args.agent);
+      agent ??= rememberedAgent(agents, await readSessions(opened.control, cwd, enough: offered));
+      if (agent == null) {
+        final index = await pickLines(
+          plain: args.plain,
+          title: tr('agents'),
+          labels: [for (final one in agents) one.title],
+        );
+        if (index == null) return 0;
+        agent = agents[index];
+      }
+      entry = agent.name;
     }
-    final entry = earlier?.entry ?? agent.name;
     return await _conversation(
       plain: args.plain,
       open: () => openEntry(
