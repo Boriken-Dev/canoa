@@ -105,6 +105,8 @@ try {
     await session.call("Runtime.enable");
     return session;
   };
+  // A new tab is a complete about:blank before it is the page it was opened for.
+  const loaded = (session, url) => session.run(`location.href === ${JSON.stringify(url)} && document.readyState === 'complete' && (location.protocol !== 'chrome-extension:' || typeof chrome?.runtime?.sendMessage === 'function')`).catch(() => false);
   const shoot = async (session, name) => {
     if (!process.env.CANOA_E2E_SHOTS) return;
     mkdirSync(process.env.CANOA_E2E_SHOTS, { recursive: true });
@@ -114,19 +116,21 @@ try {
 
   // The paired agent: a record, added the way the agents window adds one.
   const PEER = `sha256:${"ab".repeat(32)}`;
-  const agents = await open(`chrome-extension://${id}/acp-request.html?manage=1`);
-  await waitFor("the agents window", () => agents.run("document.readyState === 'complete' && typeof chrome?.runtime?.sendMessage === 'function'"));
+  const agentsUrl = `chrome-extension://${id}/acp-request.html?manage=1`;
+  const agents = await open(agentsUrl);
+  await waitFor("the agents window", () => loaded(agents, agentsUrl));
   const added = await agents.run(`chrome.runtime.sendMessage({ acp: "add", agent: { label: "Panel agent", url: "ws://127.0.0.1:9/x", peer: "${PEER}", method: "noise" } })`);
   assert.ok(!added?.error, JSON.stringify(added));
 
-  const panel = await open(`chrome-extension://${id}/ui/own.html`);
-  await waitFor("the UI page", () => panel.run("document.readyState === 'complete'"));
+  const panelUrl = `chrome-extension://${id}/ui/own.html`;
+  const panel = await open(panelUrl);
+  await waitFor("the UI page", () => loaded(panel, panelUrl));
   const send = (message) => panel.run(`chrome.runtime.sendMessage(${JSON.stringify(message)})`);
   const tabs = async (...paths) => {
     const made = [];
     for (const suffix of paths) {
       const session = await open(`${base}${suffix}`);
-      await waitFor("the page", () => session.run("document.readyState === 'complete'"));
+      await waitFor("the page", () => loaded(session, `${base}${suffix}`));
       made.push(session);
     }
     const lookup = async () => {
@@ -193,9 +197,10 @@ try {
     await blank.call("Page.close").catch(() => {});
   });
   await check("messages from any page of the extension but the UI are not answered", async () => {
-    const options = await open(`chrome-extension://${id}/permissions.html`);
+    const optionsUrl = `chrome-extension://${id}/permissions.html`;
+    const options = await open(optionsUrl);
     try {
-      await waitFor("the options page", () => options.run("document.readyState === 'complete'"));
+      await waitFor("the options page", () => loaded(options, optionsUrl));
       const answer = await options.run(`chrome.runtime.sendMessage({ type: "canoa.tabs.share", sessionId: "s9", tabId: ${b.tabId}, peerId: "${PEER}" }).then((reply) => JSON.stringify(reply ?? null), (error) => "rejected")`);
       assert.ok(answer === "null" || answer === "rejected", answer);
       assert.deepEqual(await shared("s9"), []);
@@ -323,10 +328,16 @@ try {
   console.log(`ABORTED: ${error.stack ?? error}`);
 } finally {
   clearTimeout(watchdog);
+  const gone = new Promise((resolve) => chrome.once("exit", resolve));
   chrome.kill();
   site.close();
-  await sleep(500);
-  rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  await Promise.race([gone, sleep(5_000)]);
+  // The browser's own child processes let go of the profile a little after it.
+  try {
+    rmSync(work, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  } catch (error) {
+    console.log(`left ${work}: ${error.message}`);
+  }
 }
 console.log(exitCode === 0 ? "PASS" : "FAILED");
 process.exit(exitCode);
