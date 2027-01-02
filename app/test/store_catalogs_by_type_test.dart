@@ -124,7 +124,6 @@ void main() {
       expect(config.catalogs.keys, ['team']);
       expect(config.skillSources.keys, ['mine']);
       expect(config.storeRegistries, ['https://registry.corp.test']);
-      expect(config.extensionCatalogs.keys, ['plugins']);
     });
 
     test('a catalog added under one type is never listed under another, and what was there stays', () {

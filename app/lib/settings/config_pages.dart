@@ -21,7 +21,6 @@ const Map<String, String> configPages = {
   'attachments': 'general',
   'usage': 'usage',
   'voice': 'voice',
-  'speech': 'voice',
   'connections': 'hosts',
 };
 

@@ -716,19 +716,6 @@ final class CanoaConfig {
   /// [overlayCatalogs] only.
   Map<String, GitOverlay> get catalogs => _catalogs(catalogTable('overlays'));
 
-  /// `[store.extensions.catalogs]`: each extensions catalog the Store lists that the `read` provider reads, by the label the
-  /// person gives it, a git source (`<repository>@<ref>#<file>`) whose file lists extensions in Canoa's own format. The host reads
-  /// them; none is listed until the table names one, so this is empty by default.
-  Map<String, String> get extensionCatalogs => _extensionCatalogs(catalogTable('extensions'));
-
-  static Map<String, String> _extensionCatalogs(Object? raw) {
-    final out = <String, String>{};
-    for (final MapEntry(:key, :value) in parseCatalogSpecs('extensions', raw).entries) {
-      if (value.source case final source?) out[key] = source;
-    }
-    return out;
-  }
-
   /// `[store.<type>.catalogs]` as the person's file and the layers below it merge: the raw table, or null.
   Object? catalogTable(String type) => _catalogsIn(tables['store'], type);
 
@@ -1563,7 +1550,7 @@ final class CanoaConfig {
   static const _ownTables = {
     'desktop', 'network', 'appearance', 'agents', 'host', 'sessions', 'harnesses', 'overlays', 'profile', 'permissions',
     'store', 'skill_pins', 'loadouts', 'defaults', 'profiles', 'sources', 'shortcuts', 'attachments', 'usage', 'voice',
-    'speech', 'connections',
+    'connections',
   };
 
   /// The person's own file [own] merged over [below]: what the app shows and edits.
@@ -1799,7 +1786,6 @@ final class CanoaConfig {
     _storeExtras(data['store']);
     _skillSources(_catalogsIn(data['store'], 'skills'));
     _skillsSearch((data['store'] as Map?)?['skills_search']);
-    _extensionCatalogs(_catalogsIn(data['store'], 'extensions'));
     if (data['store'] is Map) {
       for (final MapEntry(:key, :value) in (data['store'] as Map).entries) {
         if (value is Map && value.containsKey('catalogs')) parseCatalogSpecs('$key', value['catalogs']);
@@ -1834,8 +1820,6 @@ final class CanoaConfig {
         'profile': ?rawProfile,
         if (agentTables.isNotEmpty) 'agents': agentTables,
         'connections': ?data['connections'],
-        // The host's speech providers: programs and keys the app does not edit here but must write back as it found them.
-        'speech': ?data['speech'],
         'skill_pins': ?data['skill_pins'],
         'loadouts': ?data['loadouts'],
         'defaults': ?data['defaults'],

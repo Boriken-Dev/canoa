@@ -280,6 +280,16 @@ provider = "echo_provider"
     expect((empty.documentToWrite['usage'] as Map)['limit_phrases'], isEmpty);
   });
 
+  test('canoa.cfg holds the host\'s [speech] table as a foreign table, with no field of its own', () {
+    const text = '[speech.whisper]\nprovider = "speech_whisper"\nmodel = "base"\n';
+    final written = CanoaConfig.parse(text).documentToWrite;
+    expect(written['speech'], {
+      'whisper': {'provider': 'speech_whisper', 'model': 'base'},
+    });
+    expect(CanoaConfig.ownTables, isNot(contains('speech')));
+    expect(CanoaConfig.parse('').documentToWrite.containsKey('speech'), isFalse);
+  });
+
   test('rejects unknown or mistyped settings', () {
     expect(() => CanoaConfig.parse('[desktop]\nstart_hidden = "yes"'),
         throwsFormatException);
