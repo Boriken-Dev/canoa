@@ -168,13 +168,18 @@ List<String> _yamlLines(Map<dynamic, dynamic> map, int indent) {
 }
 
 /// The tables below which each key is one entry that a higher layer replaces whole. `*` is any key. The host merges by the
-/// same list (`ENTRIES` in canoa-host).
+/// same list (`ENTRIES` in canoa-host), held equal by `config_entry_paths_test.dart`.
 const configEntryPaths = <List<String>>[
   ['host', 'agents', '*'],
   ['host', 'providers', '*'],
   ['host', 'tools', '*'],
+  ['host', 'extensions', '*'],
   ['host', 'profiles', '*'],
   ['host', 'accounts', '*'],
+  ['host', 'account_providers', '*'],
+  ['host', 'pools', '*'],
+  ['host', 'environments', '*'],
+  ['host', 'telemetry', 'exporters', '*'],
   ['agents', '*'],
   ['profile', 'mcp', '*'],
   ['profile', 'skills', '*'],

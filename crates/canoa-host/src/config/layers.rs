@@ -463,4 +463,24 @@ address = \"https://b.example\"
         let message = Layers::resolve(Some("x"), true).expect_err("no such file");
         assert!(message.starts_with(CONFIG_FILE), "{message}");
     }
+
+    #[test]
+    fn the_apps_entry_paths_fixture_is_the_hosts_list() {
+        let listed = serde_json::to_value(ENTRIES).expect("entries are JSON");
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../app/test/fixtures/config_entry_paths.json");
+        if std::env::var_os("CANOA_WRITE_CONFIG_ENTRIES").is_some() {
+            let mut text = serde_json::to_string_pretty(&listed).expect("entries are JSON");
+            text.push('\n');
+            std::fs::write(&path, text).expect("the fixture is written");
+        }
+        let held: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(&path).expect("the fixture is committed"),
+        )
+        .expect("the fixture is JSON");
+        assert!(
+            held == listed,
+            "regenerate it: CANOA_WRITE_CONFIG_ENTRIES=1 cargo test -p canoa-host --lib config::layers::tests::the_apps_entry_paths_fixture_is_the_hosts_list"
+        );
+    }
 }
