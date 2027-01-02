@@ -254,7 +254,7 @@ named = { source = "git+https://example.invalid/b.git!/c.toml?ref=main" }
       expect(shown(tester), hasLength(2));
     });
 
-    testWidgets('Skills settings drawn: its sources, the form that adds one and the limits', (tester) async {
+    testForm('Skills settings drawn: its sources, the form that adds one and the limits', (tester) async {
       await open(tester, 'skills');
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/store_type_settings_desktop.png'));
     });

@@ -14,6 +14,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/catalog_standin.dart';
+import 'fixtures/guatiao_fixture.dart';
 import 'fixtures/store_fixtures.dart';
 import 'loadout_test.dart' show registryAnswer, world, withCatalog;
 import 'skills_from_source_test.dart' show pdfFiles;
@@ -86,7 +87,7 @@ void main() {
         await golden(tester, 'discover');
       });
 
-      testWidgets('no catalog yet: a catalog to start from and a spec to paste', (tester) async {
+      testForm('no catalog yet: a catalog to start from and a spec to paste', (tester) async {
         // The built-in catalog taken away, so the Store has none to read.
         await open(tester, text: '[store.overlays.catalogs]\nboriken = false\n');
         await tap(tester, 'overlays-discover');

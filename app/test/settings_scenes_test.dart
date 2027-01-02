@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/assist_voice_host.dart';
 import 'fixtures/fake_speech.dart';
+import 'fixtures/guatiao_fixture.dart';
 import 'fixtures/offers_host.dart';
 import 'package:canoa/desktop/host_control.dart';
 import 'package:canoa/voice/host_speech.dart';
@@ -76,7 +77,7 @@ void main() {
         await golden(tester, 'page');
       });
 
-      testWidgets('Sources: each with its version, readiness and a switch', (tester) async {
+      testForm('Sources: each with its version, readiness and a switch', (tester) async {
         await open(tester, section: 'sources');
         await tester.tap(find.byKey(const Key('source-row Pi')));
         await tester.pumpAndSettle();
