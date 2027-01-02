@@ -101,6 +101,17 @@ among siblings. Enter reads a child and Esc returns. S stops a host task and T a
 its descendants. Plain mode prints the numbered tree, and `/subagents 2` reads the second
 entry. `lib/subagents.dart` draws the rows and reader from the shared child models.
 `lib/host_session.dart` opts in to delegated tasks and routes their events and requests.
+`/usage`, `/accounts` and `/roles` read the host's accounts, usage and roles through the
+shared `canoa_client` models and control wrappers. `/usage` (`lib/usage_panel.dart`) shows
+cached limits at once with the conversation's account first, refreshes each account in parallel
+via `usage/read`, formats refill times in local time and key spending where reported, and never
+draws unreported limits as 0% or full. `/accounts` (`lib/accounts_panel.dart`) lists account
+states, agents and where to sign in, and switches the conversation's account through
+`history/account` where allowed. `/roles` (`lib/roles_panel.dart`) lists each role's serving
+member and skip reasons and starts a new conversation via `roles/resolve` and `roles/bind`.
+`roles/moved` prints one line, `roles/ask` asks like a permission and closes on
+`roles/withdrawn`, and the status line names what is left of the tightest limit only once low
+by `[usage] warn_permille`.
 `CompletionList`, `statusLine` and `NumberedList` are the shared terminal pieces.
 
 `lib/args.dart` reads the flags. `lib/host_session.dart` opens the link, the agents and the

@@ -45,7 +45,7 @@ void main() {
     });
     await key(const Stroke.typed('/'));
     final listed = screen.lines.join('\n');
-    expect(listed, contains('/review  Look'));
+    expect(listed, matches(RegExp(r'/review +Look')));
     expect(listed, matches(RegExp(r'/other +Else')));
     await key(const Stroke.typed('2'));
     expect(chat.input.text, '/2');
@@ -54,7 +54,7 @@ void main() {
     await key(const Stroke.typed('/'));
     await key(const Stroke.chord(Chord('Up')));
     await key(const Stroke.chord(Chord('Tab')));
-    expect(chat.input.text, '/resume ');
+    expect(chat.input.text, '/roles ');
 
     update('state_update', {'state': 'idle'});
     chat.input.clear();
@@ -165,7 +165,7 @@ void main() {
     show();
     await key(const Stroke.typed('/'));
     final once = plainText.toString();
-    expect(once, contains('/review  Look'));
+    expect(once, matches(RegExp(r'/review +Look')));
     expect(once, matches(RegExp(r'/other +Else')));
     expect(once, isNot(contains('\x1b')));
     final written = plainText.length;

@@ -147,7 +147,7 @@ AsksModel(AsksHost host, {DateTime Function()? now});   // a ChatNotifier; dispo
 | `drafts/draft_store.dart` | `DraftKeeper` over a `DraftBackend` |
 | `worktree/worktree.dart` | `Worktrees`, `SessionWorktree`, branch names |
 | `workspace/workspace_template.dart` | `expandWorkspace`, `workspaceProblem`, `newSessionUuid` |
-| `accounts/account_meta.dart` | the account a message's `_meta` names |
+| `accounts/account_meta.dart` | the account, model, message limit and profile keys a message's `_meta` names |
 
 ## What goes wrong unseen
 

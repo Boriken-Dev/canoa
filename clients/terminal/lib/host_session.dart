@@ -5,15 +5,22 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:caney_tui/caney_tui.dart' show disclose;
+import 'package:canoa_client/accounts/account_models.dart'
+    show accountMeta, machineLogin, modelMeta, profileMeta;
 import 'package:canoa_client/acp/answers.dart';
+import 'package:canoa_client/acp/client.dart' show AgentIdentity;
 import 'package:canoa_client/acp/delegate.dart';
 import 'package:canoa_client/acp/hub_wire.dart';
+import 'package:canoa_client/acp/usage_wire.dart' show UsageWire;
 import 'package:canoa_client/brand.dart';
+import 'package:canoa_client/chat/session_options.dart'
+    show OptionRole, optionIn;
 import 'package:canoa_client/control/control_client.dart';
 import 'package:canoa_client/control/host_link.dart';
 import 'package:canoa_client/control/program_link.dart';
+import 'package:canoa_client/roles/role_models.dart' show RoleServing;
 import 'package:coqui_acp/coqui_acp.dart';
-import 'package:coqui_acp_chat/coqui_acp_chat.dart';
+import 'package:coqui_acp_chat/coqui_acp_chat.dart' hide OptionRole, optionIn;
 
 import 'chat.dart';
 import 'subagents.dart';
@@ -51,6 +58,77 @@ final class ListedSession {
   bool named(String id) => id == historyId || id == sessionId;
 }
 
+/// Wraps [AcpChatConnection] with [UsageWire] and [AgentIdentity] so live usage updates reach [ChatSession].
+/// The store takes a question only from the connection its session is attached to, so a decider names this one, never [inner].
+final class HostedChatConnection extends ChatConnection {
+  HostedChatConnection(this.inner, this.identity, this.usage);
+
+  final AcpChatConnection inner;
+  final AgentIdentity identity;
+  final UsageWire usage;
+
+  AcpClient get client => inner.client;
+
+  @override
+  Stream<AcpSessionUpdate> get updates => inner.updates;
+  @override
+  Stream<AcpEvent> get events => inner.events;
+  @override
+  bool get isClosed => inner.isClosed;
+  @override
+  int? get protocolVersion => inner.protocolVersion;
+
+  @override
+  Future<String?> prompt(
+    String sessionId,
+    String text, {
+    List<AcpAttachment> attachments = const [],
+  }) => inner.prompt(sessionId, text, attachments: attachments);
+
+  @override
+  Future<void> cancel(String sessionId) => inner.cancel(sessionId);
+
+  @override
+  Stream<AcpSteered> get steered => inner.steered;
+  @override
+  bool canSteer(String sessionId) => inner.canSteer(sessionId);
+  @override
+  Future<void> steer(
+    String sessionId,
+    String id,
+    String text, {
+    List<AcpAttachment> attachments = const [],
+  }) => inner.steer(sessionId, id, text, attachments: attachments);
+
+  @override
+  Future<void> setMode(String sessionId, String modeId) =>
+      inner.setMode(sessionId, modeId);
+
+  @override
+  Future<Map<String, dynamic>> setConfigOption(
+    String sessionId,
+    String configId,
+    String value,
+  ) => inner.setConfigOption(sessionId, configId, value);
+
+  @override
+  bool get reportsUsage => identity.usage != null;
+  @override
+  Stream<UsageNotice> get usageNotices => usage.notices;
+  @override
+  Future<UsageReport?> fetchUsage({String? sessionId}) =>
+      reportsUsage ? usage.fetch(sessionId: sessionId) : Future.value();
+
+  @override
+  Future<void> close() async {
+    try {
+      await inner.close();
+    } finally {
+      usage.close();
+    }
+  }
+}
+
 /// A conversation on a link, and the control stream beside it.
 final class LinkedChat {
   LinkedChat(
@@ -64,20 +142,32 @@ final class LinkedChat {
     this.subagents,
     this._delegate,
     this._taskEvents,
-    this._toolUpdates,
-  );
+    this._toolUpdates, {
+    this.account,
+    this.roleServing,
+  });
 
   final ProgramLink link;
   final ControlClient control;
   final ChatStore store;
   final ChatSession session;
-  final AcpChatConnection connection;
-  final HubWire hub;
-  final HostLink _entry;
+  HostedChatConnection connection;
+  HubWire hub;
+  HostLink _entry;
   final Subagents subagents;
-  final DelegateWire _delegate;
-  final StreamSubscription<DelegateNotice> _taskEvents;
-  final StreamSubscription<AcpSessionUpdate> _toolUpdates;
+  DelegateWire _delegate;
+  StreamSubscription<DelegateNotice> _taskEvents;
+  StreamSubscription<AcpSessionUpdate> _toolUpdates;
+
+  /// The account this conversation runs on (from `initialize`'s `_meta` or explicit choice); null for default/machine login.
+  String? account;
+
+  /// Which role serves this conversation, when started on or restored from a role.
+  RoleServing? roleServing;
+
+  AgentIdentity get identity => connection.identity;
+  bool get canReopen =>
+      identity.reopenBy != null && connection.client.canReopenSessions;
 
   /// A shared conversation needs an explicit end. An unshared one ends with its stream.
   Future<void> endSession() async {
@@ -86,14 +176,160 @@ final class LinkedChat {
     }
   }
 
-  /// Closes this conversation and leaves the control stream open for the next one.
-  Future<void> releaseSession() async {
+  /// Closes the current agent connection and stream without disposing [store] or [session].
+  Future<void> closeConnection() async {
     await _taskEvents.cancel();
     await _toolUpdates.cancel();
     _delegate.close();
     hub.close();
     await connection.close();
     await _entry.close();
+  }
+
+  /// Reconnects this conversation to [entry] and reopens [sessionId] (for switching account or following `roles/moved`).
+  Future<void> reconnect({
+    required String entry,
+    required String sessionId,
+    String? account,
+    String? model,
+    String? effort,
+    String? profile,
+    bool closeOld = true,
+  }) async {
+    final cwd = session.cwd ?? Directory.current.absolute.path;
+    final spoken = [
+      for (final m in session.messages)
+        if ((m.role == MessageRole.user || m.role == MessageRole.agent) &&
+            m.tool == null)
+          (role: m.role, text: m.text),
+    ];
+    final raw = await link.open(entry, another: true);
+    final nextHub = HubWire(device: const AnswerDevice('app'));
+    final meta = _initializeMeta(
+      account: account,
+      model: model,
+      profile: profile,
+    );
+    final nextIdentity = AgentIdentity();
+    final nextUsage = UsageWire(raw.send, initializeMeta: meta);
+    final nextDelegate = DelegateWire(raw.send, optIn: true);
+    final incoming = StreamController<String>();
+    raw.messages.listen(
+      (message) {
+        if (!incoming.isClosed && !nextDelegate.takes(message)) {
+          incoming.add(
+            nextUsage.incoming(nextHub.incoming(nextIdentity.inspect(message))),
+          );
+        }
+      },
+      onError: (Object error, StackTrace stack) {
+        if (!incoming.isClosed) incoming.addError(error, stack);
+      },
+      onDone: () {
+        nextDelegate.close();
+        if (!incoming.isClosed) unawaited(incoming.close());
+      },
+    );
+    late final HostedChatConnection nextConnection;
+    nextConnection = HostedChatConnection(
+      AcpChatConnection(
+        AcpClient(
+          incoming: incoming.stream,
+          send: (message) => raw.send(
+            nextDelegate.outgoing(
+              nextUsage.outgoing(nextHub.outgoing(message)),
+            ),
+          ),
+          clientName: Brand.shortName,
+          requestTimeout: const Duration(seconds: 90),
+          decider: (request) =>
+              store.askPermission(visibleRequest(request), nextConnection),
+          textFlush: 1,
+        ),
+      ),
+      nextIdentity,
+      nextUsage,
+    );
+    final nextTaskEvents = nextDelegate.events.listen((notice) {
+      if (notice['sessionId'] == session.sessionId &&
+          subagents.tasks.apply(notice, at: DateTime.now())) {
+        subagents.withdrawEnded();
+        session.notifyListeners();
+      }
+    });
+    final nextToolUpdates = nextConnection.client.updates.listen((update) {
+      final map = update.raw;
+      final call = map['toolCallId'];
+      final args = map['rawInput'];
+      if (map['sessionUpdate'] != 'tool_call' ||
+          call is! String ||
+          args is! Map) {
+        return;
+      }
+      if (args['task'] case final String brief) {
+        subagents.noteBrief(call, brief);
+      }
+    });
+    try {
+      await nextConnection.client.initialize();
+      session
+        ..agent = entry
+        ..sessionId = sessionId
+        ..attach(nextConnection);
+      await session.reopen(() async {
+        nextHub.arm(sessionId);
+        final opened = await nextConnection.client.reopenSession(
+          sessionId,
+          cwd: cwd,
+        );
+        if (opened.replayed || session.messages.isNotEmpty) {
+          return AcpOpenedSession(opened.id, opened.raw, replayed: true);
+        }
+        return opened;
+      });
+      final nowSpoken = session.messages
+          .where(
+            (m) =>
+                (m.role == MessageRole.user || m.role == MessageRole.agent) &&
+                m.tool == null,
+          )
+          .length;
+      if (nowSpoken < spoken.length) {
+        session.removeMessages(
+          (m) =>
+              (m.role == MessageRole.user || m.role == MessageRole.agent) &&
+              m.tool == null,
+        );
+        for (final each in spoken) {
+          session.addMessage(each.role, each.text);
+        }
+      }
+      await _applyMemberOptions(session, model: model, effort: effort);
+      session.permissionMeta = (request, decision, by) => nextHub.answerMeta();
+      if (closeOld) await closeConnection();
+      connection = nextConnection;
+      hub = nextHub;
+      _entry = raw;
+      _delegate = nextDelegate;
+      _taskEvents = nextTaskEvents;
+      _toolUpdates = nextToolUpdates;
+      this.account =
+          nextIdentity.ranOnAccount ??
+          (account == machineLogin ? null : account);
+    } on Object {
+      await nextTaskEvents.cancel();
+      await nextToolUpdates.cancel();
+      nextDelegate.close();
+      nextHub.close();
+      await nextConnection.close();
+      await raw.close();
+      rethrow;
+    }
+  }
+
+  /// Closes this conversation and leaves the control stream open for the next one.
+  Future<void> releaseSession() async {
+    await closeConnection();
     store.dispose();
   }
 
@@ -281,6 +517,39 @@ Future<({ProgramLink link, ControlClient control})> openControl(
   }
 }
 
+Map<String, Object?> _initializeMeta({
+  String? account,
+  String? model,
+  String? profile,
+}) => {
+  if (account != null) accountMeta: account == machineLogin ? null : account,
+  if (model != null) modelMeta: model,
+  if (profile != null) profileMeta: profile,
+};
+
+Future<void> _applyMemberOptions(
+  ChatSession session, {
+  String? model,
+  String? effort,
+}) async {
+  for (final (role, wanted) in [
+    (OptionRole.model, model),
+    (OptionRole.effort, effort),
+  ]) {
+    if (wanted == null || wanted.isEmpty) continue;
+    final option = optionIn(session.options, role);
+    if (option != null &&
+        option.current != wanted &&
+        option.choices.any((c) => c.value == wanted)) {
+      try {
+        await session.choose(option, wanted);
+      } on Object {
+        // Leave the option as the agent opened it if the choice is rejected.
+      }
+    }
+  }
+}
+
 /// Opens [entry] on [link]: a new session in [cwd], or [resumeId] when one is given.
 Future<LinkedChat> openEntry({
   required ProgramLink link,
@@ -289,11 +558,30 @@ Future<LinkedChat> openEntry({
   required String cwd,
   String? resumeId,
   String title = '',
+  String? account,
+  String? model,
+  String? effort,
+  String? profile,
+  RoleServing? roleServing,
 }) async {
   final raw = await link.open(entry, another: true);
   final hub = HubWire(device: const AnswerDevice('app'));
   try {
-    return await _open(link, control, raw, hub, entry, cwd, resumeId, title);
+    return await _open(
+      link,
+      control,
+      raw,
+      hub,
+      entry,
+      cwd,
+      resumeId,
+      title,
+      account: account,
+      model: model,
+      effort: effort,
+      profile: profile,
+      roleServing: roleServing,
+    );
   } on Object {
     hub.close();
     await raw.close();
@@ -309,14 +597,28 @@ Future<LinkedChat> _open(
   String entry,
   String cwd,
   String? resumeId,
-  String title,
-) async {
+  String title, {
+  String? account,
+  String? model,
+  String? effort,
+  String? profile,
+  RoleServing? roleServing,
+}) async {
   final incoming = StreamController<String>();
+  final identity = AgentIdentity();
+  final usage = UsageWire(
+    raw.send,
+    initializeMeta: _initializeMeta(
+      account: account,
+      model: model,
+      profile: profile,
+    ),
+  );
   final delegate = DelegateWire(raw.send, optIn: true);
   raw.messages.listen(
     (message) {
       if (!incoming.isClosed && !delegate.takes(message)) {
-        incoming.add(hub.incoming(message));
+        incoming.add(usage.incoming(hub.incoming(identity.inspect(message))));
       }
     },
     onError: (Object error, StackTrace stack) {
@@ -328,16 +630,22 @@ Future<LinkedChat> _open(
     },
   );
   final store = ChatStore();
-  final connection = AcpChatConnection.routed(
-    store,
-    (decide, ask) => AcpClient(
-      incoming: incoming.stream,
-      send: (message) => raw.send(delegate.outgoing(hub.outgoing(message))),
-      clientName: Brand.shortName,
-      requestTimeout: const Duration(seconds: 90),
-      decider: (request) => decide(visibleRequest(request)),
-      textFlush: 1,
+  late final HostedChatConnection connection;
+  connection = HostedChatConnection(
+    AcpChatConnection(
+      AcpClient(
+        incoming: incoming.stream,
+        send: (message) =>
+            raw.send(delegate.outgoing(usage.outgoing(hub.outgoing(message)))),
+        clientName: Brand.shortName,
+        requestTimeout: const Duration(seconds: 90),
+        decider: (request) =>
+            store.askPermission(visibleRequest(request), connection),
+        textFlush: 1,
+      ),
     ),
+    identity,
+    usage,
   );
   Subagents? children;
   final pendingTasks = <DelegateNotice>[];
@@ -407,6 +715,7 @@ Future<LinkedChat> _open(
         return opened;
       });
     }
+    await _applyMemberOptions(session, model: model, effort: effort);
     session.permissionMeta = (request, decision, by) => hub.answerMeta();
     final subagents = children = Subagents(
       session,
@@ -430,6 +739,9 @@ Future<LinkedChat> _open(
       delegate,
       taskEvents,
       toolUpdates,
+      account:
+          identity.ranOnAccount ?? (account == machineLogin ? null : account),
+      roleServing: roleServing,
     );
   } on Object {
     await taskEvents.cancel();

@@ -4,15 +4,21 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:canoa_client/accounts/account_models.dart';
+import 'package:canoa_client/accounts/accounts_control.dart';
 import 'package:canoa_client/acp/hub_wire.dart';
 import 'package:canoa_client/asks/asks_host.dart';
 import 'package:canoa_client/asks/asks_model.dart';
 import 'package:canoa_client/control/control_client.dart';
 import 'package:canoa_client/control/program_link.dart';
 import 'package:canoa_client/ledger/host_conversation.dart';
+import 'package:canoa_client/roles/role_models.dart';
+import 'package:canoa_client/roles/roles_host.dart';
+import 'package:canoa_client/usage/usage_host.dart';
 import 'package:caney_tui/caney_tui.dart';
 import 'package:coqui_acp_chat/coqui_acp_chat.dart' hide Choice;
 
+import 'accounts_panel.dart';
 import 'args.dart';
 import 'chat.dart';
 import 'conversation_handoff.dart';
@@ -23,6 +29,8 @@ import 'host_session.dart';
 import 'keys.dart';
 import 'open_conversations.dart';
 import 'piped_input.dart';
+import 'roles_panel.dart';
+import 'usage_panel.dart';
 
 /// A numbered list. Plain mode prints it once. Null means the person left.
 Future<int?> pickLines({
@@ -143,10 +151,12 @@ Future<int> runHost(
       return 1;
     }
     final config = await opened.control.call('config/get', {
-      'sections': ['shortcuts', 'terminal_shortcuts'],
+      'sections': ['shortcuts', 'terminal_shortcuts', 'usage'],
     });
-    final keys = TerminalKeys.fromSections(
-      config is Map ? config['sections'] : null,
+    final sections = config is Map ? config['sections'] : null;
+    final keys = TerminalKeys.fromSections(sections);
+    final warnPermille = warnPermilleFromConfig(
+      sections is Map ? sections['usage'] : null,
     );
     bool offered(ListedSession session) =>
         agents.any((agent) => agent.name == session.entry);
@@ -194,10 +204,29 @@ Future<int> runHost(
       cwd: cwd,
       control: opened.control,
       keys: keys,
+      warnPermille: warnPermille,
       agentTitles: {for (final agent in agents) agent.name: agent.title},
       entry: entry,
       resumeId: earlier?.sessionId,
       title: earlier?.title ?? '',
+      signInPlaces: () async {
+        final (desktopResult, web) = await (
+          run(program, ['ui', '--locate']).then(
+            (r) => r.exitCode == 0,
+            onError: (_) => false,
+          ),
+          ConversationHandoff.load(
+            const HostConversation('_', '_'),
+            link: link,
+            control: opened.control,
+            shared: true,
+            locate: () async => null,
+            desktop: (_) async {},
+            browser: (_) async {},
+          ).then((h) => h.web != null, onError: (_) => false),
+        ).wait;
+        return (desktop: desktopResult, web: web);
+      },
       handoff: (chat) => ConversationHandoff.load(
         HostConversation(chat.session.agent, chat.session.sessionId!),
         link: link,
@@ -228,15 +257,28 @@ Future<int> runHost(
         },
         browser: openBrowser ?? openHandoffBrowser,
       ),
-      open: ({String? resumeId, required String entry, String title = ''}) =>
-          openEntry(
-            link: link,
-            control: opened.control,
-            entry: entry,
-            cwd: cwd,
-            resumeId: resumeId,
-            title: title,
-          ),
+      open: ({
+        String? resumeId,
+        required String entry,
+        String title = '',
+        String? account,
+        String? model,
+        String? effort,
+        String? profile,
+        RoleServing? roleServing,
+      }) => openEntry(
+        link: link,
+        control: opened.control,
+        entry: entry,
+        cwd: cwd,
+        resumeId: resumeId,
+        title: title,
+        account: account,
+        model: model,
+        effort: effort,
+        profile: profile,
+        roleServing: roleServing,
+      ),
     );
   } on ProgramEnded catch (error) {
     stderr.writeln(error.message);
@@ -315,13 +357,20 @@ Future<int> _conversation({
   required String cwd,
   required ControlClient control,
   required TerminalKeys keys,
+  required int warnPermille,
   required Map<String, String> agentTitles,
   required String entry,
+  required Future<SignInPlaces> Function() signInPlaces,
   required Future<ConversationHandoff> Function(LinkedChat) handoff,
   required Future<LinkedChat> Function({
     String? resumeId,
     required String entry,
     String title,
+    String? account,
+    String? model,
+    String? effort,
+    String? profile,
+    RoleServing? roleServing,
   })
   open,
   String? resumeId,
@@ -354,6 +403,11 @@ Future<int> _conversation({
   var ready = false;
   final linesOnce = terminalIsPlain(plain, drive);
   final asks = AsksModel(ControlAsksHost.connected(control));
+  final accountsControl = AccountsControl.connected(control);
+  final usageSource = ControlUsageSource.connected('This host', control);
+  final rolesHost = ControlRolesHost.connected(control);
+  List<RoleInfo> knownRoles = const [];
+  Future<SignInPlaces>? cachedPlaces;
   late final TerminalProgram program;
 
   void quit(int code) {
@@ -620,8 +674,115 @@ Future<int> _conversation({
     String? resumeId,
     required String entry,
     String title,
+    String? account,
+    String? model,
+    String? effort,
+    String? profile,
+    RoleServing? roleServing,
+    bool bindRole,
   })
   swap;
+
+  String memberLabel(RoleMember member) =>
+      member.label(agentName: agentTitles[member.agent] ?? member.agent);
+
+  RoleMember memberAt(String role, RoleTarget target) {
+    final listed =
+        knownRoles.where((r) => r.name == role).firstOrNull?.members ??
+        const <RoleMember>[];
+    final match = listed
+        .where(
+          (each) =>
+              each.agent == target.entry &&
+              each.account == target.account &&
+              (target.model == null || each.model == target.model),
+        )
+        .firstOrNull;
+    return match ??
+        RoleMember(
+          id: '',
+          agent: target.entry,
+          account: target.account,
+          model: target.model,
+        );
+  }
+
+  ({LinkedChat linked, Conversation view})? chatAt(RoleEnd end) {
+    for (final entry in chats.values) {
+      if (entry.linked.session.agent == end.entry &&
+          entry.linked.session.sessionId == end.session) {
+        return (linked: entry.linked, view: entry.view);
+      }
+    }
+    return null;
+  }
+
+  Future<void> rewatchAnswers(LinkedChat opened, Conversation view) async {
+    final current = chats[opened.session];
+    if (current == null) return;
+    await current.answers.cancel();
+    chats[opened.session] = (
+      linked: opened,
+      view: view,
+      answers: watchAnswers(opened, view.note),
+      changed: current.changed,
+    );
+  }
+
+  Future<void> seedAccountUsage(LinkedChat opened, Conversation view) async {
+    try {
+      final (listed, rows) = await (
+        accountsControl.list(),
+        usageSource.limits(),
+      ).wait;
+      if (left) return;
+      final active = opened.account;
+      AccountInfo? matched;
+      if (active != null && active.isNotEmpty) {
+        matched = listed
+            .where((a) => a.name == active || a.id == active)
+            .firstOrNull;
+      }
+      matched ??= listed
+          .where(
+            (a) =>
+                a.automatic &&
+                (a.agent == opened.session.agent ||
+                    a.fits.contains(opened.session.agent)),
+          )
+          .firstOrNull;
+      if (matched == null) return;
+      for (final raw in rows) {
+        final parsed = UsageRow.parse(raw);
+        if (parsed != null && parsed.id == matched.id) {
+          view.accountUsage = parsed.report;
+          changed();
+          return;
+        }
+      }
+    } on Object {
+      // Usage limits are optional for the status line.
+    }
+  }
+
+  Future<void> restoreServedRole(LinkedChat opened) async {
+    final id = opened.session.sessionId;
+    if (id == null || opened.roleServing != null) return;
+    try {
+      final served = await rolesHost.served(opened.session.agent, id);
+      if (left || served.role == null || served.member == null) return;
+      final title =
+          knownRoles.where((r) => r.name == served.role).firstOrNull?.label ??
+          served.role!;
+      opened.roleServing = RoleServing(
+        role: served.role!,
+        title: title,
+        member: served.member!,
+      );
+    } on Object {
+      // Sessions not served by a role stay without role metadata.
+    }
+  }
 
   void show(LinkedChat opened, String banner) {
     final previous = currentView();
@@ -629,6 +790,7 @@ Future<int> _conversation({
     final shown =
         Conversation(opened.session, keys: keys, subagents: opened.subagents)
           ..plain = linesOnce
+          ..warnPermille = warnPermille
           ..handTerminal = program.suspend
           ..takesImages = opened.connection.client.takesImages
           ..quiet = quiet
@@ -640,6 +802,106 @@ Future<int> _conversation({
     }
     final folder = opened.session.cwd ?? cwd;
     shown.forYou = ForYou(asks, folder, plain: linesOnce);
+    shown.usagePanel = UsagePanel(
+      listAccounts: accountsControl.list,
+      source: usageSource,
+      reader: usageSource,
+      currentAccount: () => opened.account,
+      currentHarness: () => opened.session.agent,
+      onChanged: changed,
+      onCurrentReport: (report) {
+        shown.accountUsage = report;
+      },
+      plain: linesOnce,
+    );
+    shown.accountsPanel = AccountsPanel(
+      listAccounts: accountsControl.list,
+      listEntries: accountsControl.entries,
+      signInPlaces: () => cachedPlaces ??= signInPlaces(),
+      currentEntry: () => opened.session.agent,
+      currentAccount: () => opened.account,
+      switchBlock: () {
+        if (opened.session.currentTurn != null ||
+            opened.session.status == ChatStatus.working) {
+          return tr('accounts_cannot_switch_working');
+        }
+        if (opened.session.needsYou || shown.hasRoleAsk) {
+          return tr('accounts_cannot_switch_question');
+        }
+        if (!opened.canReopen ||
+            opened.session.sessionId == null ||
+            opened.session.cwd == null) {
+          return tr('accounts_cannot_switch_reopen');
+        }
+        return null;
+      },
+      switchAccount: (to) async {
+        final sessionId = opened.session.sessionId!;
+        final sessionCwd = opened.session.cwd!;
+        final entryName = opened.session.agent;
+        final from = opened.account;
+        await opened.closeConnection();
+        try {
+          final move = await accountsControl.moveSession(
+            entry: entryName,
+            session: sessionId,
+            cwd: sessionCwd,
+            from: from,
+            to: to,
+          );
+          final targetSession = move.moved && move.session.isNotEmpty
+              ? move.session
+              : sessionId;
+          await opened.reconnect(
+            entry: entryName,
+            sessionId: targetSession,
+            account: to,
+            closeOld: false,
+          );
+          await rewatchAnswers(opened, shown);
+          unawaited(seedAccountUsage(opened, shown));
+          changed();
+          return move;
+        } on Object {
+          try {
+            await opened.reconnect(
+              entry: entryName,
+              sessionId: sessionId,
+              account: from,
+              closeOld: false,
+            );
+            await rewatchAnswers(opened, shown);
+          } on Object {
+            // Best-effort recovery onto the original account.
+          }
+          rethrow;
+        }
+      },
+      agentTitles: agentTitles,
+      onNote: shown.note,
+      plain: linesOnce,
+    );
+    shown.rolesPanel = RolesPanel(
+      host: rolesHost,
+      agentTitles: agentTitles,
+      onNote: shown.note,
+      startOnRole: (role, resolved) => swap(
+        entry: resolved.member.agent,
+        account: resolved.member.account,
+        model: resolved.member.model,
+        effort: resolved.member.effort,
+        profile: resolved.member.profile,
+        roleServing: RoleServing(
+          role: resolved.role,
+          title: role.label,
+          member: resolved.member,
+          why: resolved.why,
+          usageKnown: resolved.usageKnown,
+        ),
+        bindRole: true,
+      ),
+      plain: linesOnce,
+    );
     Future<List<String>>? mentions;
     shown.completeFiles = (prefix) async {
       if (folder.isEmpty) return const [];
@@ -684,7 +946,7 @@ Future<int> _conversation({
 
     openChats.add(
       opened.session,
-      childNeedsYou: () => opened.subagents.needsYou,
+      childNeedsYou: () => opened.subagents.needsYou || shown.hasRoleAsk,
     );
     chats[opened.session] = (
       linked: opened,
@@ -694,10 +956,22 @@ Future<int> _conversation({
     );
     opened.session.addListener(updated);
     piped.show(shown);
+    unawaited(seedAccountUsage(opened, shown));
+    unawaited(restoreServedRole(opened));
     changed();
   }
 
-  swap = ({String? resumeId, required String entry, String title = ''}) async {
+  swap = ({
+    String? resumeId,
+    required String entry,
+    String title = '',
+    String? account,
+    String? model,
+    String? effort,
+    String? profile,
+    RoleServing? roleServing,
+    bool bindRole = false,
+  }) async {
     if (left || !ready) return;
     final existing = resumeId == null
         ? null
@@ -714,7 +988,16 @@ Future<int> _conversation({
     ready = false;
     final LinkedChat opened;
     try {
-      opened = await open(resumeId: resumeId, entry: entry, title: title);
+      opened = await open(
+        resumeId: resumeId,
+        entry: entry,
+        title: title,
+        account: account,
+        model: model,
+        effort: effort,
+        profile: profile,
+        roleServing: roleServing,
+      );
     } catch (error) {
       if (left) return;
       final why = error.toString().split('\n').first;
@@ -726,19 +1009,160 @@ Future<int> _conversation({
       await opened.releaseSession();
       return;
     }
-    final banner = resumeId == null
+    final banner = roleServing != null
+        ? tr('role.served_by', {
+            'member': memberLabel(roleServing.member),
+            'role': roleServing.title,
+          })
+        : resumeId == null
         ? tr('opened')
         : title.trim().isEmpty
         ? tr('resumed')
         : '${tr('resumed')}  ${oneRow(disclose(title), 200)}';
     show(opened, banner);
+    if (bindRole && roleServing != null && opened.session.sessionId != null) {
+      try {
+        await rolesHost.bind(
+          role: roleServing.role,
+          member: roleServing.member.id,
+          entry: entry,
+          session: opened.session.sessionId!,
+          cwd: opened.session.cwd ?? cwd,
+        );
+      } on Object catch (error) {
+        opened.roleServing = null;
+        currentView()?.note(
+          tr('role.problem.bind', {
+            'role': roleServing.title,
+            'reason': hostWords(error),
+          }),
+        );
+      }
+    }
     await catchUp();
   };
+
+  final roleMoves = rolesHost.moves.listen((moved) {
+    unawaited(() async {
+      final found = chatAt(moved.from);
+      if (found == null || left) return;
+      final earlier = found.linked.roleServing;
+      final target = moved.member ?? RoleTarget(entry: moved.to.entry);
+      final nextMember = memberAt(moved.role, target);
+      final roleTitle =
+          earlier?.title ??
+          knownRoles.where((r) => r.name == moved.role).firstOrNull?.label ??
+          moved.role;
+      final fromLabel = earlier == null ? null : memberLabel(earlier.member);
+      final toLabel = memberLabel(nextMember);
+      try {
+        await found.linked.reconnect(
+          entry: moved.to.entry,
+          sessionId: moved.to.session,
+          account: nextMember.account,
+          model: nextMember.model,
+          effort: nextMember.effort,
+          profile: nextMember.profile,
+          closeOld: true,
+        );
+        await rewatchAnswers(found.linked, found.view);
+        final now = DateTime.now();
+        found.linked.roleServing =
+            earlier?.movedTo(
+              nextMember,
+              at: now,
+              replayed: moved.replayed,
+              losses: moved.losses,
+            ) ??
+            RoleServing(
+              role: moved.role,
+              title: roleTitle,
+              member: nextMember,
+              why: 'exhausted',
+              movedAt: now,
+              losses: moved.losses,
+            );
+        found.view.noteRoleMoved(
+          moved,
+          roleTitle: roleTitle,
+          fromLabel: fromLabel,
+          toLabel: toLabel,
+          at: now,
+        );
+        unawaited(seedAccountUsage(found.linked, found.view));
+      } on Object catch (error) {
+        found.view.note(
+          tr('role.problem.follow', {
+            'role': roleTitle,
+            'reason': hostWords(error),
+          }),
+        );
+      }
+      changed();
+    }());
+  });
+
+  final roleAsks = rolesHost.asks.listen((push) {
+    final found = chatAt(push.from);
+    if (found == null || left) return;
+    final fromMember =
+        found.linked.roleServing?.member ??
+        RoleMember(id: '', agent: push.from.entry);
+    final toMember = memberAt(push.role, push.to);
+    final roleTitle =
+        found.linked.roleServing?.title ??
+        knownRoles.where((r) => r.name == push.role).firstOrNull?.label ??
+        push.role;
+    found.view.askRoleMove(
+      RoleAsk(
+        role: push.role,
+        from: fromMember,
+        to: toMember,
+        left: push.reason,
+      ),
+      fromLabel: memberLabel(fromMember),
+      toLabel: memberLabel(toMember),
+      onContinue: () async {
+        try {
+          await rolesHost.continueMove(push.from.session);
+        } on Object catch (error) {
+          found.view.note(
+            tr('role.problem.continue', {
+              'role': roleTitle,
+              'reason': hostWords(error),
+            }),
+          );
+        }
+      },
+    );
+    if (openChats.changed(found.linked.session) && !quiet) {
+      final notice = tr('notice_other_question', {
+        'title': titleOf(found.linked.session),
+      });
+      notices.add([Span(oneRow(disclose(notice), 240))]);
+      program.bell();
+    }
+    changed();
+  });
+
+  final roleWithdrawn = rolesHost.withdrawn.listen((from) {
+    final found = chatAt(from);
+    if (found == null || left) return;
+    found.view.withdrawRoleAsk();
+    openChats.changed(found.linked.session);
+    changed();
+  });
 
   final code = await program.run(
     start: () async {
       asks.addListener(changed);
       unawaited(asks.start());
+      unawaited(
+        rolesHost.list().then(
+          (listed) => knownRoles = listed.roles,
+          onError: (_) {},
+        ),
+      );
       program.redraw();
       try {
         final opened = await open(
@@ -758,6 +1182,10 @@ Future<int> _conversation({
     },
   );
   left = true;
+  await roleMoves.cancel();
+  await roleAsks.cancel();
+  await roleWithdrawn.cancel();
+  rolesHost.dispose();
   asks.dispose();
   try {
     await Future.wait([

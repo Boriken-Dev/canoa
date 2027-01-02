@@ -75,7 +75,8 @@ final class AgentIdentity {
   static String? _text(Object? value) =>
       value is String && value.trim().isNotEmpty ? (value.length > 200 ? value.substring(0, 200) : value.trim()) : null;
 
-  String _inspect(String message) {
+  /// Reads the `initialize` answer as it passes, leaving every message untouched.
+  String inspect(String message) {
     // Only the first answer naming a protocol version is read; every other message passes untouched.
     if (_seen || !message.contains('protocolVersion')) return message;
     final Object? decoded;
@@ -246,7 +247,7 @@ final class VerifiedAgent {
         (decider, elicitor) => AcpClient(
           incoming: proven.messages
               .where((message) => !usage.answersApproval(message) && !(secretWire?.answers(message) ?? false) && !delegate.takes(message) && !mcp.takes(message))
-              .map(identity._inspect)
+              .map(identity.inspect)
               .map(hub.incoming)
               .map(usage.incoming),
           send: (message) {
@@ -305,7 +306,7 @@ final class VerifiedAgent {
       (decider, elicitor) => AcpClient(
         incoming: messages
             .where((message) => !usage.answersApproval(message) && !(secretWire?.answers(message) ?? false) && !delegate.takes(message) && !mcp.takes(message))
-            .map(identity._inspect)
+            .map(identity.inspect)
             .map(hub.incoming)
             .map(usage.incoming),
         send: (message) => send(_withOffer(secretWire, delegate.outgoing(usage.outgoing(hub.outgoing(message))))),
@@ -350,7 +351,7 @@ final class VerifiedAgent {
     final hub = HubWire();
     return VerifiedAgent._(
       (decider, elicitor) => AcpClient(
-        incoming: connection.messages.map(identity._inspect).map(hub.incoming).map(usage.incoming),
+        incoming: connection.messages.map(identity.inspect).map(hub.incoming).map(usage.incoming),
         send: (message) => connection.send(usage.outgoing(hub.outgoing(message))),
         closeSource: connection.close,
         decider: decider,

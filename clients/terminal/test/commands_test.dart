@@ -74,7 +74,7 @@ void main() {
     expect(listed, contains('/new'));
     expect(listed, isNot(contains('/agent')));
 
-    for (final name in ['resume', 'foryou']) {
+    for (final name in ['resume', 'foryou', 'usage', 'accounts', 'roles']) {
       chat.input.clear();
       await chat.press(Stroke.typed('/${name.substring(0, 2)}'));
       draw();
@@ -100,6 +100,9 @@ void main() {
     expect(help, contains('/sessions  ${tr('cmd_sessions')}'));
     expect(help, contains('/close  ${tr('cmd_close')}'));
     expect(help, contains('/open  ${tr('cmd_open')}'));
+    expect(help, contains('/usage  ${tr('cmd_usage')}'));
+    expect(help, contains('/accounts  ${tr('cmd_accounts')}'));
+    expect(help, contains('/roles  ${tr('cmd_roles')}'));
     await chat.press(const Stroke.typed('/new'));
     await chat.press(_enter);
     draw();

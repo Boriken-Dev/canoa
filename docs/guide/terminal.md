@@ -65,6 +65,16 @@ Type an item's number or move to it with the arrows, then press Enter. The item 
 
 Choose **Later** to put an item off for an hour, until tomorrow morning, or for a week. **Decide yourself** leaves the decision to the agent. You can reopen a dismissed item. If an item changes before you send, review the newer version and choose again. Esc goes back and keeps your chat draft. In plain mode, enter the numbers on the printed lines and use **Back**. For you needs a host that offers the service.
 
+## Accounts, roles and usage
+
+Type `/usage` to see each account the host knows, with the current conversation's account first and marked. Each limit sits on one line with a short bar, the percent left, and when it refills in your own time. Metered API keys show what went through {{ name }} today and in the last 30 days. Unreported limits say so and are never shown as 0% or full. Opening `/usage` shows what the host holds at once, then refreshes each account on its own so one failure does not hold up the others. Press R to read again or Esc to return. When the tightest limit of the current account runs low, the status line under the prompt names what is left.
+
+Type `/accounts` to see every account, its state (ready, signed out, refused, or held by another program) and which agents use it. Choose an account to read its details. Where the host lets this conversation go on with another account, choose **Use for this conversation** to switch now for your next message. Signing in is not done in the terminal; each row names where to sign in ({{ name }}'s desktop app, its web page, or `{{ program }} accounts` on the command line, whichever this host offers).
+
+Type `/roles` to see each role, which member serves it now, and why the others cannot in the host's own words. Choose a role to inspect its members or start a new conversation on it. When the host moves a conversation to another member of its role, {{ name }} notes the move in one line. When a role asks before moving, the question and its choices appear like a permission and close if settled elsewhere.
+
+In plain mode, `/usage`, `/accounts` and `/roles` print numbered lines. If an agent announces a command of the same name, the agent's command wins.
+
 ## Keyboard shortcuts
 
 Type `/keys` to see the current bindings and the IDs you can set in `{{ config_file }}`. Reopen the terminal after editing the file. Put `stop_turn_esc` and `show_changes` in `[shortcuts]` to share them with the desktop. Put the other terminal IDs in `[terminal_shortcuts]`. That includes `recall_prompt` and `paste_file`, which have fixed gestures on the desktop.

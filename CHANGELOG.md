@@ -15,6 +15,7 @@ The terminal chat prints plain lines when you pass `--plain`, when TERM is dumb,
 
 ### Added
 
+- **Check usage, accounts and roles in terminal chat.** `/usage` shows each account's limits with bars, local refill times and key spending, `/accounts` lists account state and switches the current conversation's account where allowed, `/roles` inspects members and starts conversations on a role, role moves and questions show inline, and the status line warns when the tightest limit runs low.
 - **Open a terminal conversation on another screen.** Use `/open` to open the same shared conversation in the desktop app or on the web, or copy its link for your phone.
 
 - **Follow subagents in terminal chat.** Task rows update as they work, permissions identify the child that asks, and `/subagents` opens the tree to read or stop tasks.

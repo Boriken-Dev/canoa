@@ -3,13 +3,18 @@ import 'dart:io';
 
 import 'package:canoa_client/acp/local_agent.dart';
 import 'package:canoa_client/chat/attachments.dart';
+import 'package:canoa_client/roles/role_models.dart';
+import 'package:canoa_client/usage/usage_host.dart';
 
+import 'accounts_panel.dart';
 import 'conversation_handoff.dart';
 import 'editor.dart';
 import 'for_you.dart';
 import 'keys.dart';
 import 'pictures.dart';
+import 'roles_panel.dart';
 import 'subagents.dart';
+import 'usage_panel.dart';
 
 import 'package:canoa_client/acp/child_view.dart'
     show ChildView, isDelegationCall;
@@ -199,7 +204,11 @@ String tr(
       key.startsWith('terminal.') ||
           key.startsWith('asks.') ||
           key.startsWith('children.') ||
-          key.startsWith('session.state.')
+          key.startsWith('session.state.') ||
+          key.startsWith('role.') ||
+          key.startsWith('roles.') ||
+          key.startsWith('usage.') ||
+          key.startsWith('accounts.')
       ? key
       : 'terminal.$key';
   final text = AppWords(terminalLanguage(), app: canoaWords, brand: canoaBrand)(
@@ -282,6 +291,28 @@ final class _Own {
   final ConfigOption? option;
 }
 
+final class _PendingRoleAsk {
+  _PendingRoleAsk({
+    required this.ask,
+    required this.fromLabel,
+    required this.toLabel,
+    required this.onContinue,
+    this.onDismiss,
+  });
+
+  final RoleAsk ask;
+  final String fromLabel;
+  final String toLabel;
+  final Future<void> Function() onContinue;
+  final void Function()? onDismiss;
+  bool written = false;
+}
+
+String _clockTime(DateTime at) {
+  final local = at.toLocal();
+  return '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
+}
+
 class Conversation {
   Conversation(this.session, {TerminalKeys? keys, Subagents? subagents})
     : keys = keys ?? defaultKeys,
@@ -319,6 +350,85 @@ class Conversation {
   Future<List<({String id, String label})>> Function()? listSessions;
 
   ForYou? forYou;
+  UsagePanel? usagePanel;
+  AccountsPanel? accountsPanel;
+  RolesPanel? rolesPanel;
+
+  /// Latest host usage report for this conversation's account, merged with [ChatSession.usageReport] for the status line.
+  UsageReport? accountUsage;
+
+  /// `[usage] warn_permille`: from this many thousandths used the status line names what is left of the tightest limit.
+  int warnPermille = defaultWarnPermille;
+
+  /// Clock used for local refill times and checking whether a usage window has reset.
+  DateTime Function() clock = DateTime.now;
+
+  _PendingRoleAsk? _roleAsk;
+  Choice _roleAskChoice = Choice(const []);
+  NumberedList<int>? _roleAskPlain;
+  final _roleAskQuiet = Stopwatch();
+
+  /// Whether a role handover question (`roles/ask`) is waiting on this conversation.
+  bool get hasRoleAsk => _roleAsk != null;
+
+  /// Shows a `roles/ask` question with Continue / Not now choices, in the way a permission does.
+  void askRoleMove(
+    RoleAsk ask, {
+    required String fromLabel,
+    required String toLabel,
+    required Future<void> Function() onContinue,
+    void Function()? onDismiss,
+  }) {
+    _roleAsk = _PendingRoleAsk(
+      ask: ask,
+      fromLabel: fromLabel,
+      toLabel: toLabel,
+      onContinue: onContinue,
+      onDismiss: onDismiss,
+    );
+    final labels = [tr('role.ask_continue'), tr('role.ask_not_now')];
+    _roleAskChoice = Choice(labels);
+    _roleAskPlain = NumberedList([
+      for (final (i, label) in labels.indexed) PickItem(i, label: label),
+    ], again: tr('pick_again'));
+    _roleAskQuiet
+      ..reset()
+      ..start();
+    _repaint();
+  }
+
+  /// Closes a pending `roles/ask` question when the host withdraws it (`roles/withdrawn`).
+  void withdrawRoleAsk() {
+    if (_roleAsk == null) return;
+    _roleAsk = null;
+    _roleAskPlain = null;
+    note(tr('role_ask_withdrawn'));
+  }
+
+  /// Records a one-line notice that the host moved this conversation to another member of its role (`roles/moved`).
+  void noteRoleMoved(
+    RoleMoved moved, {
+    required String roleTitle,
+    String? fromLabel,
+    required String toLabel,
+    DateTime? at,
+  }) {
+    _roleAsk = null;
+    _roleAskPlain = null;
+    final time = _clockTime((at ?? clock()).toLocal());
+    final base = fromLabel == null
+        ? tr('role.moved_to', {'role': roleTitle, 'to': toLabel, 'time': time})
+        : tr('role.moved', {
+            'role': roleTitle,
+            'from': fromLabel,
+            'to': toLabel,
+            'time': time,
+          });
+    final line = moved.losses.isEmpty
+        ? base
+        : '$base · ${tr('role.losses_count', {'count': moved.losses.length})}';
+    note(line);
+  }
 
   String? Function()? editorOf;
   Future<void> Function(Future<void> Function() work)? handTerminal;
@@ -864,6 +974,9 @@ class Conversation {
       fixed.addAll(_said.skip(_noted));
       _noted = _said.length;
     }
+    if (usagePanel case final usage?) {
+      fixed.addAll(usage.takePlain());
+    }
     final pending = session.pendingPermissions.firstOrNull;
     if (_question != pending) {
       final changes = _permissionChanges;
@@ -932,6 +1045,33 @@ class Conversation {
       } else {
         live.add([Span(oneRow(_hint('small'), size.columns))]);
       }
+    } else if (_roleAsk case final roleAsk?) {
+      final heading = tr('role.ask', {
+        'from': disclose(roleAsk.fromLabel),
+        'to': disclose(roleAsk.toLabel),
+      });
+      if (!roleAsk.written) {
+        roleAsk.written = true;
+        fixed.add([Span(tr('role.label'), Style.bold), Span(' · $heading')]);
+        if (roleAsk.ask.left case final reason? when reason.isNotEmpty) {
+          fixed.addAll(_barred(reason));
+        }
+      }
+      if (plain) {
+        fixed.addAll(_roleAskPlain!.unwritten());
+      } else {
+        final rows = <Line>[
+          [Span(oneRow(heading, size.columns), Style.bold)],
+          ..._roleAskChoice.lines(),
+          [Span(_hint(_roleAskChoice.selected == null ? 'choose' : 'confirm'))],
+        ];
+        _fits = rowsOf(rows, size.columns) <= size.rows;
+        if (_fits) {
+          live.addAll(rows);
+        } else {
+          live.add([Span(oneRow(_hint('small'), size.columns))]);
+        }
+      }
     } else if (session.pendingQuestions.isNotEmpty) {
       live.add([Span(_hint('question'))]);
     } else if (subagents.open) {
@@ -939,6 +1079,15 @@ class Conversation {
       subagents.draw(live, size, now, _message);
       live.addAll(statusLine(_statusParts(), columns: size.columns));
     } else if (forYou case final view? when view.open) {
+      view.draw(fixed, live, size);
+      live.addAll(statusLine(_statusParts(), columns: size.columns));
+    } else if (usagePanel case final view? when view.open) {
+      view.draw(fixed, live, size);
+      live.addAll(statusLine(_statusParts(), columns: size.columns));
+    } else if (accountsPanel case final view? when view.open) {
+      view.draw(fixed, live, size);
+      live.addAll(statusLine(_statusParts(), columns: size.columns));
+    } else if (rolesPanel case final view? when view.open) {
       view.draw(fixed, live, size);
       live.addAll(statusLine(_statusParts(), columns: size.columns));
     } else if (_picking != null) {
@@ -1063,7 +1212,10 @@ class Conversation {
       ..add(const _Own('close', 'cmd_close'))
       ..add(const _Own('open', 'cmd_open'))
       ..add(const _Own('subagents', 'children.title'))
-      ..add(const _Own('foryou', 'asks.title'));
+      ..add(const _Own('foryou', 'asks.title'))
+      ..add(const _Own('usage', 'cmd_usage'))
+      ..add(const _Own('accounts', 'cmd_accounts'))
+      ..add(const _Own('roles', 'cmd_roles'));
     return owns;
   }
 
@@ -1182,6 +1334,31 @@ class Conversation {
         }
       case 'foryou':
         final view = forYou;
+        if (view == null) {
+          note(tr('host_only'));
+          return;
+        }
+        await _holdDraft(() async {
+          if (await view.show() case final why?) note(why);
+        });
+      case 'usage':
+        final view = usagePanel;
+        if (view == null) {
+          note(tr('host_only'));
+          return;
+        }
+        await _holdDraft(view.show);
+      case 'accounts':
+        final view = accountsPanel;
+        if (view == null) {
+          note(tr('host_only'));
+          return;
+        }
+        await _holdDraft(() async {
+          if (await view.show() case final why?) note(why);
+        });
+      case 'roles':
+        final view = rolesPanel;
         if (view == null) {
           note(tr('host_only'));
           return;
@@ -1359,7 +1536,8 @@ class Conversation {
     if (mode != null) {
       yield StatusPart(disclose(_currentLabel(OptionRole.mode, mode)));
     }
-    if (_left() case final left?) yield StatusPart(left);
+    if (_lowAllowance() case final low?) yield StatusPart(low);
+    if (_contextLeft() case final ctx?) yield StatusPart(ctx);
     if (forYou?.count case final count? when count > 0) {
       yield StatusPart(tr('asks.count', {'n': count}));
     }
@@ -1383,14 +1561,38 @@ class Conversation {
     return option.current;
   }
 
-  /// What is left, as the agent said it: of the allowance nearest its end, else of the context.
-  String? _left() {
-    final report = session.usageReport;
-    if (report != null) {
-      final model = optionIn(session.options, OptionRole.model)?.current;
-      final left = allowanceLeft(report, model);
-      if (left != null) return tr('left', {'n': left});
+  UsageReport? _effectiveUsageReport() {
+    final sessionReport = session.usageReport;
+    final hostReport = accountUsage;
+    if (sessionReport == null) return hostReport;
+    if (hostReport == null) return sessionReport;
+    return hostReport.observedAt > sessionReport.observedAt
+        ? hostReport
+        : sessionReport;
+  }
+
+  /// Names what is left of the tightest limit of the conversation's account once it is low by the app's warning rule; null otherwise.
+  String? _lowAllowance() {
+    final report = _effectiveUsageReport();
+    if (report == null) return null;
+    final model = optionIn(session.options, OptionRole.model)?.current;
+    final nowSec = clock().millisecondsSinceEpoch ~/ 1000;
+    final bucket = lowAllowanceBucket(
+      report,
+      nowSec,
+      model: model,
+      warnPermille: warnPermille,
+    );
+    if (bucket == null) return null;
+    if (bucket.isExhausted || (bucket.fractionPermille ?? 0) >= 1000) {
+      return tr('usage_status_exhausted', {'name': disclose(bucket.name)});
     }
+    final left = percentLeftOf(1000 - bucket.fractionPermille!);
+    return tr('usage_status_low', {'name': disclose(bucket.name), 'n': left});
+  }
+
+  /// What is left of the context window, when reported.
+  String? _contextLeft() {
     final percent = session.usage.percent;
     if (percent == null) return null;
     return tr('context', {'n': (100 - percent).clamp(0, 100)});
@@ -1639,7 +1841,15 @@ class Conversation {
   /// Whether [stroke] ends the program: with nothing written, or with Ctrl+C again where the agent did not stop. A held key is not again.
   bool exits(Stroke stroke) {
     final id = keys.idOf(stroke, plain: plain);
-    if (id == 'interrupt' && (_showingForYou || _showingChildren)) return false;
+    if (id == 'interrupt' &&
+        (_showingForYou ||
+            _showingChildren ||
+            _showingUsage ||
+            _showingAccounts ||
+            _showingRoles ||
+            _showingRoleAsk)) {
+      return false;
+    }
     final turn = session.currentTurn;
     if (id == 'interrupt' && turn != null) {
       return turn == _stopping && _asked.elapsedMilliseconds >= 500;
@@ -1650,9 +1860,32 @@ class Conversation {
   bool get _showingForYou =>
       forYou?.open == true &&
       session.pendingPermissions.isEmpty &&
+      _roleAsk == null &&
       session.pendingQuestions.isEmpty;
 
-  bool get _showingChildren => subagents.open && !session.needsYou;
+  bool get _showingUsage =>
+      usagePanel?.open == true &&
+      session.pendingPermissions.isEmpty &&
+      _roleAsk == null &&
+      session.pendingQuestions.isEmpty;
+
+  bool get _showingAccounts =>
+      accountsPanel?.open == true &&
+      session.pendingPermissions.isEmpty &&
+      _roleAsk == null &&
+      session.pendingQuestions.isEmpty;
+
+  bool get _showingRoles =>
+      rolesPanel?.open == true &&
+      session.pendingPermissions.isEmpty &&
+      _roleAsk == null &&
+      session.pendingQuestions.isEmpty;
+
+  bool get _showingRoleAsk =>
+      _roleAsk != null && session.pendingPermissions.isEmpty;
+
+  bool get _showingChildren =>
+      subagents.open && !session.needsYou && _roleAsk == null;
 
   Future<void> press(Stroke stroke) async {
     if (stroke.focus case final focus?) {
@@ -1707,6 +1940,92 @@ class Conversation {
         view.back();
       } else if (pieceStroke != null) {
         await _holdDraft(() => view.press(pieceStroke));
+      }
+      _repaint();
+      return;
+    }
+    if (_showingUsage) {
+      final view = usagePanel!;
+      if (id == 'stop_turn_esc' ||
+          id == 'interrupt' ||
+          stroke.chord?.key == 'Esc') {
+        view.back();
+      } else if (pieceStroke != null) {
+        await _holdDraft(() => view.press(pieceStroke));
+      }
+      _repaint();
+      return;
+    }
+    if (_showingAccounts) {
+      final view = accountsPanel!;
+      if (id == 'stop_turn_esc' ||
+          id == 'interrupt' ||
+          stroke.chord?.key == 'Esc') {
+        view.back();
+      } else if (pieceStroke != null) {
+        await _holdDraft(() => view.press(pieceStroke));
+      }
+      _repaint();
+      return;
+    }
+    if (_showingRoles) {
+      final view = rolesPanel!;
+      if (id == 'stop_turn_esc' ||
+          id == 'interrupt' ||
+          stroke.chord?.key == 'Esc') {
+        view.back();
+      } else if (pieceStroke != null) {
+        await _holdDraft(() => view.press(pieceStroke));
+      }
+      _repaint();
+      return;
+    }
+    if (_showingRoleAsk) {
+      final roleAsk = _roleAsk!;
+      if (id == 'stop_turn_esc' ||
+          id == 'interrupt' ||
+          stroke.chord?.key == 'Esc') {
+        _roleAsk = null;
+        _roleAskPlain = null;
+        roleAsk.onDismiss?.call();
+        _repaint();
+        return;
+      }
+      if (plain) {
+        final answer = pieceStroke == null
+            ? null
+            : _roleAskPlain?.press(pieceStroke)?.value;
+        if (answer != null && identical(_roleAsk, roleAsk)) {
+          _roleAsk = null;
+          _roleAskPlain = null;
+          if (answer == 0) {
+            await roleAsk.onContinue();
+          } else {
+            roleAsk.onDismiss?.call();
+          }
+        }
+        _repaint();
+        return;
+      }
+      if (!_fits) return;
+      if (_roleAskQuiet.elapsedMilliseconds < 700) {
+        _roleAskQuiet.reset();
+        if (pieceStroke != null) input.press(pieceStroke, confirm: false);
+        _repaint();
+        return;
+      }
+      if (stroke.pasted) return;
+      final answer = pieceStroke == null
+          ? null
+          : _roleAskChoice.press(pieceStroke);
+      if (answer != null && identical(_roleAsk, roleAsk)) {
+        _roleAsk = null;
+        _roleAskPlain = null;
+        if (answer == 0) {
+          await roleAsk.onContinue();
+        } else {
+          roleAsk.onDismiss?.call();
+        }
       }
       _repaint();
       return;

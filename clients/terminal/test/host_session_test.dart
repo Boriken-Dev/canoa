@@ -544,6 +544,80 @@ settings = { topic = "example", page = "https://phone.test/chat/" }
       }
     });
   }, skip: skip);
+
+  test(
+    'real host serves /usage, /accounts, and starts a conversation on a role from /roles',
+    () async {
+      await _withHost(host!, (env, work, binary, config) async {
+        await config.writeAsString('''
+
+[host.disabled]
+account_provider = ["antigravity_accounts", "claude_accounts", "codex_accounts", "grok_accounts", "pi_accounts"]
+agent_vendor = ["antigravity", "claude", "codex", "grok", "opencode", "pi"]
+
+[host.roles.helper]
+title = "Helper"
+members = [{ agent = "echo" }]
+''', mode: FileMode.append);
+        final input = StreamController<List<int>>();
+        final printed = StringBuffer();
+        final drive = TerminalDrive(
+          bytes: input.stream,
+          write: printed.write,
+          raw: () => () {},
+          measure: () => (columns: 100, rows: 24),
+          windows: false,
+          terminal: false,
+          term: 'dumb',
+          frame: Duration.zero,
+        );
+        final hostEnv = {
+          ...env,
+          for (final name in ['USERNAME', 'USERDOMAIN'])
+            if (Platform.environment[name] case final value?
+                when value.isNotEmpty)
+              name: value,
+        };
+        final running = runHost(
+          TuiArgs.parse(['--host', binary, '--agent', 'echo', '--plain']),
+          drive: drive,
+          workingDirectory: work.path,
+          environment: hostEnv,
+          includeParentEnvironment: false,
+          arguments: ['link', '--config', config.path],
+          runProgram: (_, _) async => ProcessResult(0, 1, '', ''),
+        );
+        Future<void> see(String text) => _until(
+          () => printed.toString().contains(text),
+          waitingFor: () => '$text in ${printed.toString()}',
+        );
+        void line(String text) => input.add(utf8.encode('$text\n'));
+        try {
+          await see(tr('opened'));
+          line('/usage');
+          await see(tr('usage_empty'));
+          line('/accounts');
+          await see(tr('accounts_empty'));
+          expect(printed.toString(), contains('${Brand.program} accounts'));
+          line('/roles');
+          await see('1  Helper');
+          line('1');
+          await see(tr('roles_start'));
+          line('1');
+          await see('Helper');
+          await see(tr('role.served_by', {'member': 'echo', 'role': 'Helper'}));
+          line('Say via role');
+          await _until(() => printed.toString().split('\n').contains('via role'));
+          await input.close();
+          expect(await running, 0);
+        } finally {
+          await input.close();
+          await running.timeout(const Duration(seconds: 20));
+        }
+      });
+    },
+    skip: skip,
+  );
 }
 
 Future<({ProgramLink link, ControlClient control})> _open(
