@@ -2950,13 +2950,26 @@ impl Work<'_> {
     }
 
     /// A request that ended in an error on a limit: the work ended on the limit, not on a fault. An agent that says why its
-    /// turn failed says a limit too, so its words are searched for none, and what a policy stopped is never one.
+    /// turn failed says a limit too, so its words are searched only when it names no cause, and what a policy stopped is never one.
     fn ended_by_error(&mut self, outcome: Outcome) -> Outcome {
         let hit = match &outcome {
             Outcome::Failed(why) => {
                 let said = why.strip_prefix("session/prompt failed: ").unwrap_or(why);
                 named_limit(said, self.phrases).map(|mut hit| {
                     hit.text = Some(said.to_owned());
+                    hit
+                })
+            }
+            // Neither a limit nor a cause is named: the words are all there is, as in a request that failed.
+            Outcome::TurnFailed {
+                failure,
+                reported: None,
+            } if failure.kind.is_none()
+                && failure.name.is_none()
+                && failure.http_status.is_none() =>
+            {
+                named_limit(&failure.message, self.phrases).map(|mut hit| {
+                    hit.text = Some(failure.message.clone());
                     hit
                 })
             }

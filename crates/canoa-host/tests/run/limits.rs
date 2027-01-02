@@ -209,12 +209,22 @@ const NO_CREDIT: &str =
 /// login whatever model a role's member names, and `roles` says it was for credit in the service's words.
 #[test]
 fn a_refusal_for_credit_in_a_run_of_an_agent_by_its_name_is_kept_for_its_login() {
+    // Once as a request that failed, once as a failed turn that names no cause.
+    for refusal in [
+        format!("fail {NO_CREDIT}"),
+        format!(r#"fail-turn {{"message":"{NO_CREDIT}"}}"#),
+    ] {
+        kept_for_its_login(&refusal);
+    }
+}
+
+fn kept_for_its_login(refusal: &str) {
     let place = Place::new(&ana_and_a_role(""));
     let began = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .expect("after 1970")
         .as_secs();
-    let refused = run_on_ana(&place, &format!("fail {NO_CREDIT}"));
+    let refused = run_on_ana(&place, refusal);
     assert_ne!(refused.status.code(), Some(0), "{}", said(&refused));
     let member = place.role()["members"][0].clone();
     let at = member["refused_at"]
