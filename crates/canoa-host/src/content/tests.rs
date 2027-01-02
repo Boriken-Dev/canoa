@@ -573,7 +573,10 @@ fn a_generator_stays_below_its_source_however_a_dot_dot_is_written() {
     std::fs::write(dir.join("other.txt"), "outside").expect("written");
     let refused = |host: &HostReach, uri: &str| {
         let why = host.open_text(uri, 1024).expect_err(uri);
-        assert!(why.message().contains(".. in its path"), "{uri}: {why}");
+        assert!(
+            why.message().contains("not a place this generator reads"),
+            "{uri}: {why}"
+        );
     };
 
     let base = uri_of(&source);
@@ -604,7 +607,36 @@ fn a_generator_stays_below_its_source_however_a_dot_dot_is_written() {
     let host = HostReach::new(with_demo(None), vec![Place::written("demo://root")]);
     let named = host.open_text("demo://root/group%2Fname", 1024);
     assert_eq!(named.expect("a name"), "demo text of root/group%2Fname");
+
+    // An IPv6 address without brackets is refused with a plain reason.
+    let ipv6 = host
+        .open_text("http://::1/a.txt", 1024)
+        .expect_err("unbracketed IPv6");
+    assert!(
+        ipv6.message().contains('[') && ipv6.message().contains(']'),
+        "{ipv6}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_device_file_uri_and_an_unbracketed_ipv6_file_uri_are_refused() {
+    let device = super::file::path_of("file://./C:/x").expect_err("device host refused");
+    assert_eq!(device.kind, RefusalKind::RefusedPlace);
+    assert!(!device.why.contains(r"\\.\"), "{}", device.why);
+    assert!(
+        device.why.contains("another computer"),
+        "plain reason: {}",
+        device.why
+    );
+
+    let ipv6 = super::file::path_of("file://::1/x").expect_err("unbracketed IPv6 refused");
+    assert_eq!(ipv6.kind, RefusalKind::RefusedPlace);
+    assert!(
+        ipv6.why.contains('[') && ipv6.why.contains(']'),
+        "{}",
+        ipv6.why
+    );
 }
 
 #[test]

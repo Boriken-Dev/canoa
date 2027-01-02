@@ -4,26 +4,33 @@
 use canoa::content::{ContentHost, Listing, Refusal, RefusalKind, Resolved, Stat};
 use coqui_acp_api::guatiao::library::ProviderError;
 use coqui_acp_api::guatiao::{Bytes, Status};
-use percent_encoding::percent_decode_str;
 
 use super::{Content, shown};
 
 /// How many entries one `list` of a generator returns at most.
 const MOST_ENTRIES: u32 = 10_000;
 
-/// One place a generator may read: a prefix of URIs.
+/// One place a generator may read: a URI (plain local paths become `file:` at the door).
 #[derive(Clone, Debug)]
 pub(super) struct Place {
-    prefix: String,
+    base: Option<guamo::Uri>,
     /// Whether the person wrote it (the entry's `source`), as opposed to a place the generator declares.
     written: bool,
+}
+
+fn parse_uri(uri: &str) -> Result<guamo::Uri, guamo::Error> {
+    if guamo::scheme_of(uri).is_some() {
+        guamo::Uri::parse(uri)
+    } else {
+        guamo::Uri::from_path(std::path::Path::new(uri))
+    }
 }
 
 impl Place {
     /// A place the generator declares.
     pub(super) fn declared(endpoint: &str) -> Self {
         Self {
-            prefix: endpoint.to_owned(),
+            base: parse_uri(endpoint).ok(),
             written: false,
         }
     }
@@ -31,41 +38,14 @@ impl Place {
     /// The entry's `source`, which the person wrote: it and everything below it.
     pub(super) fn written(source: &str) -> Self {
         Self {
-            prefix: path_part(source).into_owned(),
+            base: parse_uri(source).ok().map(|uri| uri.without_query()),
             written: true,
         }
     }
 
-    fn reaches(&self, uri: &str) -> bool {
-        let bare = path_part(uri);
-        bare.starts_with(&self.prefix)
-            && (self.prefix.ends_with('/')
-                || bare.len() == self.prefix.len()
-                || bare[self.prefix.len()..].starts_with('/'))
+    fn reaches(&self, uri: &guamo::Uri) -> bool {
+        self.base.as_ref().is_some_and(|base| uri.is_under(base))
     }
-}
-
-/// `uri` without its query and fragment. A plain path has neither: `?` and `#` are characters of its names.
-fn path_part(uri: &str) -> std::borrow::Cow<'_, str> {
-    if guamo::scheme_of(uri).is_some()
-        && let Ok(parsed) = guamo::Uri::parse(uri)
-    {
-        std::borrow::Cow::Owned(parsed.without_query().as_str().to_owned())
-    } else {
-        std::borrow::Cow::Borrowed(uri)
-    }
-}
-
-/// Whether a component of `path` is `..` to whoever reads it: percent-decoded, split at a slash that was encoded, and without the
-/// tabs and line ends an address is read without.
-fn climbs(path: &str) -> bool {
-    path.split(['/', '\\']).any(|component| {
-        let read: Vec<u8> = percent_decode_str(component)
-            .filter(|byte| !matches!(byte, b'\t' | b'\n' | b'\r'))
-            .collect();
-        read.split(|byte| matches!(byte, b'/' | b'\\'))
-            .any(|part| part == b"..")
-    })
 }
 
 /// The registry as a generator sees it.
@@ -81,15 +61,15 @@ impl HostReach {
 
     /// Whether the person wrote the place `uri` is in, or an error saying the generator may not read it.
     fn allowed(&self, uri: &str) -> Result<bool, ProviderError> {
-        if climbs(&path_part(uri)) {
-            return Err(error(&Refusal::new(
+        let parsed = parse_uri(uri).map_err(|why| {
+            error(&Refusal::new(
                 RefusalKind::RefusedPlace,
-                format!("{} has a .. in its path", shown(uri)),
-            )));
-        }
+                format!("{}: {why}", shown(uri)),
+            ))
+        })?;
         self.places
             .iter()
-            .find(|place| place.reaches(uri))
+            .find(|place| place.reaches(&parsed))
             .map(|place| place.written)
             .ok_or_else(|| {
                 error(&Refusal::new(
@@ -157,13 +137,8 @@ impl ContentHost for HostReach {
     }
 
     fn child(&self, base: &str, name: &str) -> Result<String, ProviderError> {
-        let uri = if guamo::scheme_of(base).is_some() {
-            guamo::Uri::parse(base)
-        } else {
-            guamo::Uri::from_path(std::path::Path::new(base))
-        }
-        .map_err(|why| ProviderError::new(Status::GUATIAO_ERR_BAD_VALUE, &why.to_string()))?;
-        uri.child(name)
+        parse_uri(base)
+            .and_then(|uri| uri.child(name))
             .map(|child| child.as_str().to_owned())
             .map_err(|why| ProviderError::new(Status::GUATIAO_ERR_BAD_VALUE, &why.to_string()))
     }

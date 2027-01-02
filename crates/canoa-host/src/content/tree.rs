@@ -46,25 +46,32 @@ impl TreeSource {
     /// What is wrong with it, never quoting a credential.
     pub(crate) fn parse(uri: &str) -> Result<Self, String> {
         let uri = uri.trim();
-        let rest = uri
+        if !uri
             .get(..4)
-            .filter(|prefix| prefix.eq_ignore_ascii_case("git+"))
-            .map(|_| &uri[4..])
-            .ok_or_else(|| {
-                format!(
-                    "{} is not a git address: write git+https://host/owner/repo.git[!/folder][?ref=REV]",
-                    super::shown(uri)
-                )
-            })?;
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("git+"))
+        {
+            return Err(format!(
+                "{} is not a git address: write git+https://host/owner/repo.git[!/folder][?ref=REV]",
+                super::shown(uri)
+            ));
+        }
         if uri.chars().any(|c| c.is_control() || c.is_whitespace()) {
             return Err("a source is one line of text with no space in it".to_owned());
         }
-        let parsed = match guamo::Uri::parse(rest) {
+        let parsed = match guamo::Uri::parse(uri) {
             Ok(parsed) => parsed,
             Err(guamo::Error::Password) => {
                 return Err(
                     "a source with a password in it is not kept: use a credential helper"
                         .to_owned(),
+                );
+            }
+            Err(guamo::Error::At {
+                problem: guamo::Problem::Bracket,
+                ..
+            }) => {
+                return Err(
+                    "an IPv6 address in a git source must be in brackets, as [::1]".to_owned(),
                 );
             }
             Err(_) => {
@@ -74,6 +81,15 @@ impl TreeSource {
                 );
             }
         };
+        let inner_scheme = &parsed.scheme()[4..];
+        if parsed.authority().is_none()
+            || !["https", "http", "ssh", "git", "file"].contains(&inner_scheme)
+        {
+            return Err(
+                "the repository is an address starting https://, ssh:// or file:// after git+"
+                    .to_owned(),
+            );
+        }
         let reference = parsed
             .query_value("ref")
             .filter(|value| !value.is_empty())
@@ -90,16 +106,19 @@ impl TreeSource {
             return Err("that ref is not a branch, a tag or a commit".to_owned());
         }
         let bare = parsed.without_query();
-        let location = bare.as_str();
-        let (repo, path) = location.split_once("!/").unwrap_or((location, ""));
-        let scheme = repo.split_once("://").map(|(scheme, _)| scheme);
-        if !scheme.is_some_and(|scheme| ["https", "http", "ssh", "git", "file"].contains(&scheme)) {
-            return Err(
-                "the repository is an address starting https://, ssh:// or file:// after git+"
-                    .to_owned(),
-            );
-        }
-        let path = path.trim_matches('/');
+        let (repo_uri, tail) = match bare.inner() {
+            Some(inner) => {
+                let tail = bare
+                    .as_str()
+                    .strip_prefix(inner.as_str())
+                    .and_then(|rest| rest.strip_prefix("!/"))
+                    .unwrap_or_default();
+                (inner, tail)
+            }
+            None => (bare.clone(), ""),
+        };
+        let repo = &repo_uri.as_str()[4..];
+        let path = tail.trim_matches('/');
         let path = percent_decode_str(path)
             .decode_utf8()
             .map_err(|_| "the folder is not UTF-8".to_owned())?
@@ -146,12 +165,9 @@ impl TreeSource {
 /// A repository or a directory named relative to a folder the specification does not say.
 pub(crate) fn aos_to_uri(source: &OverlaySource) -> Result<String, String> {
     match source {
-        OverlaySource::Dir(dir) => {
-            let dir = dir.to_string_lossy();
-            absolute(&dir)
-                .then(|| file_uri(&dir))
-                .ok_or_else(|| "a folder is written as an absolute path".to_owned())
-        }
+        OverlaySource::Dir(dir) => to_file_uri(&dir.to_string_lossy())
+            .map(|uri| uri.as_str().to_owned())
+            .map_err(|_| "a folder is written as an absolute path".to_owned()),
         OverlaySource::Git {
             repo,
             reference,
@@ -165,14 +181,13 @@ pub(crate) fn aos_to_uri(source: &OverlaySource) -> Result<String, String> {
     }
 }
 
-/// Whether `path` is absolute on this computer: rooted, with a drive, or a share.
-fn absolute(path: &str) -> bool {
-    let bytes = path.as_bytes();
-    path.starts_with(['/', '\\'])
-        || (bytes.len() >= 3
-            && bytes[0].is_ascii_alphabetic()
-            && bytes[1] == b':'
-            && matches!(bytes[2], b'/' | b'\\'))
+/// Converts an absolute Unix or Windows path to its `file:` URI via `guamo`.
+fn to_file_uri(path: &str) -> Result<guamo::Uri, guamo::Error> {
+    if path.starts_with('/') && !path.starts_with("//") {
+        guamo::Uri::from_unix_path(path.as_bytes())
+    } else {
+        guamo::Uri::from_windows_path(path)
+    }
 }
 
 /// The address git takes for the repository an AOS source names.
@@ -180,8 +195,8 @@ fn address_of(repo: &str) -> Result<String, String> {
     if repo.contains("://") {
         return Ok(repo.to_owned());
     }
-    if absolute(repo) {
-        return Ok(file_uri(repo));
+    if let Ok(uri) = to_file_uri(repo) {
+        return Ok(uri.as_str().to_owned());
     }
     match repo.split_once(':') {
         // `user@host:path` is the address ssh takes.
@@ -194,15 +209,9 @@ fn address_of(repo: &str) -> Result<String, String> {
 
 /// `path` on this computer as a `file:` URI.
 pub(crate) fn file_uri(path: &str) -> String {
-    let slashed = path.replace('\\', "/");
-    let encoded = utf8_percent_encode(&slashed, PATH).to_string();
-    if encoded.starts_with("//") {
-        format!("file:{encoded}")
-    } else if encoded.starts_with('/') {
-        format!("file://{encoded}")
-    } else {
-        format!("file:///{encoded}")
-    }
+    to_file_uri(path)
+        .map(|uri| uri.as_str().to_owned())
+        .unwrap_or_else(|_| path.to_owned())
 }
 
 /// The path a `file:` URI names, or none for anything else and for a URI that names no path on this computer.
