@@ -947,36 +947,41 @@ impl Stores {
     /// `store/rollback` and `store/remove`.
     pub(crate) fn change(&self, method: &str, params: &Value) -> Result<Value, Failed> {
         let named: StoreParams = read(method, params)?;
-        self.change_of(method, &named.provider)
-    }
-
-    /// `store/rollback` or `store/remove` of the program of the store `provider`.
-    pub(crate) fn change_of(&self, method: &str, provider: &str) -> Result<Value, Failed> {
-        let (provider, store) = self.store_named(provider)?;
-        let _forget = models::Forget(&self.caches.models);
         match method {
-            "store/rollback" => {
-                let current = self
-                    .programs
-                    .rollback(&*store)
-                    .map_err(|error| refusal(&error))?;
-                Ok(reply(&RolledBack {
-                    provider,
-                    version: current.version,
-                    dir: current.dir,
-                }))
-            }
-            "store/remove" => {
-                self.programs
-                    .remove(&*store)
-                    .map_err(|error| refusal(&error))?;
-                Ok(reply(&Removed {
-                    provider,
-                    removed: true,
-                }))
-            }
+            "store/rollback" => self
+                .rollback_provider(&named.provider)
+                .map(|row| reply(&row)),
+            "store/remove" => self.remove_provider(&named.provider).map(|row| reply(&row)),
             _ => Err((NO_METHOD, "this host has no such method".to_owned())),
         }
+    }
+
+    /// `store/rollback` of the program of the store `provider`.
+    pub(crate) fn rollback_provider(&self, provider: &str) -> Result<RolledBack, Failed> {
+        let (provider, store) = self.store_named(provider)?;
+        let _forget = models::Forget(&self.caches.models);
+        let current = self
+            .programs
+            .rollback(&*store)
+            .map_err(|error| refusal(&error))?;
+        Ok(RolledBack {
+            provider,
+            version: current.version,
+            dir: current.dir,
+        })
+    }
+
+    /// `store/remove` of the program of the store `provider`.
+    pub(crate) fn remove_provider(&self, provider: &str) -> Result<Removed, Failed> {
+        let (provider, store) = self.store_named(provider)?;
+        let _forget = models::Forget(&self.caches.models);
+        self.programs
+            .remove(&*store)
+            .map_err(|error| refusal(&error))?;
+        Ok(Removed {
+            provider,
+            removed: true,
+        })
     }
 }
 
@@ -1074,7 +1079,7 @@ impl Stores {
         provider: &str,
         token: &str,
         cancel: Arc<AtomicBool>,
-    ) -> Result<Value, Failed> {
+    ) -> Result<Applied, Failed> {
         let (provider, store) = self.store_named(provider)?;
         let plan = self.programs.kept_plan(owner, &provider, token).ok_or((
             REFUSED,
@@ -1088,7 +1093,7 @@ impl Stores {
             Arc::new(crate::store::programs::Recorder::default()),
             cancel,
         );
-        applied(&done).map(|done| reply(&done))
+        applied(&done)
     }
 }
 

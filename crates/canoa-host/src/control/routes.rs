@@ -539,32 +539,10 @@ impl Control {
         params: &Value,
     ) -> Result<Value, (i32, String)> {
         match method {
-            "history/export" | "history/move" => self.history_call(method, params),
-            "history/portable" => self.history_portable(),
-            "history/status" => self.history_status(),
             "history/account" => self.account_move(params),
             "history/stores" | "history/sessions" | "history/test" | "history/copy"
             | "history/delete" | "history/sql" => self.history_places(method, params),
             _ => self.import_call(method, params),
-        }
-    }
-
-    pub(super) fn r_roles(
-        &self,
-        _: &Caller,
-        method: &str,
-        params: &Value,
-    ) -> Result<Value, (i32, String)> {
-        match method {
-            "roles/list" => self.roles_list(&crate::options::limits::Endpoints::default()),
-            "roles/resolve" => {
-                self.roles_resolve(params, &crate::options::limits::Endpoints::default())
-            }
-            "roles/served" => self.roles_served(params),
-            "roles/bind" => self.roles_bind(params),
-            "roles/unbind" => self.roles_unbind(params),
-            "roles/continue" => self.roles_continue(params),
-            _ => Err((super::NO_METHOD, "this host has no such method".to_owned())),
         }
     }
 

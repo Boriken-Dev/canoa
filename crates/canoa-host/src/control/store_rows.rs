@@ -96,7 +96,7 @@ pub(super) struct Types {
 
 /// `store/rollback`: the version the copy went back to.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct RolledBack {
+pub(crate) struct RolledBack {
     pub provider: String,
     pub version: String,
     pub dir: String,
@@ -104,7 +104,7 @@ pub(super) struct RolledBack {
 
 /// `store/remove`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct Removed {
+pub(crate) struct Removed {
     pub provider: String,
     pub removed: bool,
 }

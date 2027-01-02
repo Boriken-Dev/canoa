@@ -869,25 +869,25 @@ pub(super) static ROUTES: &[Route] = &[
         Access::Owner(OWNER_TELEMETRY_MSG),
         Control::r_telemetry,
     ),
-    rpc(
+    typed!(
         "history/export",
         Access::Owner(OWNER_HISTORY_MSG),
-        Control::r_history,
+        |c: &Control, _: &Caller, asked| c.history_export(&asked)
     ),
-    rpc(
+    typed!(
         "history/move",
         Access::Owner(OWNER_HISTORY_MSG),
-        Control::r_history,
+        |c: &Control, _: &Caller, asked| c.history_move(&asked)
     ),
-    rpc(
+    typed_no_params!(
         "history/portable",
         Access::Owner(OWNER_HISTORY_MSG),
-        Control::r_history,
+        |c: &Control, _: &Caller| c.history_portable()
     ),
-    rpc(
+    typed_no_params!(
         "history/status",
         Access::Owner(OWNER_HISTORY_MSG),
-        Control::r_history,
+        |c: &Control, _: &Caller| c.history_status()
     ),
     rpc(
         "history/account",
@@ -1104,35 +1104,36 @@ pub(super) static ROUTES: &[Route] = &[
         Access::Require(Grant::Accounts),
         Control::r_accounts,
     ),
-    rpc(
+    typed_no_params!(
         "roles/list",
         Access::Require(Grant::Accounts),
-        Control::r_roles,
+        |c: &Control, _: &Caller| c.roles_list(&crate::options::limits::Endpoints::default())
     ),
-    rpc(
+    typed!(
         "roles/resolve",
         Access::Require(Grant::Accounts),
-        Control::r_roles,
+        |c: &Control, _: &Caller, asked| c
+            .roles_resolve(&asked, &crate::options::limits::Endpoints::default())
     ),
-    rpc(
+    typed!(
         "roles/served",
         Access::Require(Grant::Accounts),
-        Control::r_roles,
+        |c: &Control, _: &Caller, asked| c.roles_served(&asked)
     ),
-    rpc(
+    typed!(
         "roles/bind",
         Access::Require(Grant::Accounts),
-        Control::r_roles,
+        |c: &Control, _: &Caller, asked| c.roles_bind(&asked)
     ),
-    rpc(
+    typed!(
         "roles/unbind",
         Access::Require(Grant::Accounts),
-        Control::r_roles,
+        |c: &Control, _: &Caller, asked| c.roles_unbind(&asked)
     ),
-    rpc(
+    typed!(
         "roles/continue",
         Access::Require(Grant::Accounts),
-        Control::r_roles,
+        |c: &Control, _: &Caller, asked| c.roles_continue(&asked)
     ),
     typed!(
         "usage/summary",

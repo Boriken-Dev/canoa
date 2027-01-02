@@ -57,8 +57,6 @@ crates/canoa-host/src/control/accounts.rs value_sig 9
 crates/canoa-host/src/control/catalog_read.rs json_macro 7
 crates/canoa-host/src/control/catalog_read.rs value_sig 4
 crates/canoa-host/src/control/catalog_set.rs json_macro 2
-crates/canoa-host/src/control/changes.rs json_macro 10
-crates/canoa-host/src/control/changes.rs value_sig 15
 crates/canoa-host/src/control/dispatch.rs json_macro 1
 crates/canoa-host/src/control/dispatch.rs json_parse 1
 crates/canoa-host/src/control/dispatch.rs key_read 2
@@ -100,8 +98,6 @@ crates/canoa-host/src/control/import.rs json_parse 1
 crates/canoa-host/src/control/import.rs value_sig 10
 crates/canoa-host/src/control/index.rs value_sig 3
 crates/canoa-host/src/control/ledger.rs value_sig 3
-crates/canoa-host/src/control/moves.rs json_macro 9
-crates/canoa-host/src/control/moves.rs value_sig 13
 crates/canoa-host/src/control/network_routes.rs json_macro 2
 crates/canoa-host/src/control/network_routes.rs key_read 1
 crates/canoa-host/src/control/network_routes.rs value_sig 12
@@ -117,9 +113,7 @@ crates/canoa-host/src/control/providers.rs key_read 2
 crates/canoa-host/src/control/providers.rs value_sig 1
 crates/canoa-host/src/control/registry.rs key_read 1
 crates/canoa-host/src/control/registry.rs value_sig 1
-crates/canoa-host/src/control/roles.rs json_macro 8
-crates/canoa-host/src/control/roles.rs value_sig 14
-crates/canoa-host/src/control/routes.rs value_sig 66
+crates/canoa-host/src/control/routes.rs value_sig 64
 crates/canoa-host/src/control/say.rs key_read 6
 crates/canoa-host/src/control/say.rs value_sig 12
 crates/canoa-host/src/control/settings_sections.rs json_macro 4
@@ -132,7 +126,7 @@ crates/canoa-host/src/control/speech.rs value_sig 13
 crates/canoa-host/src/control/speech_offers.rs value_sig 2
 crates/canoa-host/src/control/speech_rows.rs value_sig 2
 crates/canoa-host/src/control/store_jobs.rs value_sig 1
-crates/canoa-host/src/control/stores.rs value_sig 19
+crates/canoa-host/src/control/stores.rs value_sig 17
 crates/canoa-host/src/control/stores/models.rs value_sig 9
 crates/canoa-host/src/control/typed_wire.rs value_sig 2
 crates/canoa-host/src/delegate.rs json_macro 16
@@ -240,7 +234,6 @@ crates/canoa-host/src/profile/prepare.rs json_macro 2
 crates/canoa-host/src/profile/prepare.rs json_parse 2
 crates/canoa-host/src/profile/prepare.rs key_read 2
 crates/canoa-host/src/provider.rs json_parse 1
-crates/canoa-host/src/roles.rs json_macro 1
 crates/canoa-host/src/roles/drive.rs json_macro 9
 crates/canoa-host/src/roles/drive.rs json_parse 1
 crates/canoa-host/src/roles/drive.rs key_read 5

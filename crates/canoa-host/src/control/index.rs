@@ -193,7 +193,9 @@ impl crate::store::mcp::Backend for ToolsBackend {
         prepared: &crate::store::mcp::Prepared,
         cancel: &std::sync::Arc<std::sync::atomic::AtomicBool>,
     ) -> Result<Value, String> {
-        self.0.tool_commit(session, grants, prepared, cancel)
+        self.0
+            .tool_commit(session, grants, prepared, cancel)
+            .map(|done| reply(&done))
     }
 
     fn discard(&self, session: &str, prepared: &crate::store::mcp::Prepared) {

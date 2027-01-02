@@ -5,35 +5,41 @@
 use std::time::{Duration, Instant};
 
 use coqui_acp_pool::{Ask, Carry, NoneLeft, Reason, Skipped, Started, Starter, Switchboard};
-use serde_json::{Value, json};
 
-use super::params::{reply, text};
-use super::roles_rows::{MemberRow, RoleList, RoleRow};
-use super::{BAD_PARAMS, Control, NOT_FOUND, REFUSED, bad, text_param};
+use super::roles_rows::{
+    BindParams, BoundReply, ContinueParams, ContinuedReply, MemberRow, MoveEndpoint, MoveRow,
+    NoneLeftRow, ResolveParams, ResolvedReply, RoleList, RoleRow, ServedParams, ServedReply,
+    SkippedRow, UnbindParams, UnboundReply,
+};
+use super::{BAD_PARAMS, Control, NOT_FOUND, REFUSED, bad};
 use crate::config::{Config, RoleConfig, RoleMember};
 use crate::options::limits::Endpoints;
 use crate::roles::switch::{Idle, Mover};
-use crate::roles::{self, Gather, MEMORY, member_json};
+use crate::roles::{self, Gather, MEMORY, MemberInfo};
 
 type Refused = (i32, String);
 
 /// A member that could not serve, with the words that say why and when it may.
-fn skipped_json(skipped: &Skipped) -> Value {
-    json!({
-        "member": skipped.member,
-        "why": skipped.reason.text(),
-        "until": skipped.reason.until(),
-        "allowance": skipped.reason.is_allowance(),
-        "unavailable": matches!(skipped.reason, Reason::Unavailable(_)),
-    })
+fn skipped_row(skipped: &Skipped) -> SkippedRow {
+    SkippedRow {
+        member: skipped.member.clone(),
+        why: skipped.reason.text(),
+        until: skipped.reason.until(),
+        allowance: skipped.reason.is_allowance(),
+        unavailable: matches!(skipped.reason, Reason::Unavailable(_)),
+    }
 }
 
-fn none_json(none: &NoneLeft) -> Value {
-    json!({
-        "message": none.message("member"),
-        "skipped": none.reasons.iter().map(skipped_json).collect::<Vec<_>>(),
-        "soonest": none.soonest,
-    })
+fn none_row(none: &NoneLeft) -> NoneLeftRow {
+    NoneLeftRow {
+        message: none.message("member"),
+        skipped: none.reasons.iter().map(skipped_row).collect(),
+        soonest: none.soonest,
+    }
+}
+
+fn required_text<'a>(value: Option<&'a str>, key: &str) -> Result<&'a str, Refused> {
+    value.ok_or_else(|| bad(&format!("{key} is missing or not text")))
 }
 
 impl Control {
@@ -126,9 +132,9 @@ impl Control {
 
     fn role_of<'a>(
         config: &'a Config,
-        params: &Value,
+        name: Option<&str>,
     ) -> Result<(&'a str, &'a RoleConfig), Refused> {
-        let name = text(params, "role")?;
+        let name = required_text(name, "role")?;
         config
             .roles
             .get_key_value(name)
@@ -200,7 +206,7 @@ impl Control {
     }
 
     /// `roles/list` `{}`: every role with its members in order and which member serves now, each member left out with its reason.
-    pub(super) fn roles_list(&self, endpoints: &Endpoints) -> Result<Value, Refused> {
+    pub(super) fn roles_list(&self, endpoints: &Endpoints) -> Result<RoleList, Refused> {
         let config = self.accounts()?.config()?;
         let mut rows = Vec::new();
         for (name, role) in &config.roles {
@@ -215,12 +221,12 @@ impl Control {
                 .map(|member| {
                     let id = member.id();
                     MemberRow {
-                        member: member_json(member),
+                        member: MemberInfo::of(member),
                         serving: serving.as_deref() == Some(id.as_str()),
                         why_not: skipped
                             .iter()
                             .find(|each| each.member == id)
-                            .map(skipped_json),
+                            .map(skipped_row),
                     }
                 })
                 .collect();
@@ -245,13 +251,13 @@ impl Control {
                 run_limits: role.run.changed(),
                 serving,
                 members,
-                nothing_left: answer.as_ref().err().map(none_json),
+                nothing_left: answer.as_ref().err().map(none_row),
             });
         }
-        Ok(reply(&RoleList {
+        Ok(RoleList {
             roles: rows,
             limits: crate::config::RunLimits::bounds().into_iter().collect(),
-        }))
+        })
     }
 
     /// `roles/resolve` `{"role", "model"?, "current"?}`: the member a new session of the role would run on (`current` is the member a
@@ -260,38 +266,47 @@ impl Control {
     /// with the reason of each and when the soonest allowance refills.
     pub(super) fn roles_resolve(
         &self,
-        params: &Value,
+        asked: &ResolveParams,
         endpoints: &Endpoints,
-    ) -> Result<Value, Refused> {
+    ) -> Result<ResolvedReply, Refused> {
         let config = self.accounts()?.config()?;
-        let role = Self::role_of(&config, params)?;
-        let model = text_param(params, "model")?;
-        let current = text_param(params, "current")?;
-        match self.resolved(&config, role, (model, current), endpoints)? {
-            Ok((chosen, member)) => Ok(json!({
-                "role": role.0,
-                "member": member_json(&member),
-                "moved": chosen.moved,
-                "why": chosen.why.name(),
-                "left": chosen.left,
-                "usage_known": chosen.usage_known,
-                "usage_pending": chosen.usage_pending,
-                "same_harness": chosen.same_group,
-                "skipped": chosen.skipped.iter().map(skipped_json).collect::<Vec<_>>(),
-            })),
+        let role = Self::role_of(&config, asked.role.as_deref())?;
+        match self.resolved(
+            &config,
+            role,
+            (asked.model.as_deref(), asked.current.as_deref()),
+            endpoints,
+        )? {
+            Ok((chosen, member)) => Ok(ResolvedReply {
+                role: role.0.to_owned(),
+                member: MemberInfo::of(&member),
+                moved: chosen.moved,
+                why: chosen.why.name(),
+                left: chosen.left,
+                usage_known: chosen.usage_known,
+                usage_pending: chosen.usage_pending,
+                same_harness: chosen.same_group,
+                skipped: chosen.skipped.iter().map(skipped_row).collect(),
+            }),
             Err(none) => Err((REFUSED, none.message("member"))),
         }
     }
 
     /// `roles/served` `{"entry", "session"}`: the turns of a session that a role served, in order, each with the member, how it was
     /// chosen and, for a move, the member it left.
-    pub(super) fn roles_served(&self, params: &Value) -> Result<Value, Refused> {
+    pub(super) fn roles_served(&self, asked: &ServedParams) -> Result<ServedReply, Refused> {
         let moves = self
             .history
             .as_ref()
             .ok_or((REFUSED, crate::history::StoreError::Off.to_string()))?;
-        let entry = text_param(params, "entry")?.ok_or_else(|| bad("entry is needed"))?;
-        let session = text_param(params, "session")?.ok_or_else(|| bad("session is needed"))?;
+        let entry = asked
+            .entry
+            .as_deref()
+            .ok_or_else(|| bad("entry is needed"))?;
+        let session = asked
+            .session
+            .as_deref()
+            .ok_or_else(|| bad("session is needed"))?;
         if entry.len() > 256 || session.len() > 256 {
             return Err((
                 BAD_PARAMS,
@@ -305,21 +320,27 @@ impl Control {
                 crate::history::StoreError::Missing => (NOT_FOUND, error.to_string()),
                 other => (REFUSED, other.to_string()),
             })?;
-        let moves: Vec<Value> = self
+        let moves = self
             .roles
             .as_deref()
             .map(|hub| hub.moves_of(entry, session))
             .unwrap_or_default()
-            .iter()
-            .map(|moved| {
-                json!({
-                    "role": moved.role,
-                    "from": {"member": moved.from, "entry": moved.from_session.0, "session": moved.from_session.1},
-                    "to": {"member": moved.to, "entry": moved.to_session.0, "session": moved.to_session.1},
-                })
+            .into_iter()
+            .map(|moved| MoveRow {
+                role: moved.role,
+                from: MoveEndpoint {
+                    member: moved.from,
+                    entry: moved.from_session.0,
+                    session: moved.from_session.1,
+                },
+                to: MoveEndpoint {
+                    member: moved.to,
+                    entry: moved.to_session.0,
+                    session: moved.to_session.1,
+                },
             })
             .collect();
-        Ok(json!({"turns": turns, "moves": moves}))
+        Ok(ServedReply { turns, moves })
     }
 }
 
@@ -354,17 +375,17 @@ impl Control {
     /// `roles/bind` `{"role", "member", "entry", "session", "cwd"}`: the session `session` of `entry`, which runs in `cwd`, is served by
     /// the member `member` (a member's `id` from `roles/list`) of `role`. From then on the host moves it to the next member by itself
     /// when a turn of it ends out of usage, and records the properties of each turn under the role.
-    pub(super) fn roles_bind(&self, params: &Value) -> Result<Value, Refused> {
+    pub(super) fn roles_bind(&self, asked: &BindParams) -> Result<BoundReply, Refused> {
         let config = self.accounts()?.config()?;
-        let (name, role) = Self::role_of(&config, params)?;
-        let member = text(params, "member")?;
+        let (name, role) = Self::role_of(&config, asked.role.as_deref())?;
+        let member = required_text(asked.member.as_deref(), "member")?;
         if !role.members.iter().any(|each| each.id() == member) {
             return Err((NOT_FOUND, format!("role {name} has no member {member}")));
         }
         let (entry, session, cwd) = (
-            text(params, "entry")?,
-            text(params, "session")?,
-            text(params, "cwd")?,
+            required_text(asked.entry.as_deref(), "entry")?,
+            required_text(asked.session.as_deref(), "session")?,
+            required_text(asked.cwd.as_deref(), "cwd")?,
         );
         if entry.len() > 256 || session.len() > 256 || cwd.chars().any(char::is_control) {
             return Err(bad("entry, session or cwd is not one"));
@@ -379,20 +400,19 @@ impl Control {
                 moved_from: None,
             },
         );
-        Ok(json!({"bound": true}))
+        Ok(BoundReply { bound: true })
     }
 
     /// `roles/continue` `{"session", "entry"?}`: the person's yes to the move of a session that waits for it (`handover = "ask"`, a move
     /// to a member of another harness). The move goes on from the export and `roles/moved` follows when it is made. Refused with
     /// not-found when no move of that session waits.
-    pub(super) fn roles_continue(&self, params: &Value) -> Result<Value, Refused> {
-        let session = text(params, "session")?;
-        let entry = text_param(params, "entry")?;
+    pub(super) fn roles_continue(&self, asked: &ContinueParams) -> Result<ContinuedReply, Refused> {
+        let session = required_text(asked.session.as_deref(), "session")?;
         let hub = self.hub()?;
         let until = Instant::now() + MOVE_APPEARS;
         loop {
-            if hub.go(entry, session) {
-                return Ok(json!({"continued": true}));
+            if hub.go(asked.entry.as_deref(), session) {
+                return Ok(ContinuedReply { continued: true });
             }
             if Instant::now() >= until {
                 return Err((NOT_FOUND, format!("no move of session {session} waits")));
@@ -402,10 +422,12 @@ impl Control {
     }
 
     /// `roles/unbind` `{"entry", "session"}`: the session is no role's from now on, as when the person picks a member by hand.
-    pub(super) fn roles_unbind(&self, params: &Value) -> Result<Value, Refused> {
-        let entry = text(params, "entry")?;
-        let session = text(params, "session")?;
-        Ok(json!({"unbound": self.hub()?.unbind(entry, session)}))
+    pub(super) fn roles_unbind(&self, asked: &UnbindParams) -> Result<UnboundReply, Refused> {
+        let entry = required_text(asked.entry.as_deref(), "entry")?;
+        let session = required_text(asked.session.as_deref(), "session")?;
+        Ok(UnboundReply {
+            unbound: self.hub()?.unbind(entry, session),
+        })
     }
 }
 

@@ -12,14 +12,79 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use canoa::store::{Action as StoreAction, Check, InstallPlan};
-use serde_json::{Map, Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 use sha2::{Digest as _, Sha256};
 
+use super::index_rows::{Carries, Origin};
 use super::overlays::rows::{CheckParams, Checked};
+use super::store_rows::{Applied, Removed, RolledBack};
 use super::typed_wire::Typed;
 use super::{Caller, Control, Grant};
 use crate::profile::OverlaySource;
 use crate::store::mcp::{Action, Change, Detail, Prepared};
+
+/// What a committed store tool change answers.
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub(crate) enum Committed {
+    OverlayApplied(OverlayApplied),
+    OverlayRemoved(OverlayRemoved),
+    Loadout(LoadoutChanged),
+    ProgramApplied(Applied),
+    ProgramRolledBack(RolledBack),
+    ProgramRemoved(Removed),
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct OverlayApplied {
+    pub overlay: String,
+    pub digest: String,
+    pub commit: String,
+    pub reaches: &'static str,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct OverlayRemoved {
+    pub overlay: String,
+    pub removed: bool,
+    pub reaches: &'static str,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct LoadoutChanged {
+    pub name: String,
+    pub on: bool,
+    pub reaches: &'static str,
+}
+
+/// The fields `changes` reads from an overlay entry of the store index.
+#[derive(Default, Deserialize)]
+struct OverlayEntry {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    catalog: Option<String>,
+    #[serde(default)]
+    pin: Option<String>,
+    #[serde(default)]
+    origin: Option<Origin>,
+    #[serde(default)]
+    contents: Option<Carries>,
+}
+
+/// The fields `changes` reads from a program entry of the store index.
+#[derive(Default, Deserialize)]
+struct ProgramStoreEntry {
+    #[serde(default)]
+    provider: Option<String>,
+    #[serde(default)]
+    name: Option<String>,
+}
+
+fn non_empty(value: Option<&str>) -> Option<&str> {
+    value.filter(|text| !text.is_empty())
+}
 
 /// What names a session's plans on the host.
 const OWNER_PREFIX: &str = "canoa-store:";
@@ -62,13 +127,6 @@ fn need(caller: &Caller, needed: &[Grant]) -> Made<()> {
     }
 }
 
-fn text<'a>(entry: &'a Value, key: &str) -> Option<&'a str> {
-    entry
-        .get(key)
-        .and_then(Value::as_str)
-        .filter(|text| !text.is_empty())
-}
-
 fn same_digest(a: &str, b: &str) -> bool {
     a.trim().eq_ignore_ascii_case(b.trim())
 }
@@ -109,6 +167,7 @@ fn listed_whole(
     Ok(())
 }
 
+// typed-boundary: free-form reads string lists from raw `[loadouts]` canoa.cfg tables
 fn names(value: Option<&Value>) -> Vec<String> {
     value
         .and_then(Value::as_array)
@@ -151,7 +210,7 @@ impl Control {
         grants: &BTreeSet<Grant>,
         prepared: &Prepared,
         cancel: &Arc<AtomicBool>,
-    ) -> Made<Value> {
+    ) -> Made<Committed> {
         let caller = caller_of(session, grants);
         match &prepared.detail {
             Some(Detail::OverlayInstall {
@@ -269,6 +328,7 @@ impl Control {
             .map(|place| place.display().to_string())
     }
 
+    // typed-boundary: free-form reads a raw canoa.cfg section whose unknown keys must be preserved on write-back
     fn config_section(&self, name: &str) -> Value {
         self.files
             .section_value(name)
@@ -286,18 +346,21 @@ impl Control {
                 Grant::ConfigWriteSessions,
             ],
         )?;
-        let entry = change
+        let raw = change
             .entry
             .as_ref()
             .ok_or("the Store lists no such overlay")?;
-        let name = text(entry, "name").ok_or("the entry has no name")?;
-        let origin = entry.get("origin").ok_or("the entry names no source")?;
-        if text(origin, "kind") != Some("git") {
+        let entry = serde_json::from_value::<OverlayEntry>(raw.clone()).unwrap_or_default();
+        let name = non_empty(entry.name.as_deref()).ok_or("the entry has no name")?;
+        let origin = entry.origin.as_ref().ok_or("the entry names no source")?;
+        if origin.kind != "git" {
             return Err("this entry's source is not a git source the host fetches".to_owned());
         }
-        let repo = text(origin, "location").ok_or("the entry's source has no location")?;
-        let reference = text(origin, "ref").ok_or("the entry's source has no ref")?;
-        let path = text(origin, "path").unwrap_or("");
+        let repo = non_empty(Some(origin.location.as_str()))
+            .ok_or("the entry's source has no location")?;
+        let reference =
+            non_empty(origin.reference.as_deref()).ok_or("the entry's source has no ref")?;
+        let path = non_empty(origin.path.as_deref()).unwrap_or("");
         let repo = repo.strip_prefix("git+").unwrap_or(repo);
         let spec = if path.is_empty() {
             format!("git+{repo}@{reference}")
@@ -312,14 +375,16 @@ impl Control {
             }) => (repo, reference, path),
             _ => return Err("this entry's source is not a git source the host fetches".to_owned()),
         };
-        let (key, config_pin) = self.overlay_standing(name, &source, text(entry, "catalog"))?;
+        let catalog = non_empty(entry.catalog.as_deref());
+        let pin = non_empty(entry.pin.as_deref());
+        let (key, config_pin) = self.overlay_standing(name, &source, catalog)?;
         let asked = CheckParams {
             name: name.to_owned(),
             repo: Some(repo.to_owned()),
             reference: Some(reference.to_owned()),
             path: Some(path.to_owned()),
-            pin: text(entry, "pin").map(str::to_owned),
-            catalog: text(entry, "catalog").map(str::to_owned),
+            pin: pin.map(str::to_owned),
+            catalog: catalog.map(str::to_owned),
             ..CheckParams::default()
         };
         let checked = self
@@ -356,7 +421,7 @@ impl Control {
                 }
             ),
             lines: self.overlay_lines(
-                entry,
+                &entry,
                 &checked,
                 &spec,
                 name,
@@ -368,7 +433,7 @@ impl Control {
             detail: Some(Detail::OverlayInstall {
                 name: name.to_owned(),
                 spec: spec.clone(),
-                catalog: text(entry, "catalog").map(str::to_owned),
+                catalog: catalog.map(str::to_owned),
             }),
         };
         if key.is_some() && before.is_some_and(|before| same_digest(before, &digest)) {
@@ -382,7 +447,7 @@ impl Control {
 
     fn overlay_lines(
         &self,
-        entry: &Value,
+        entry: &OverlayEntry,
         checked: &Checked,
         spec: &str,
         name: &str,
@@ -395,11 +460,14 @@ impl Control {
                 "{} the overlay {name}",
                 if managed { "Update" } else { "Install" }
             ),
-            format!("Catalog: {}", text(entry, "catalog").unwrap_or("none")),
+            format!(
+                "Catalog: {}",
+                non_empty(entry.catalog.as_deref()).unwrap_or("none")
+            ),
             format!("Source: {spec}"),
             format!("Commit: {}", checked.commit),
             format!("Tree digest: {digest}"),
-            match text(entry, "pin") {
+            match non_empty(entry.pin.as_deref()) {
                 Some(pin) => format!("The catalog pins: {pin} (the files fetched match it)"),
                 None => "The catalog gives no pin: only the digest above is checked".to_owned(),
             },
@@ -412,17 +480,13 @@ impl Control {
                 ));
             }
         }
-        if let Some(contents) = entry
-            .get("contents")
-            .filter(|contents| contents.is_object())
-        {
-            for (label, key) in [
-                ("skills", "skills"),
-                ("MCP servers", "mcp_servers"),
-                ("hooks", "hooks"),
-                ("environment scripts", "env_scripts"),
+        if let Some(contents) = &entry.contents {
+            for (label, listed_names) in [
+                ("skills", &contents.skills),
+                ("MCP servers", &contents.mcp_servers),
+                ("hooks", &contents.hooks),
+                ("environment scripts", &contents.env_scripts),
             ] {
-                let listed_names = names(contents.get(key));
                 if !listed_names.is_empty() {
                     lines.push(format!(
                         "The catalog says it holds {label}: {}",
@@ -470,7 +534,7 @@ impl Control {
         caller: &Caller,
         prepared: &Prepared,
         (name, spec, catalog): (&str, &str, Option<&str>),
-    ) -> Made<Value> {
+    ) -> Made<Committed> {
         need(
             caller,
             &[
@@ -543,8 +607,8 @@ impl Control {
                 {
                     entry.insert("options".to_owned(), Value::Object(options.clone()));
                 }
-                entry.insert("source".to_owned(), json!(spec));
-                entry.insert("pin".to_owned(), json!(prepared.digest));
+                entry.insert("source".to_owned(), Value::String(spec.to_owned()));
+                entry.insert("pin".to_owned(), Value::String(prepared.digest.clone()));
                 table.insert(key.clone(), Value::Object(entry));
                 before = Some((key, old));
                 Ok(Value::Object(table))
@@ -588,11 +652,11 @@ impl Control {
             .clone()
             .unwrap_or_else(|| prepared.digest.clone());
         tracing::info!(overlay = name, digest = %installed, "an overlay was installed by a store tool");
-        Ok(json!({
-            "overlay": name,
-            "digest": installed,
-            "commit": record.commit,
-            "reaches": "sessions started from now on",
+        Ok(Committed::OverlayApplied(OverlayApplied {
+            overlay: name.to_owned(),
+            digest: installed,
+            commit: record.commit,
+            reaches: "sessions started from now on",
         }))
     }
 
@@ -605,10 +669,13 @@ impl Control {
                 Grant::ConfigWriteSessions,
             ],
         )?;
-        let name = change
+        let entry = change
             .entry
             .as_ref()
-            .and_then(|entry| text(entry, "name"))
+            .and_then(|raw| serde_json::from_value::<OverlayEntry>(raw.clone()).ok());
+        let name = entry
+            .as_ref()
+            .and_then(|entry| non_empty(entry.name.as_deref()))
             .unwrap_or(&change.id);
         let answer = self.overlays.installed(Some(name)).map_err(why)?;
         let Some(record) = answer.overlays.get(name) else {
@@ -668,7 +735,7 @@ impl Control {
         })
     }
 
-    fn overlay_removed(&self, caller: &Caller, prepared: &Prepared, name: &str) -> Made<Value> {
+    fn overlay_removed(&self, caller: &Caller, prepared: &Prepared, name: &str) -> Made<Committed> {
         need(
             caller,
             &[
@@ -709,22 +776,30 @@ impl Control {
                 )
             })?;
         tracing::info!(overlay = name, "an overlay was removed by a store tool");
-        Ok(json!({"overlay": name, "removed": true, "reaches": "sessions started from now on"}))
+        Ok(Committed::OverlayRemoved(OverlayRemoved {
+            overlay: name.to_owned(),
+            removed: true,
+            reaches: "sessions started from now on",
+        }))
     }
 
     // ---- the loadout ----------------------------------------------------------------------------------------------
 
+    // typed-boundary: free-form hashes raw `[loadouts]` and `[defaults]` canoa.cfg tables for optimistic concurrency
     fn loadout_digest(loadouts: &Value, defaults: &Value) -> String {
         format!(
             "loadout:{}",
             data_encoding::HEXLOWER.encode(&Sha256::digest(
-                json!([loadouts, defaults]).to_string().as_bytes()
+                serde_json::to_string(&(loadouts, defaults))
+                    .unwrap_or_default()
+                    .as_bytes()
             ))
         )
     }
 
     /// The loadout new sessions start with: its name, and what it holds now. With no default it is the `Default` the app
     /// writes, holding everything the profile lists.
+    // typed-boundary: free-form reads and preserves unknown keys in `[loadouts]` and `[defaults]` canoa.cfg tables
     fn starting_loadout(&self, loadouts: &Value, defaults: &Value) -> (String, Map<String, Value>) {
         let named = defaults
             .get("loadout")
@@ -735,17 +810,22 @@ impl Control {
             return (name, held.clone());
         }
         let mut table = Map::new();
-        let overlays: Vec<String> = self
+        let overlays: Vec<Value> = self
             .config_section("overlays")
             .as_object()
-            .map(|table| table.keys().cloned().collect())
+            .map(|table| table.keys().cloned().map(Value::String).collect())
             .unwrap_or_default();
         if !overlays.is_empty() {
-            table.insert("overlays".to_owned(), json!(overlays));
+            table.insert("overlays".to_owned(), Value::Array(overlays));
         }
-        let servers = self.files.profile_mcp_names();
+        let servers: Vec<Value> = self
+            .files
+            .profile_mcp_names()
+            .into_iter()
+            .map(Value::String)
+            .collect();
         if !servers.is_empty() {
-            table.insert("mcp".to_owned(), json!(servers));
+            table.insert("mcp".to_owned(), Value::Array(servers));
         }
         (name, table)
     }
@@ -824,7 +904,7 @@ impl Control {
         caller: &Caller,
         prepared: &Prepared,
         (name, list, on): (&str, &str, bool),
-    ) -> Made<Value> {
+    ) -> Made<Committed> {
         need(caller, &[Grant::ConfigWrite, Grant::ConfigWriteSessions])?;
         let mut starting = String::new();
         self.files
@@ -848,7 +928,10 @@ impl Control {
                 if items.is_empty() {
                     table.remove(list);
                 } else {
-                    table.insert(list.to_owned(), json!(items));
+                    table.insert(
+                        list.to_owned(),
+                        Value::Array(items.into_iter().map(Value::String).collect()),
+                    );
                 }
                 let mut all = match section {
                     Value::Object(all) => all,
@@ -866,24 +949,31 @@ impl Control {
                     Value::Object(table) => table,
                     _ => Map::new(),
                 };
-                table.insert("loadout".to_owned(), json!(starting));
+                table.insert("loadout".to_owned(), Value::String(starting.clone()));
                 Ok(Value::Object(table))
             })
             .map_err(why)?;
-        Ok(json!({"name": name, "on": on, "reaches": "sessions started from now on"}))
+        Ok(Committed::Loadout(LoadoutChanged {
+            name: name.to_owned(),
+            on,
+            reaches: "sessions started from now on",
+        }))
     }
 
     // ---- programs -------------------------------------------------------------------------------------------------
 
     fn program_change(&self, caller: &Caller, change: &Change) -> Made<Prepared> {
-        let entry = change
+        let raw = change
             .entry
             .as_ref()
             .ok_or("the Store lists no such program")?;
-        let provider = text(entry, "provider")
+        let entry = serde_json::from_value::<ProgramStoreEntry>(raw.clone()).unwrap_or_default();
+        let provider = non_empty(entry.provider.as_deref())
             .ok_or("the entry names no store")?
             .to_owned();
-        let title = text(entry, "name").unwrap_or(&provider).to_owned();
+        let title = non_empty(entry.name.as_deref())
+            .unwrap_or(&provider)
+            .to_owned();
         let stores = self.stores().map_err(why)?;
         let managed = stores.managed_version(&provider).map_err(why)?;
         match change.action {
@@ -1003,7 +1093,7 @@ impl Control {
         prepared: &Prepared,
         provider: &str,
         cancel: &Arc<AtomicBool>,
-    ) -> Made<Value> {
+    ) -> Made<Committed> {
         need(caller, &[Grant::StorePrograms])?;
         let stores = self.stores().map_err(why)?;
         let kept = stores
@@ -1023,10 +1113,16 @@ impl Control {
                 &prepared.token,
                 Arc::clone(cancel),
             )
+            .map(Committed::ProgramApplied)
             .map_err(why)
     }
 
-    fn program_switch(&self, caller: &Caller, prepared: &Prepared, provider: &str) -> Made<Value> {
+    fn program_switch(
+        &self,
+        caller: &Caller,
+        prepared: &Prepared,
+        provider: &str,
+    ) -> Made<Committed> {
         need(caller, &[Grant::StorePrograms])?;
         let stores = self.stores().map_err(why)?;
         let now = stores.managed_version(provider).map_err(why)?;
@@ -1044,12 +1140,17 @@ impl Control {
                 "the copy changed since the person was shown it: nothing was changed".to_owned(),
             );
         }
-        let method = if matches!(prepared.detail, Some(Detail::ProgramRemove { .. })) {
-            "store/remove"
+        if matches!(prepared.detail, Some(Detail::ProgramRemove { .. })) {
+            stores
+                .remove_provider(provider)
+                .map(Committed::ProgramRemoved)
+                .map_err(why)
         } else {
-            "store/rollback"
-        };
-        stores.change_of(method, provider).map_err(why)
+            stores
+                .rollback_provider(provider)
+                .map(Committed::ProgramRolledBack)
+                .map_err(why)
+        }
     }
 }
 

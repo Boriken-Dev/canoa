@@ -22,7 +22,7 @@ use coqui_acp_pool::{
     Ask, Availability, Basics, Fit, Hold, Holds, Member, Pool, SharedMemory, Standing, Strategy,
     UsageSource, fits,
 };
-use serde_json::{Value, json};
+use serde::Serialize;
 
 use crate::accounts::Accounts;
 use crate::config::{Config, EntryKind, RoleConfig, RoleMember};
@@ -580,16 +580,31 @@ impl UsageSource<RoleMember> for Gather<'_> {
 }
 
 /// A member as the control channel says it, with nothing a credential or a path.
-pub(crate) fn member_json(member: &RoleMember) -> Value {
-    json!({
-        "id": member.id(),
-        "agent": member.agent,
-        "account": member.account,
-        "model": member.model,
-        "effort": member.effort,
-        "profile": member.profile,
-        "priority": member.priority,
-        "max_concurrent": member.max_concurrent,
-        "stop_permille": member.stop_permille,
-    })
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub(crate) struct MemberInfo {
+    pub id: String,
+    pub agent: String,
+    pub account: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub profile: Option<String>,
+    pub priority: i32,
+    pub max_concurrent: Option<u32>,
+    pub stop_permille: Option<u16>,
+}
+
+impl MemberInfo {
+    pub(crate) fn of(member: &RoleMember) -> Self {
+        Self {
+            id: member.id(),
+            agent: member.agent.clone(),
+            account: member.account.clone(),
+            model: member.model.clone(),
+            effort: member.effort.clone(),
+            profile: member.profile.clone(),
+            priority: member.priority,
+            max_concurrent: member.max_concurrent,
+            stop_permille: member.stop_permille,
+        }
+    }
 }

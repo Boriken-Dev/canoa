@@ -143,10 +143,11 @@ fn an_install_is_kept_for_the_session_shown_in_full_and_written_only_on_commit()
         !path_exists(&rig.overlays().join("alpha")) && rig.section("overlays").is_null(),
         "nothing is written before the person says yes"
     );
-    let done = rig
-        .control
-        .tool_commit("s1", &grants(), &prepared, &no_cancel())
-        .expect("applied");
+    let done = super::params::reply(
+        &rig.control
+            .tool_commit("s1", &grants(), &prepared, &no_cancel())
+            .expect("applied"),
+    );
     assert_eq!(done["digest"], digest_of(&prepared));
     assert!(path_exists(
         &rig.overlays().join("alpha").join("overlay.cfg")
@@ -610,9 +611,11 @@ fn a_program_is_installed_updated_rolled_back_and_removed_through_the_real_contr
             .tool_commit("s2", &grants, &prepared, &no_cancel())
             .is_err()
     );
-    let done = control
-        .tool_commit("s1", &grants, &prepared, &no_cancel())
-        .expect("installed");
+    let done = super::params::reply(
+        &control
+            .tool_commit("s1", &grants, &prepared, &no_cancel())
+            .expect("installed"),
+    );
     assert_eq!(done["applied"], true, "{done}");
     assert_eq!(done["version"], "1.0.0");
     // The plan was used once.
@@ -626,9 +629,11 @@ fn a_program_is_installed_updated_rolled_back_and_removed_through_the_real_contr
         .tool_prepare("s1", &grants, &program_change(Action::Update, None))
         .expect("prepared");
     assert!(update.nothing.is_none(), "{update:?}");
-    let done = control
-        .tool_commit("s1", &grants, &update, &no_cancel())
-        .expect("updated");
+    let done = super::params::reply(
+        &control
+            .tool_commit("s1", &grants, &update, &no_cancel())
+            .expect("updated"),
+    );
     assert_eq!(done["version"], "2.0.0", "{done}");
     let back = control
         .tool_prepare("s1", &grants, &program_change(Action::Rollback, None))
@@ -646,9 +651,11 @@ fn a_program_is_installed_updated_rolled_back_and_removed_through_the_real_contr
             .tool_commit("s1", &grants, &other, &no_cancel())
             .is_err()
     );
-    let done = control
-        .tool_commit("s1", &grants, &back, &no_cancel())
-        .expect("rolled back");
+    let done = super::params::reply(
+        &control
+            .tool_commit("s1", &grants, &back, &no_cancel())
+            .expect("rolled back"),
+    );
     assert_eq!(done["version"], "1.0.0", "{done}");
     let gone = control
         .tool_prepare("s1", &grants, &program_change(Action::Remove, None))
