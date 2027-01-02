@@ -9,7 +9,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use crate::catalog::{self, Check, FILE_NAMES, Model, runs_model};
-use canoa::content::{ContentHost, GenerateRequest, scheme_of, without_query};
+use canoa::content::{ContentHost, GenerateRequest};
 #[cfg(feature = "whispercpp")]
 use canoa::store::catalog::EngineVariant;
 use canoa::store::catalog::{CatalogFile, FileCheck, ItemEngine, ModelItem, ModelsCatalog};
@@ -76,26 +76,33 @@ fn generate(
     request: &GenerateRequest,
     host: &Object<dyn ContentHost>,
 ) -> Result<String, ProviderError> {
-    if scheme_of(source).as_deref() != Some("hf") {
+    if !guamo::scheme_of(source).is_some_and(|scheme| scheme.eq_ignore_ascii_case("hf")) {
         return Err(bad("name a Hugging Face publisher or model repository"));
     }
-    let bare = without_query(source).trim_end_matches('/');
-    let path = bare.split_once("://").map_or("", |(_, path)| path);
+    let parsed = guamo::Uri::parse(source).map_err(bad)?;
+    let bare = parsed.without_query();
+    let bare = bare.as_str().trim_end_matches('/');
+    let owner = parsed.authority().unwrap_or_default();
+    let mut parts = parsed.components().map(|part| part.as_str());
     let pin = request
         .pin
         .as_deref()
         .filter(|pin| !pin.starts_with("sha256:"));
     let revision = pin.unwrap_or("main");
     let mut models = Vec::new();
-    if let Some((owner, name)) = path.split_once('/') {
-        if !canoa::content::is_component(owner) || !canoa::content::is_component(name) {
+    if let Some(name) = parts.next() {
+        if parts.next().is_some()
+            || !canoa::content::is_component(owner)
+            || !canoa::content::is_component(name)
+        {
             return Err(bad("name a Hugging Face model repository"));
         }
         let uri = pin.map_or_else(
             || source.to_owned(),
             |pin| format!("{bare}?ref={}", query_part(pin)),
         );
-        if let Some(model) = read_model(host, &uri, path)? {
+        let repository = format!("{owner}/{name}");
+        if let Some(model) = read_model(host, &uri, &repository)? {
             models.push(model);
         }
     } else {
@@ -106,10 +113,10 @@ fn generate(
         let repositories =
             catalog::repositories(&listing, &fields.include, &fields.exclude).map_err(bad)?;
         for repository in repositories {
-            let Some((owner, name)) = repository.split_once('/') else {
+            let Some((repo_owner, name)) = repository.split_once('/') else {
                 continue;
             };
-            if owner != path || !canoa::content::is_component(name) {
+            if repo_owner != owner || !canoa::content::is_component(name) {
                 continue;
             }
             let repository_uri = host.child(bare, name)?;

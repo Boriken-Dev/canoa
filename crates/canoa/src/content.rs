@@ -44,53 +44,11 @@ pub fn is_id(text: &str) -> bool {
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
 }
 
-/// The scheme of `uri`, lower-cased, or `None` when it has none. A scheme is `[a-z][a-z0-9+.-]*`, 2 to 32 characters, so `C:\x` and
-/// `C:/x` are paths and a string with no scheme is a path on this computer.
-#[must_use]
-pub fn scheme_of(uri: &str) -> Option<String> {
-    let (scheme, _) = uri.split_once(':')?;
-    let valid = (2..=32).contains(&scheme.len())
-        && scheme.as_bytes()[0].is_ascii_alphabetic()
-        && scheme
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'.' | b'-'));
-    valid.then(|| scheme.to_ascii_lowercase())
-}
-
 /// Whether `scheme` is written as a scheme is: lower-case, 2 to 32 characters.
 #[must_use]
 pub fn is_scheme(scheme: &str) -> bool {
-    scheme_of(&alloc::format!("{scheme}:")).is_some_and(|found| found == scheme)
-}
-
-/// `uri` without its query and fragment.
-#[must_use]
-pub fn without_query(uri: &str) -> &str {
-    uri.split(['?', '#']).next().unwrap_or(uri)
-}
-
-/// The value of the query parameter `name` of `uri`, as written (no percent-decoding), or `None`.
-#[must_use]
-pub fn query_param<'a>(uri: &'a str, name: &str) -> Option<&'a str> {
-    let query = uri.split_once('?')?.1.split('#').next()?;
-    query
-        .split('&')
-        .filter_map(|pair| pair.split_once('='))
-        .find(|(key, _)| *key == name)
-        .map(|(_, value)| value)
-}
-
-/// Whether the authority of `uri` carries a password (`user:secret@host`), which canoa.cfg never holds: the secret goes in a
-/// credential the secrets providers resolve.
-#[must_use]
-pub fn holds_password(uri: &str) -> bool {
-    let Some((_, rest)) = uri.split_once("://") else {
-        return false;
-    };
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    authority
-        .rsplit_once('@')
-        .is_some_and(|(userinfo, _)| userinfo.contains(':'))
+    !scheme.bytes().any(|byte| byte.is_ascii_uppercase())
+        && guamo::scheme_of(&alloc::format!("{scheme}:")) == Some(scheme)
 }
 
 /// Whether `name` is one path component: not empty, not `.` or `..`, with no `/`, `\` or control character.
@@ -101,35 +59,6 @@ pub fn is_component(name: &str) -> bool {
         || name == ".."
         || name.contains(['/', '\\'])
         || name.chars().any(char::is_control))
-}
-
-/// `base` with one path segment `name` appended and its query kept: uripath's `/`, not an RFC 3986 reference resolution. To a plain
-/// path `name` is appended as it is, since nothing decodes one.
-///
-/// # Errors
-///
-/// Why `name` is not one path component (`..`, `.`, empty, a `/` or `\`, a control character).
-pub fn child(base: &str, name: &str) -> Result<String, String> {
-    if !is_component(name) {
-        return Err(alloc::format!("{name:?} is not one path component"));
-    }
-    if scheme_of(base).is_none() {
-        let slash = if base.ends_with(['/', '\\']) { "" } else { "/" };
-        return Ok(alloc::format!("{base}{slash}{name}"));
-    }
-    let (path, tail) = base
-        .find(['?', '#'])
-        .map_or((base, ""), |at| base.split_at(at));
-    let mut encoded = String::new();
-    for byte in name.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
-            encoded.push(char::from(byte));
-        } else {
-            encoded.push_str(&alloc::format!("%{byte:02X}"));
-        }
-    }
-    let slash = if path.ends_with('/') { "" } else { "/" };
-    Ok(alloc::format!("{path}{slash}{encoded}{tail}"))
 }
 
 /// What a URI points at.
@@ -1199,54 +1128,6 @@ mod tests {
         );
         request.fields = r#"{"folder":"a","depth":"deep"}"#.into();
         assert!(request.fields::<Fields>().unwrap_err().contains("depth"));
-    }
-
-    #[test]
-    fn a_scheme_is_two_or_more_characters_and_a_drive_letter_is_none() {
-        assert_eq!(scheme_of("https://x"), Some("https".to_owned()));
-        assert_eq!(scheme_of("HTTPS://x"), Some("https".to_owned()));
-        assert_eq!(scheme_of("git+https://x/y"), Some("git+https".to_owned()));
-        assert_eq!(scheme_of("C:/x"), None);
-        assert_eq!(scheme_of("C:\\x"), None);
-        assert_eq!(scheme_of("/home/x"), None);
-        assert_eq!(scheme_of("D:/models/whisper.json"), None);
-        assert_eq!(scheme_of("1ab:x"), None);
-        assert_eq!(scheme_of(&format!("{}:x", "a".repeat(33))), None);
-    }
-
-    #[test]
-    fn a_password_in_the_authority_is_found_and_a_user_alone_is_not() {
-        assert!(holds_password("https://user:secret@host/path"));
-        assert!(!holds_password("https://user@host/path"));
-        assert!(!holds_password("https://host/a:b@c"));
-        assert!(!holds_password("/just/a/path"));
-    }
-
-    #[test]
-    fn a_child_appends_one_segment_and_keeps_the_query() {
-        assert_eq!(
-            child("hf://o/n?ref=main", "ggml base.bin").as_deref(),
-            Ok("hf://o/n/ggml%20base.bin?ref=main")
-        );
-        assert_eq!(
-            child("https://h/dist/", "index.json").as_deref(),
-            Ok("https://h/dist/index.json")
-        );
-        // A plain path is no URI: nothing decodes it, and `?` and `#` are characters of its names.
-        assert_eq!(child("D:/a b", "c d.txt").as_deref(), Ok("D:/a b/c d.txt"));
-        assert_eq!(child("/srv/a?b", "c#d").as_deref(), Ok("/srv/a?b/c#d"));
-        for bad in ["", ".", "..", "a/b", "a\\b", "a\u{0}b"] {
-            assert!(child("https://h/", bad).is_err(), "{bad:?}");
-        }
-    }
-
-    #[test]
-    fn a_query_parameter_is_read_and_the_query_is_cut() {
-        let uri = "git+https://h/o/r.git!/a.toml?ref=dev&x=1#frag";
-        assert_eq!(query_param(uri, "ref"), Some("dev"));
-        assert_eq!(query_param(uri, "x"), Some("1"));
-        assert_eq!(query_param(uri, "y"), None);
-        assert_eq!(without_query(uri), "git+https://h/o/r.git!/a.toml");
     }
 
     #[test]

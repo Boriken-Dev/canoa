@@ -7,7 +7,6 @@
 
 use std::path::PathBuf;
 
-use canoa::content::{holds_password, query_param, scheme_of, without_query};
 use percent_encoding::{AsciiSet, CONTROLS, percent_decode_str, utf8_percent_encode};
 
 use crate::profile::OverlaySource;
@@ -60,12 +59,23 @@ impl TreeSource {
         if uri.chars().any(|c| c.is_control() || c.is_whitespace()) {
             return Err("a source is one line of text with no space in it".to_owned());
         }
-        if holds_password(rest) {
-            return Err(
-                "a source with a password in it is not kept: use a credential helper".to_owned(),
-            );
-        }
-        let reference = query_param(rest, "ref")
+        let parsed = match guamo::Uri::parse(rest) {
+            Ok(parsed) => parsed,
+            Err(guamo::Error::Password) => {
+                return Err(
+                    "a source with a password in it is not kept: use a credential helper"
+                        .to_owned(),
+                );
+            }
+            Err(_) => {
+                return Err(
+                    "the repository is an address starting https://, ssh:// or file:// after git+"
+                        .to_owned(),
+                );
+            }
+        };
+        let reference = parsed
+            .query_value("ref")
             .filter(|value| !value.is_empty())
             .map(|value| {
                 percent_decode_str(value)
@@ -79,7 +89,8 @@ impl TreeSource {
         {
             return Err("that ref is not a branch, a tag or a commit".to_owned());
         }
-        let location = without_query(rest);
+        let bare = parsed.without_query();
+        let location = bare.as_str();
         let (repo, path) = location.split_once("!/").unwrap_or((location, ""));
         let scheme = repo.split_once("://").map(|(scheme, _)| scheme);
         if !scheme.is_some_and(|scheme| ["https", "http", "ssh", "git", "file"].contains(&scheme)) {
@@ -196,14 +207,15 @@ pub(crate) fn file_uri(path: &str) -> String {
 
 /// The path a `file:` URI names, or none for anything else and for a URI that names no path on this computer.
 pub(crate) fn file_path(uri: &str) -> Option<PathBuf> {
-    (scheme_of(uri).as_deref() == Some("file"))
+    guamo::scheme_of(uri)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("file"))
         .then(|| super::file::path_of(uri).ok())
         .flatten()
 }
 
 /// The path on this computer that `source` names, as a `file:` URI or as a plain path; none for another scheme.
 pub(crate) fn path_here(source: &str) -> Option<PathBuf> {
-    if scheme_of(source).is_some() {
+    if guamo::scheme_of(source).is_some() {
         file_path(source)
     } else {
         Some(PathBuf::from(source))

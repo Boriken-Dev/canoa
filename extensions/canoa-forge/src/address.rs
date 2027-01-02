@@ -1,5 +1,5 @@
 use canoa::content::http::{at, component};
-use canoa::content::{Refusal, RefusalKind, Target, scheme_of, without_query};
+use canoa::content::{Refusal, RefusalKind, Target};
 use url::Url;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,14 +28,13 @@ impl Address {
                 "write a forge URI with an owner, repository and optional path",
             )
         };
-        let uri = &target.uri;
-        let scheme = scheme_of(uri).ok_or_else(malformed)?;
-        let bare = without_query(uri);
-        let (_, path) = bare.split_once("://").ok_or_else(malformed)?;
-        let mut parts = path.trim_end_matches('/').split('/');
-        let first = parts.next().ok_or_else(malformed)?;
+        let parsed = guamo::Uri::parse(&target.uri).map_err(|_| malformed())?;
+        let scheme = parsed.scheme().to_ascii_lowercase();
+        let first = parsed.authority().ok_or_else(malformed)?;
+        let components: Vec<&str> = parsed.components().map(|part| part.as_str()).collect();
         let explicit = scheme == "repo"
-            || (parts.clone().count() >= 2 && (first.contains(['.', ':']) || first == "localhost"));
+            || (components.len() >= 2 && (first.contains(['.', ':']) || first == "localhost"));
+        let mut parts = components.into_iter();
         let host = if explicit {
             first
         } else {
@@ -79,9 +78,8 @@ impl Address {
             .collect::<Option<Vec<_>>>()
             .ok_or_else(malformed)?;
         let mut reference = None;
-        if let Some((_, query)) = uri.split_once('?') {
-            let mut pairs =
-                url::form_urlencoded::parse(query.split('#').next().unwrap_or_default().as_bytes());
+        if let Some(query) = parsed.query() {
+            let mut pairs = url::form_urlencoded::parse(query.as_bytes());
             let Some((key, value)) = pairs.next() else {
                 return Err(malformed());
             };

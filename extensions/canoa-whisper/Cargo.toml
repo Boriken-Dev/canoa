@@ -17,7 +17,7 @@ publish = false
 default = ["host", "whispercpp"]
 # The Store type, its models page and its source. Without it the crate is the `catalog` of models alone, which compiles to
 # WebAssembly: the repositories a Hugging Face listing names and what checks each file.
-host = ["canoa-candle/host", "dep:canoa", "dep:data-encoding", "dep:coqui-acp-api", "dep:guatiao", "dep:guatiao-intake", "dep:sha2"]
+host = ["canoa-candle/host", "dep:canoa", "dep:data-encoding", "dep:coqui-acp-api", "dep:guamo", "dep:guatiao", "dep:guatiao-intake", "dep:sha2"]
 # whisper.cpp as the second engine: installing a model also writes the GGML file it reads. Without it the crate has no C or C++ to
 # build, and the models run on Candle alone.
 whispercpp = ["host", "dep:canoa-whispercpp"]
@@ -27,6 +27,7 @@ canoa = { workspace = true, features = ["content", "store", "speech"], optional 
 canoa-candle.workspace = true
 canoa-whispercpp = { workspace = true, optional = true }
 coqui-acp-api = { workspace = true, optional = true }
+guamo = { workspace = true, optional = true }
 guatiao = { workspace = true, optional = true }
 guatiao-intake = { workspace = true, optional = true }
 serde_json.workspace = true

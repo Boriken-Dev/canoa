@@ -1031,9 +1031,9 @@ pub const HOST_KEYS: [&str; 6];   // source generator pin ttl keys endpoints: no
     fn describe(&self) -> Result<GeneratorInfo, ProviderError>;   // id, title, types, source: Required | Optional | Absent, grammar, schema, form, endpoints, keys
     fn generate(&self, request: GenerateRequest, spawner: Object<dyn ProcessSpawner>, host: Object<dyn ContentHost>, reach: &dyn HostReach) -> Result<String, ProviderError>;
 }
-pub fn scheme_of(uri: &str) -> Option<String>;       // 2 to 32 characters: `C:/x` is a path and a string with no scheme is a path
-pub fn holds_password(uri: &str) -> bool;            // user:secret@host: a secret goes in a credential, not in an address
-pub fn child(base: &str, name: &str) -> Result<String, String>;   // percent-coded into a URI, before its query; as it is into a plain path
+pub fn is_id(text: &str) -> bool;        // provider id: 1 to 32 of a-z, 0-9, _
+pub fn is_scheme(scheme: &str) -> bool;  // lower-case scheme name, 2 to 32 characters (without `:`)
+pub fn is_component(name: &str) -> bool; // one path segment: not empty, `.` or `..`, no `/`, `\` or control character
 ```
 
 `catalog_generator!(Name, id, title, kind, grammar, settings = [Settings], endpoints = [...], keys = [...], generate)` registers a generator with a required source. The function receives `(&str, &GenerateRequest, &Object<dyn ContentHost>)` and returns `Result<String, ProviderError>`. Use `settings = []` when the generator needs no additional values.

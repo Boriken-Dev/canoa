@@ -9,7 +9,7 @@ use canoa::content::http::{Read, git_oid};
 use canoa::content::{
     ContentInfo, ContentSourceProvider, Delivery, EntryKind, ListAnswer, ListRequest, OpenAnswer,
     OpenRequest, Opened, Refusal, RefusalKind, ResolveAnswer, Resolved, SchemeInfo, Stat,
-    StatAnswer, Target, scheme_of, without_query,
+    StatAnswer, Target,
 };
 use canoa::reach::HostReach;
 use coqui_acp_api::guatiao::library::ProviderError;
@@ -165,7 +165,8 @@ impl ContentSourceProvider for ForgeSource {
         target: Target,
         _reach: &dyn HostReach,
     ) -> Result<ResolveAnswer, ProviderError> {
-        if scheme_of(&target.uri).as_deref() == Some("github-release")
+        if guamo::scheme_of(&target.uri)
+            .is_some_and(|scheme| scheme.eq_ignore_ascii_case("github-release"))
             && Address::parse(&target).is_ok_and(|address| address.path.is_empty())
         {
             return Err(ProviderError::new(
@@ -179,7 +180,10 @@ impl ContentSourceProvider for ForgeSource {
                     return releases::resolve(read, address, &target);
                 }
                 let revision = repository::revision(read, address)?;
-                let uri = format!("{}?ref={revision}", without_query(&target.uri));
+                let bare = guamo::Uri::parse(&target.uri)
+                    .map_err(|_| read.refusal(RefusalKind::RefusedPlace, "invalid forge URI"))?
+                    .without_query();
+                let uri = format!("{}?ref={revision}", bare.as_str());
                 Ok(Resolved::new(uri, revision, true))
             }) {
                 Ok(resolved) => ResolveAnswer::found(resolved),
@@ -194,7 +198,8 @@ fn with_address<T>(
     run: impl FnOnce(&Read, &Address, bool) -> Result<T, Refusal>,
 ) -> Result<T, Refusal> {
     let address = Address::parse(target)?;
-    let releases = scheme_of(&target.uri).as_deref() == Some("github-release");
+    let releases = guamo::scheme_of(&target.uri)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("github-release"));
     if releases && address.path.len() > 2 {
         return Err(Refusal::new(
             RefusalKind::RefusedPlace,

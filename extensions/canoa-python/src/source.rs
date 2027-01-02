@@ -3,7 +3,7 @@
 
 use alloc::collections::BTreeMap;
 
-use canoa::content::{ContentHost, GenerateRequest, is_component, scheme_of};
+use canoa::content::{ContentHost, GenerateRequest, is_component};
 use canoa::store::catalog::{
     CatalogFile, FileCheck, Release, ReleasePart, ReleasePlatform, ReleasesCatalog,
 };
@@ -192,7 +192,8 @@ fn generate(
     let (repo, requested_tag) = source
         .rsplit_once('/')
         .filter(|(repo, _)| {
-            scheme_of(repo).as_deref() == Some("github-release")
+            guamo::scheme_of(repo)
+                .is_some_and(|scheme| scheme.eq_ignore_ascii_case("github-release"))
                 && repo
                     .split_once("://")
                     .is_some_and(|(_, path)| path.contains('/'))

@@ -18,6 +18,7 @@ canoa = { workspace = true, features = ["content", "store", "vendor"] }
 canoa-node = { path = "../canoa-node" }
 coqui-acp-api.workspace = true
 data-encoding.workspace = true
+guamo.workspace = true
 guatiao.workspace = true
 guatiao-intake.workspace = true
 coqui-acp-env.workspace = true

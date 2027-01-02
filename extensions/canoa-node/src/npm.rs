@@ -4,7 +4,7 @@ use canoa::content::http::{Read, at, component, hex_digest};
 use canoa::content::{
     ContentInfo, ContentSourceProvider, Delivery, Digest, ListAnswer, ListRequest, OpenAnswer,
     OpenRequest, Opened, Refusal, RefusalKind, ResolveAnswer, Resolved, SchemeInfo, Stat,
-    StatAnswer, Target, scheme_of, without_query,
+    StatAnswer, Target,
 };
 use canoa::reach::HostReach;
 use coqui_acp_api::guatiao::library::ProviderError;
@@ -35,23 +35,25 @@ impl Package {
                 "write npm://[@scope/]name with an optional tag or exact version",
             )
         };
-        if scheme_of(uri).as_deref() != Some("npm") {
+        let parsed = guamo::Uri::parse(uri).map_err(|_| bad())?;
+        if !parsed.scheme().eq_ignore_ascii_case("npm") || parsed.path().ends_with('/') {
             return Err(bad());
         }
-        let (_, bare) = without_query(uri).split_once("://").ok_or_else(bad)?;
-        let name = match bare.split_once('/') {
-            Some((scope, name)) => {
-                let scope = word(scope.strip_prefix('@').ok_or_else(bad)?).ok_or_else(bad)?;
+        let authority = parsed.authority().ok_or_else(bad)?;
+        let mut parts = parsed.components().map(|part| part.as_str());
+        let name = match (parts.next(), parts.next()) {
+            (Some(name), None) => {
+                let scope = word(authority.strip_prefix('@').ok_or_else(bad)?).ok_or_else(bad)?;
                 let name = word(name).ok_or_else(bad)?;
                 format!("@{scope}/{name}")
             }
-            None => word(bare).ok_or_else(bad)?,
+            (None, None) => word(authority).ok_or_else(bad)?,
+            _ => return Err(bad()),
         };
         let mut selector = "latest".to_owned();
         let mut fixed = false;
-        if let Some((_, query)) = uri.split_once('?') {
-            let mut pairs =
-                url::form_urlencoded::parse(query.split('#').next().unwrap_or_default().as_bytes());
+        if let Some(query) = parsed.query() {
+            let mut pairs = url::form_urlencoded::parse(query.as_bytes());
             let (key, value) = pairs.next().ok_or_else(bad)?;
             if pairs.next().is_some() {
                 return Err(bad());
@@ -94,8 +96,11 @@ impl Package {
         let query = url::form_urlencoded::Serializer::new(String::new())
             .append_pair("version", &version)
             .finish();
+        let bare = guamo::Uri::parse(&target.uri)
+            .map_err(|_| read.refusal(RefusalKind::RefusedPlace, "invalid npm URI"))?
+            .without_query();
         Ok(Resolved::new(
-            format!("{}?{query}", without_query(&target.uri)),
+            format!("{}?{query}", bare.as_str()),
             version,
             true,
         ))

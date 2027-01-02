@@ -122,6 +122,8 @@ coqui-transport = { git = "https://github.com/Boriken-Dev/coqui-transport", rev 
 coqui-transport-web = { git = "https://github.com/Boriken-Dev/coqui-transport-web", rev = "d29a684b99e2131c36bd650d2e6e1ced017d9a49", default-features = false, features = ["websocket"] }
 # A2A tasks on a link and in process: the host's delegation agent and its task store. On the revisions of cabuya and coqui-transport above.
 coqui-a2a = { git = "https://github.com/Boriken-Dev/coqui-a2a", rev = "39e450f265e2b22558f62be1be00e46b8bf48108", default-features = false, features = ["tasks"] }
+# Reading connection strings (secrets kept out of what is shown) and content URIs (path algebra and local paths).
+guamo = { git = "https://github.com/Boriken-Dev/guamo", rev = "0bc9afc725172314c0cb9cab02890a4f084b4047", default-features = false }
 # Loading a provider library; the revision coqui-acp-provider's kinds are built on.
 guatiao = { git = "https://github.com/Boriken-Dev/guatiao", rev = "7dd8d3e27bce2e3e8520d7276b2af8d7e6e95552", features = ["provider", "load"] }
 # A provider's settings, as JSON, made a Guatiao value: only the adapter, no text format.

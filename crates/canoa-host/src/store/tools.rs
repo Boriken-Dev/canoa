@@ -1002,9 +1002,9 @@ impl LocalTools {
     /// Whether the file named by `uri` is at a place this download may come from. An `https` address has the rules of a fetch (only
     /// `https`, no dot segment, an endpoint); a URI of another scheme must be in an endpoint as well, as a prefix.
     fn reaches(&self, uri: &str) -> Result<(), ProviderError> {
-        if canoa::content::scheme_of(uri)
-            .is_some_and(|scheme| scheme == "https" || scheme == "http")
-        {
+        if guamo::scheme_of(uri).is_some_and(|scheme| {
+            scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http")
+        }) {
             return self.allowed(uri, &[]);
         }
         let (scheme, authority) = split_origin_any(uri)

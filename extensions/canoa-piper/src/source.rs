@@ -8,7 +8,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use canoa::content::{ContentHost, GenerateRequest, scheme_of, without_query};
+use canoa::content::{ContentHost, GenerateRequest};
 use canoa::store::catalog::{CatalogFile, FileCheck, ModelItem, ModelsCatalog, wildcard};
 use coqui_acp_api::guatiao::library::{Object, ProviderError};
 use coqui_acp_api::guatiao::{FromValue, Schema, Status, ToValue};
@@ -45,7 +45,7 @@ fn generate(
     request: &GenerateRequest,
     host: &Object<dyn ContentHost>,
 ) -> Result<String, ProviderError> {
-    if scheme_of(source).as_deref() != Some("hf") {
+    if !guamo::scheme_of(source).is_some_and(|scheme| scheme.eq_ignore_ascii_case("hf")) {
         return Err(bad("name a Hugging Face repository with voices.json"));
     }
     let fields: PiperVoicesSettings = request
@@ -55,7 +55,8 @@ fn generate(
         .pin
         .as_deref()
         .filter(|pin| !pin.starts_with("sha256:"));
-    let uri = pin.map(|pin| format!("{}?ref={}", without_query(source), query_value(pin)));
+    let bare = guamo::Uri::parse(source).map_err(bad)?.without_query();
+    let uri = pin.map(|pin| format!("{}?ref={}", bare.as_str(), query_value(pin)));
     let fixed = host.resolve(uri.as_deref().unwrap_or(source))?;
     let voices = host.open_json(&host.child(&fixed.uri, "voices.json")?, MOST_DOCUMENT)?;
     catalog_with(

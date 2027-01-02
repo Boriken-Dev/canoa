@@ -29,7 +29,7 @@ profile-item = ["typed", "reach", "dep:coqui-acp-api", "dep:guatiao", "dep:guati
 # The `secret_provider` kind: somewhere a secret comes from and goes to (the person's form, the system's store, a password manager).
 secret = ["reach", "dep:guatiao", "dep:coqui-acp-api"]
 # The `content_source` and `catalog_generator` kinds: a file or a tree obtained by URI, with the schemes providers register, and what turns it into a catalog.
-content = ["typed", "reach", "dep:coqui-acp-api", "dep:guatiao", "dep:guatiao-intake", "dep:serde", "dep:serde_json", "dep:percent-encoding"]
+content = ["typed", "reach", "dep:coqui-acp-api", "dep:guamo", "dep:guatiao", "dep:guatiao-intake", "dep:serde", "dep:serde_json", "dep:percent-encoding"]
 # The `config_store` kind: where the host's configuration lives (canoa.cfg's layers, or another store).
 config-store = ["reach", "dep:coqui-acp-api", "dep:guatiao", "dep:guatiao-serde", "dep:serde_json"]
 # The `extension_contribution` kind: what an extension gives the host besides providers (environment variables, default and enforced settings, shared values, host services).
@@ -100,6 +100,7 @@ time = { workspace = true, optional = true }
 data-encoding = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
+guamo = { workspace = true, optional = true }
 guatiao = { workspace = true, optional = true }
 guatiao-intake = { workspace = true, optional = true }
 guatiao-builder = { workspace = true, optional = true }

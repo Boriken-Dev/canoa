@@ -85,11 +85,16 @@ fn generate(
     request: &GenerateRequest,
     host: &Object<dyn ContentHost>,
 ) -> Result<String, ProviderError> {
-    let package_uri = canoa::content::without_query(source);
-    if package_uri != PACKAGE_SOURCE {
-        return Err(canoa::status::bad_value(format!(
+    let wrong = || {
+        canoa::status::bad_value(format!(
             "Pi installs {PACKAGE}; use {PACKAGE_SOURCE} with a tag or version"
-        )));
+        ))
+    };
+    let package_uri = guamo::Uri::parse(source)
+        .map_err(|_| wrong())?
+        .without_query();
+    if package_uri.as_str() != PACKAGE_SOURCE {
+        return Err(wrong());
     }
     let fields: PiSettings = request.fields().map_err(|why| {
         canoa::status::bad_value(format!("the fields of {}: {why}", request.label))

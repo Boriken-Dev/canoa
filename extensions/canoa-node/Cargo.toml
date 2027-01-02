@@ -17,6 +17,7 @@ batey-net = { workspace = true, features = ["client"] }
 canoa = { workspace = true, features = ["content", "network", "store"] }
 coqui-acp-api.workspace = true
 data-encoding.workspace = true
+guamo.workspace = true
 guatiao.workspace = true
 guatiao-intake.workspace = true
 semver = "1"

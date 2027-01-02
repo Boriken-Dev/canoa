@@ -60,9 +60,11 @@ impl SkillSpec {
                 "Name a source: git+https://host/owner/repo.git[!/folder][?ref=REV]".to_owned(),
             );
         }
-        let only = canoa::content::query_param(spec, "skill")
-            .filter(|name| !name.is_empty())
-            .map(str::to_owned);
+        let only = guamo::Uri::parse(spec).ok().and_then(|uri| {
+            uri.query_value("skill")
+                .filter(|name| !name.is_empty())
+                .map(str::to_owned)
+        });
         if only.as_deref().is_some_and(|name| !word(name)) {
             return Err(
                 "A skill named by skill= is a skill name: letters, digits, - _ and .".to_owned(),

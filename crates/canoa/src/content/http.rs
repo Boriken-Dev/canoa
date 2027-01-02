@@ -11,7 +11,7 @@ use serde::de::DeserializeOwned;
 use ureq::http::HeaderMap;
 use url::Url;
 
-use super::{Refusal, RefusalKind, Target, is_component, without_query};
+use super::{Refusal, RefusalKind, Target, is_component};
 use batey_net::network::Network;
 
 /// The limit for one API metadata reply.
@@ -70,13 +70,18 @@ impl Read {
     /// # Errors
     /// The network is unavailable.
     pub fn new(network: &Network, target: &Target) -> Result<Self, Refusal> {
-        let bare = without_query(&target.uri);
-        let place = bare.split_once("://").map_or_else(
-            || "content URI".to_owned(),
-            |(scheme, rest)| {
-                let (authority, path) = rest.split_once('/').unwrap_or((rest, ""));
-                let host = authority.rsplit('@').next().unwrap_or_default();
-                format!("{scheme}://{host}/{path}")
+        let place = guamo::Uri::parse(&target.uri).map_or_else(
+            |_| "content URI".to_owned(),
+            |uri| {
+                let bare = uri.without_query();
+                match bare.authority() {
+                    Some(authority) => {
+                        let host = authority.rsplit('@').next().unwrap_or_default();
+                        let path = bare.path().strip_prefix('/').unwrap_or(bare.path());
+                        format!("{}://{host}/{path}", bare.scheme())
+                    }
+                    None => "content URI".to_owned(),
+                }
             },
         );
         let timeout = if target.timeout_ms == 0 {

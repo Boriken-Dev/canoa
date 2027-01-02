@@ -1,7 +1,7 @@
 use canoa::content::http::{DOCUMENT_BYTES, Read, at, hex_digest, next_query};
 use canoa::content::{
     Delivery, EntryKind, ListEntry, ListRequest, Listing, OpenRequest, Opened, Refusal,
-    RefusalKind, Resolved, Stat, Target, is_component, without_query,
+    RefusalKind, Resolved, Stat, Target, is_component,
 };
 use serde::Deserialize;
 use url::Url;
@@ -231,21 +231,24 @@ pub(crate) fn resolve(
     target: &Target,
 ) -> Result<Resolved, Refusal> {
     let release = release(read, address)?;
-    let bare = without_query(&target.uri).trim_end_matches('/');
-    let base = bare
-        .rsplitn(address.path.len() + 1, '/')
-        .last()
-        .unwrap_or(bare);
-    let uri = canoa::content::child(base, &release.tag_name)
+    let invalid_tag = || {
+        read.refusal(
+            RefusalKind::BadReply,
+            "the API returned an invalid release tag",
+        )
+    };
+    let mut base = guamo::Uri::parse(&target.uri)
+        .map_err(|_| invalid_tag())?
+        .without_query();
+    for _ in 0..address.path.len() {
+        base = base.parent().ok_or_else(invalid_tag)?;
+    }
+    let uri = base
+        .child(&release.tag_name)
         .and_then(|uri| match address.path.get(1) {
-            Some(name) => canoa::content::child(&uri, name),
+            Some(name) => uri.child(name),
             None => Ok(uri),
         })
-        .map_err(|_| {
-            read.refusal(
-                RefusalKind::BadReply,
-                "the API returned an invalid release tag",
-            )
-        })?;
-    Ok(Resolved::new(uri, release.tag_name, true))
+        .map_err(|_| invalid_tag())?;
+    Ok(Resolved::new(uri.as_str(), release.tag_name, true))
 }

@@ -298,7 +298,9 @@ pub(crate) fn read_all(table: &Value) -> Vec<Parsed> {
                     };
                     match table.get("source") {
                         None | Some(Value::Null) => {}
-                        Some(Value::String(source)) if canoa::content::holds_password(source) => {
+                        Some(Value::String(source))
+                            if matches!(guamo::Uri::parse(source), Err(guamo::Error::Password)) =>
+                        {
                             return Err(problem(&format!(
                                 "source holds a password: a secret does not go in {CONFIG_FILE}"
                             )));

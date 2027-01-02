@@ -28,7 +28,7 @@ use std::sync::Arc;
 use canoa::content::{
     CatalogGeneratorProvider, ContentHost, ContentInfo, ContentSourceProvider, GENERATOR_KIND,
     GenerateRequest, GeneratorInfo, ListRequest, Listing, OpenRequest, Refusal, RefusalKind,
-    Resolved, SOURCE_KIND, Stat, Target, scheme_of,
+    Resolved, SOURCE_KIND, Stat, Target,
 };
 use coqui_acp_api::ProcessSpawner as _;
 use coqui_acp_api::guatiao::Status;
@@ -562,7 +562,7 @@ impl Content {
 
     /// The provider that serves the scheme of `uri`, which holds no password: a secret goes in the entry's credential.
     fn route(&self, uri: &str) -> Result<&SourceHeld, Refusal> {
-        if canoa::content::holds_password(uri) {
+        if matches!(guamo::Uri::parse(uri), Err(guamo::Error::Password)) {
             return Err(Refusal::new(
                 RefusalKind::RefusedPlace,
                 format!(
@@ -576,7 +576,9 @@ impl Content {
 
     /// The provider that serves the scheme of `uri`.
     fn serving(&self, uri: &str) -> Result<&SourceHeld, Refusal> {
-        let scheme = scheme_of(uri).unwrap_or_else(|| "file".to_owned());
+        let scheme = guamo::scheme_of(uri)
+            .map(str::to_ascii_lowercase)
+            .unwrap_or_else(|| "file".to_owned());
         let serving = |held: &&SourceHeld| held.info.schemes.iter().any(|each| each.name == scheme);
         let Some(held) = self.sources.iter().find(serving) else {
             let offered: Vec<&str> = self
@@ -893,10 +895,10 @@ impl Content {
 
     /// Whether the provider of `uri`'s scheme turns a moving reference into a revision.
     pub(crate) fn resolves(&self, uri: &str) -> bool {
-        scheme_of(uri).is_some_and(|scheme| {
+        guamo::scheme_of(uri).is_some_and(|scheme| {
             self.schemes()
                 .iter()
-                .any(|row| row.scheme == scheme && row.on && row.resolves)
+                .any(|row| row.scheme.eq_ignore_ascii_case(scheme) && row.on && row.resolves)
         })
     }
 

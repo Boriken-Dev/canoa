@@ -118,6 +118,7 @@ coqui-transport.workspace = true
 coqui-transport-web.workspace = true
 # The one-time token a provider's process proves its socket with.
 getrandom.workspace = true
+guamo = { workspace = true, features = ["std"] }
 guatiao.workspace = true
 guatiao-serde = { workspace = true, features = ["anycfg", "toml"] }
 # The speech providers' forms, which a settings screen draws.

@@ -5,7 +5,7 @@ use canoa::content::http::{DOCUMENT_BYTES, Read, at, component, git_oid, hex_dig
 use canoa::content::{
     ContentInfo, ContentSourceProvider, Delivery, Digest, EntryKind, ListAnswer, ListEntry,
     ListRequest, Listing, OpenAnswer, OpenRequest, Opened, Refusal, RefusalKind, ResolveAnswer,
-    Resolved, SchemeInfo, Stat, StatAnswer, Target, is_component, scheme_of, without_query,
+    Resolved, SchemeInfo, Stat, StatAnswer, Target, is_component,
 };
 use canoa::reach::HostReach;
 use coqui_acp_api::guatiao::Provider;
@@ -54,12 +54,12 @@ impl Repo {
                 "write hf://[datasets/|spaces/]owner/name[/path][?ref=REV]",
             )
         };
-        if scheme_of(uri).as_deref() != Some("hf") {
+        let parsed = guamo::Uri::parse(uri).map_err(|_| bad())?;
+        if !parsed.scheme().eq_ignore_ascii_case("hf") {
             return Err(bad());
         }
-        let (_, path) = without_query(uri).split_once("://").ok_or_else(bad)?;
-        let mut parts = path.strip_suffix('/').unwrap_or(path).split('/');
-        let first = parts.next().ok_or_else(bad)?;
+        let first = parsed.authority().ok_or_else(bad)?;
+        let mut parts = parsed.components().map(|part| part.as_str());
         let (group, owner) = match first {
             "datasets" => ("datasets", parts.next().ok_or_else(bad)?),
             "spaces" => ("spaces", parts.next().ok_or_else(bad)?),
@@ -71,9 +71,8 @@ impl Repo {
             .map(component)
             .collect::<Option<Vec<_>>>()
             .ok_or_else(bad)?;
-        let reference = if let Some((_, query)) = uri.split_once('?') {
-            let mut pairs =
-                url::form_urlencoded::parse(query.split('#').next().unwrap_or_default().as_bytes());
+        let reference = if let Some(query) = parsed.query() {
+            let mut pairs = url::form_urlencoded::parse(query.as_bytes());
             match pairs.next() {
                 Some((key, value))
                     if key == "ref"
@@ -147,14 +146,14 @@ fn repo_component(value: &str) -> Option<String> {
 
 /// Published model repositories under an owner, optionally narrowed by a search term.
 fn model_index(base: &Url, uri: &str) -> Option<Url> {
-    if scheme_of(uri).as_deref() != Some("hf") {
+    let parsed = guamo::Uri::parse(uri).ok()?;
+    if !parsed.scheme().eq_ignore_ascii_case("hf") || parsed.components().next().is_some() {
         return None;
     }
-    let (_, path) = without_query(uri).split_once("://")?;
-    let owner = repo_component(path.trim_end_matches('/'))?;
+    let owner = repo_component(parsed.authority()?)?;
     let mut url = at(base, &["api", "models"]);
     url.query_pairs_mut().append_pair("author", &owner);
-    if let Some((_, query)) = uri.split_once('?') {
+    if let Some(query) = parsed.query() {
         let mut pairs = url::form_urlencoded::parse(query.as_bytes());
         let (key, value) = pairs.next()?;
         if key != "search" || value.is_empty() || pairs.next().is_some() {
@@ -480,8 +479,14 @@ impl ContentSourceProvider for HuggingFace {
         Ok(
             match with_hub(&target, |hub| {
                 let revision = hub.repo.revision(hub.read, hub.base)?;
+                let bare = guamo::Uri::parse(&target.uri)
+                    .map_err(|_| {
+                        hub.read
+                            .refusal(RefusalKind::RefusedPlace, "invalid hf URI")
+                    })?
+                    .without_query();
                 Ok(Resolved::new(
-                    format!("{}?ref={revision}", without_query(&target.uri)),
+                    format!("{}?ref={revision}", bare.as_str()),
                     revision,
                     true,
                 ))

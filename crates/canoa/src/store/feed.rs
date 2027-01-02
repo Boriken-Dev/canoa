@@ -121,7 +121,7 @@ impl<const N: usize> GithubFeed<'_, N> {
         request: &crate::content::GenerateRequest,
         host: &Object<dyn crate::content::ContentHost>,
     ) -> Result<String, ProviderError> {
-        if crate::content::scheme_of(source).as_deref() != Some("github-release") {
+        if !guamo::scheme_of(source).is_some_and(|s| s.eq_ignore_ascii_case("github-release")) {
             return Err(crate::status::bad_value(
                 "name a github-release:// repository",
             ));

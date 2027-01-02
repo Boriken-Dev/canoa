@@ -64,7 +64,10 @@ impl ContentHost for Recorded {
     }
 
     fn child(&self, base: &str, name: &str) -> Result<String, ProviderError> {
-        canoa::content::child(base, name).map_err(bad)
+        guamo::Uri::parse(base)
+            .and_then(|uri| uri.child(name))
+            .map(|uri| uri.as_str().to_owned())
+            .map_err(bad)
     }
 }
 

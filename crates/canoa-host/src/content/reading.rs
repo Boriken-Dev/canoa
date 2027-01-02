@@ -1,9 +1,7 @@
 //! What a catalog generator reads with: the registry, limited to the places the entry's `source` and the generator's own
 //! `endpoints` name, so a generator never opens a connection or a file by itself.
 
-use canoa::content::{
-    ContentHost, Listing, Refusal, RefusalKind, Resolved, Stat, scheme_of, without_query,
-};
+use canoa::content::{ContentHost, Listing, Refusal, RefusalKind, Resolved, Stat};
 use coqui_acp_api::guatiao::library::ProviderError;
 use coqui_acp_api::guatiao::{Bytes, Status};
 use percent_encoding::percent_decode_str;
@@ -33,7 +31,7 @@ impl Place {
     /// The entry's `source`, which the person wrote: it and everything below it.
     pub(super) fn written(source: &str) -> Self {
         Self {
-            prefix: path_part(source).to_owned(),
+            prefix: path_part(source).into_owned(),
             written: true,
         }
     }
@@ -48,11 +46,13 @@ impl Place {
 }
 
 /// `uri` without its query and fragment. A plain path has neither: `?` and `#` are characters of its names.
-fn path_part(uri: &str) -> &str {
-    if scheme_of(uri).is_some() {
-        without_query(uri)
+fn path_part(uri: &str) -> std::borrow::Cow<'_, str> {
+    if guamo::scheme_of(uri).is_some()
+        && let Ok(parsed) = guamo::Uri::parse(uri)
+    {
+        std::borrow::Cow::Owned(parsed.without_query().as_str().to_owned())
     } else {
-        uri
+        std::borrow::Cow::Borrowed(uri)
     }
 }
 
@@ -81,7 +81,7 @@ impl HostReach {
 
     /// Whether the person wrote the place `uri` is in, or an error saying the generator may not read it.
     fn allowed(&self, uri: &str) -> Result<bool, ProviderError> {
-        if climbs(path_part(uri)) {
+        if climbs(&path_part(uri)) {
             return Err(error(&Refusal::new(
                 RefusalKind::RefusedPlace,
                 format!("{} has a .. in its path", shown(uri)),
@@ -157,8 +157,15 @@ impl ContentHost for HostReach {
     }
 
     fn child(&self, base: &str, name: &str) -> Result<String, ProviderError> {
-        canoa::content::child(base, name)
-            .map_err(|why| ProviderError::new(Status::GUATIAO_ERR_BAD_VALUE, &why))
+        let uri = if guamo::scheme_of(base).is_some() {
+            guamo::Uri::parse(base)
+        } else {
+            guamo::Uri::from_path(std::path::Path::new(base))
+        }
+        .map_err(|why| ProviderError::new(Status::GUATIAO_ERR_BAD_VALUE, &why.to_string()))?;
+        uri.child(name)
+            .map(|child| child.as_str().to_owned())
+            .map_err(|why| ProviderError::new(Status::GUATIAO_ERR_BAD_VALUE, &why.to_string()))
     }
 
     fn post_json(&self, uri: &str, body: &str, max_bytes: u64) -> Result<String, ProviderError> {
@@ -171,10 +178,14 @@ impl ContentHost for HostReach {
                 "the query is too large or is not JSON",
             ));
         }
+        let endpoint = guamo::Uri::parse(uri).map_or_else(
+            |_| uri.to_owned(),
+            |parsed| parsed.without_query().as_str().to_owned(),
+        );
         self.content
             .built
             .fetching
-            .tools(vec![without_query(uri).to_owned()])
+            .tools(vec![endpoint])
             .loopback_http(true)
             .post_json(uri, body, max_bytes)
     }

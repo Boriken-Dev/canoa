@@ -69,9 +69,15 @@ pub(super) fn below(base: &str, rest: &str) -> Result<String, (i32, String)> {
         place.path.push_str(rest);
         return Ok(place.uri());
     }
-    rest.split('/').try_fold(base.to_owned(), |uri, name| {
-        canoa::content::child(&uri, name).map_err(refused)
-    })
+    let uri = if guamo::scheme_of(base).is_some() {
+        guamo::Uri::parse(base)
+    } else {
+        guamo::Uri::from_path(std::path::Path::new(base))
+    }
+    .map_err(|why| refused(why.to_string()))?;
+    uri.join(rest)
+        .map(|child| child.as_str().to_owned())
+        .map_err(|why| refused(why.to_string()))
 }
 
 /// The id a file is known by: the digest its listing states, else the one computed over its bytes.

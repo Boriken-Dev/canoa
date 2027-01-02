@@ -848,7 +848,7 @@ fn tree_place(
                 crate::content::tree::file_path(uri).map(|path| path.to_string_lossy().into_owned())
             }
         };
-        if canoa::content::scheme_of(uri).is_none() {
+        if guamo::scheme_of(uri).is_none() {
             return Err(bad("uri names a scheme, as https://host/path does"));
         }
         if folder.is_some_and(|folder| !local(&folder)) {
