@@ -75,7 +75,7 @@ void main() {
   testWidgets('a host that cannot list roles says why instead of a card', (tester) async {
     await showRoles(tester, host: FakeRolesHost()..listFails = 'grant for accounts needed');
     expect(find.text('Roles are not available'), findsOneWidget);
-    expect(find.text('Bad state: grant for accounts needed'), findsOneWidget);
+    expect(find.text('grant for accounts needed'), findsOneWidget);
     expect(find.byKey(const Key('add-role')), findsNothing);
   });
 
