@@ -112,6 +112,9 @@ member and skip reasons and starts a new conversation via `roles/resolve` and `r
 `roles/moved` prints one line, `roles/ask` asks like a permission and closes on
 `roles/withdrawn`, and the status line names what is left of the tightest limit only once low
 by `[usage] warn_permille`.
+Finished prose wraps at spaces while keeping styles and hanging indents; code blocks and single
+overlong words stay whole for copying. `/copy` copies the agent's last Markdown reply and
+`/copy code` copies its last code block via base64 OSC 52 (plain mode says it needs a terminal).
 `CompletionList`, `statusLine` and `NumberedList` are the shared terminal pieces.
 
 `lib/args.dart` reads the flags. `lib/host_session.dart` opens the link, the agents and the

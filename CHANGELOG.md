@@ -15,6 +15,7 @@ The terminal chat prints plain lines when you pass `--plain`, when TERM is dumb,
 
 ### Added
 
+- **Copy the last reply from terminal chat.** `/copy` copies the agent's last reply as Markdown to the clipboard through OSC 52 (working over SSH and tmux) and `/copy code` copies its last code block; plain mode says it needs a terminal.
 - **Check usage, accounts and roles in terminal chat.** `/usage` shows each account's limits with bars, local refill times and key spending, `/accounts` lists account state and switches the current conversation's account where allowed, `/roles` inspects members and starts conversations on a role, role moves and questions show inline, and the status line warns when the tightest limit runs low.
 - **Open a terminal conversation on another screen.** Use `/open` to open the same shared conversation in the desktop app or on the web, or copy its link for your phone.
 
@@ -821,6 +822,7 @@ The terminal chat prints plain lines when you pass `--plain`, when TERM is dumb,
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- **Long code lines and addresses in terminal chat copy without added line breaks.** Finished code blocks and single words wider than the window are handed to the terminal whole while finished prose still wraps at spaces, keeping span styles, list and quote indents, and the same breaks as while streaming.
 - **Pasting an image with Ctrl+V in the web app attaches it to the message.** The message box no longer consumes the paste key before the browser fires its paste event, in the page and in a conversation's own window, and unnamed clipboard images get numbered `Pasted image` names as on the desktop.
 - **The Office add-in loads on a computer without Visual C++'s runtime library.** The DLL carries it, and needs only what Windows has.
 - **More than a few chats with one agent can be open at once.** An entry serves 64 connections where it served 4 when `max_peers` is not set, a question about worktrees no longer uses one of them, and past the limit the chat says so instead of losing its connection.

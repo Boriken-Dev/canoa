@@ -23,6 +23,8 @@ Enter during that work queues what you wrote, and the lines that wait are shown.
 
 `/model`, `/mode` and the session's other options, except an agent, are listed with the agent's own commands. The agent's command wins when the name is the same. Each one opens a list of what the session offers. `/help` lists the keys and these commands. `/new` starts another conversation, and `/resume` opens an earlier one of this folder, without leaving the program. Both need the host. A line names the conversation as it opens.
 
+Long code lines and single long words stay whole so copying them from the terminal does not split them, while prose wraps at spaces. Type `/copy` to copy the agent's last reply as Markdown to the clipboard through the terminal (OSC 52, including over SSH and tmux), or `/copy code` for its last code block. In plain mode, `/copy` says it needs a terminal.
+
 Up on the first row and Down on the last row walk what you sent in this conversation. In the middle of a message they move between its rows. A paste of many lines shows as one line that says how many, and Enter sends the whole paste.
 
 Drop a PNG, JPEG, GIF or WebP file into the terminal, or use Alt+V to paste an image from the clipboard. An attachment appears as `[image 1: name.png]`. Erase that marker to remove the attachment. Images can be up to 5 MiB each, with up to eight per message. Queued messages keep their images. Recalling a message drops any marker whose image is no longer available. When the agent cannot take images, the terminal says so and sends the text.
