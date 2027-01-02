@@ -150,7 +150,7 @@ final class CanoaConfig {
   final Map<String, Object?> tables;
 
   /// `[permissions] default_mode`: the mode new sessions start in, one of `manual`, `accept_edits`, `auto`, `plan` and `bypass`;
-  /// null leaves each agent's own. An older `full_access` list is read and dropped.
+  /// null leaves each agent's own.
   final String? defaultMode;
 
   /// `[permissions] allow_once_only`: Bypass answers a request only with an answer that allows once, so a request that offers
@@ -471,7 +471,7 @@ final class CanoaConfig {
       GitOverlay() => <String, dynamic>{...kept, 'source': source.spec, 'pin': digest},
       DirOverlay(:final dir) => <String, dynamic>{...kept, 'dir': dir, 'pin': digest},
     };
-    return withProfileTables(
+    return _withProfileTables(
       overlays: {
         for (final MapEntry(:key, :value) in overlays.entries)
           key: key != name
@@ -1209,7 +1209,7 @@ final class CanoaConfig {
     } else {
       raw[section] = table;
     }
-    return withProfileTables(overlays: overlays, tables: {...tables, 'profile': raw},
+    return _withProfileTables(overlays: overlays, tables: {...tables, 'profile': raw},
         profile: _profile('profile', raw, LayerKind.user), agentProfiles: agentProfiles);
   }
 
@@ -1378,7 +1378,7 @@ final class CanoaConfig {
   }
 
   CanoaConfig _withTable(String name, Map<String, dynamic> table, {Map<String, OverlaySource>? overlays}) =>
-      withProfileTables(overlays: overlays ?? this.overlays, tables: {
+      _withProfileTables(overlays: overlays ?? this.overlays, tables: {
         for (final MapEntry(:key, :value) in tables.entries)
           if (key != name) key: value,
         if (table.isNotEmpty) name: table,
@@ -1435,12 +1435,7 @@ final class CanoaConfig {
     return removed._withEachLoadout((loadout) => loadout.copyWith(overlays: [for (final each in loadout.overlays) if (each != name) each]));
   }
 
-  /// This configuration with another's `[overlays]`, `[profile]` and agent profiles, as they are now.
-  CanoaConfig withProfilesOf(CanoaConfig other) =>
-      withProfileTables(overlays: other.overlays, tables: other.tables, profile: other.profile,
-          agentProfiles: other.agentProfiles);
-
-  CanoaConfig withProfileTables({required Map<String, OverlaySource> overlays, required Map<String, Object?> tables,
+  CanoaConfig _withProfileTables({required Map<String, OverlaySource> overlays, required Map<String, Object?> tables,
       Profile? profile, Map<String, Profile>? agentProfiles}) => CanoaConfig(
     startHidden: startHidden,
     closeToTray: closeToTray,
@@ -1502,7 +1497,7 @@ final class CanoaConfig {
     'network': {'prefer_webtransport', 'connect_timeout', 'send_sole_certificate', 'failover', 'bad_proxy_ttl', 'endpoints'},
     'appearance': {'look', 'follow_provider', 'mode', 'density', 'open_in', 'language', 'viewers', 'zoom'},
     'sessions': {'keep', 'workspace', 'while_working', 'queue_delivery'},
-    'permissions': {'default_mode', 'full_access', 'allow_once_only', 'protected', 'approvers'},
+    'permissions': {'default_mode', 'allow_once_only', 'protected', 'approvers'},
     'sources': {'hidden'},
     'attachments': {'paste_as_file', 'embed_limit'},
     'usage': {'warn_permille'},
@@ -1630,10 +1625,6 @@ final class CanoaConfig {
     final defaultMode = permissions['default_mode'];
     if (defaultMode != null && (defaultMode is! String || !modeOrder.contains(defaultMode))) {
       throw FormatException('${Brand.configFile}: permissions.default_mode must be one of ${modeOrder.join(', ')}');
-    }
-    final dropped = permissions['full_access'] ?? const <Object>[];
-    if (dropped is! List || dropped.any((name) => name is! String || name.trim().isEmpty)) {
-      throw const FormatException('${Brand.configFile}: permissions.full_access must be a list of agent names');
     }
     bool flag(Map<String, dynamic> map, String key, bool fallback) {
       final raw = map[key];

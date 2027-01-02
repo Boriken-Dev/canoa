@@ -441,7 +441,7 @@ void main() {
     );
 
     test(
-      'canoa.cfg reads, checks and writes it back, and reads an older full_access list as nothing',
+      'canoa.cfg reads, checks and writes it back',
       () {
         expect(const CanoaConfig().defaultMode, isNull);
         final config = CanoaConfig.parse(
@@ -457,11 +457,6 @@ void main() {
           () => CanoaConfig.parse('[permissions]\ndefault_mode = 3\n'),
           throwsFormatException,
         );
-        final older = CanoaConfig.parse(
-          '[permissions]\nfull_access = ["Claude"]\n',
-        );
-        expect(older.defaultMode, isNull);
-        expect(older.encode(), isNot(contains('full_access')));
       },
     );
   });

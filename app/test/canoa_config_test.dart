@@ -55,7 +55,7 @@ connect_timeout = 12
   test('saving Settings or pinning an overlay keeps the default mode and the notifications table of the host', () {
     final config = CanoaConfig.parse('[permissions]\ndefault_mode = "plan"\n[notifications]\nfinished = []\n'
         '[overlays]\nmine = { dir = "mine" }\n');
-    for (final saved in [config.withProfilesOf(config), config.withOverlayPin('mine', 'sha256:${'0' * 64}')]) {
+    for (final saved in [config.copyWith(startHidden: true), config.withOverlayPin('mine', 'sha256:${'0' * 64}')]) {
       expect(saved.defaultMode, 'plan');
       expect(saved.encode(), contains('finished = []'));
       final reread = CanoaConfig.parse(saved.encode());
@@ -69,7 +69,7 @@ connect_timeout = 12
         'plain = "https://example.org/a.git@main"\n');
     expect(config.overlayOptions('mine'), {'depth': 'deep', 'rounds': 3});
     expect(config.overlayOptions('plain'), isEmpty);
-    for (final saved in [config.withProfilesOf(config), config.withOverlayPin('mine', 'sha256:${'0' * 64}')]) {
+    for (final saved in [config.copyWith(startHidden: true), config.withOverlayPin('mine', 'sha256:${'0' * 64}')]) {
       expect(CanoaConfig.parse(saved.encode()).overlayOptions('mine'), {'depth': 'deep', 'rounds': 3});
     }
     final changed = config.withOverlayOptions('plain', {'depth': 'quick'});
@@ -87,7 +87,7 @@ connect_timeout = 12
     expect(config.overlayKb('bare'), isNull);
     // Pinning, saving Settings and setting options all write the entry again, and none loses `kb`.
     for (final saved in [
-      config.withProfilesOf(config),
+      config.copyWith(startHidden: true),
       config.withOverlayPin('mine', 'sha256:${'0' * 64}'),
       config.withOverlayPin('plain', 'sha256:${'1' * 64}'),
       config.withOverlayOptions('mine', {'depth': 'quick'}),
@@ -187,7 +187,6 @@ connect_timeout = 12
       expect(read.mode, chosen);
       expect(read.copyWith(zoom: 1.5).mode, chosen);
       expect(read.withHost(null).mode, chosen);
-      expect(read.withProfilesOf(read).mode, chosen);
       expect(read.encode(), contains('mode = "$chosen"'), reason: 'a chosen mode is written, System too');
     }
     expect(CanoaConfig.parse('[appearance]\nlook = "terminal"\nlanguage = "es"\nmode = "system"\n').appearance,
@@ -200,7 +199,7 @@ connect_timeout = 12
     final config = CanoaConfig.parse('[permissions]\nallow_once_only = true\n');
     expect(config.allowOnceOnly, isTrue);
     expect(config.defaultMode, isNull);
-    for (final saved in [config, config.withProfilesOf(config), config.withHost(null), config.copyWith(mode: 'light')]) {
+    for (final saved in [config, config.withHost(null), config.copyWith(mode: 'light')]) {
       expect(CanoaConfig.parse(saved.encode()).allowOnceOnly, isTrue);
     }
     expect(config.copyWith(allowOnceOnly: false).allowOnceOnly, isFalse);
@@ -305,7 +304,7 @@ provider = "echo_provider"
     expect(CanoaConfig.parse(off.encode()).localHost, isFalse);
     expect(off.copyWith(startHidden: true).localHost, isFalse);
     expect(off.withHost(const {}).localHost, isFalse);
-    expect(off.withProfileTables(overlays: const {}, tables: const {}).localHost, isFalse);
+    expect(off.withOverlay('mine', const GitOverlay(repo: 'https://example.invalid/a.git', reference: 'main'), 'sha256:${'0' * 64}').localHost, isFalse);
   });
   test('an overlay\'s hooks are allowed per agent at a digest, kept across a save, and refused for anything else', () {
     final digest = 'sha256:${'a' * 64}';
