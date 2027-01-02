@@ -1,11 +1,14 @@
+/// The `roles/*` control methods of a host, and the moves and questions it pushes.
+library;
+
 import 'dart:async';
 
-import '../desktop/control_client.dart';
-import '../desktop/host_control.dart';
+import '../control/control_client.dart';
+import '../control/host_control.dart';
 import 'role_models.dart';
 
-/// What the app asks of the host about roles. Roles are written through the host's configuration store, so there is a call to set and
-/// one to remove a table, and no method of the roles' own for either.
+/// What a client asks of the host about roles. Roles are written through the host's configuration store, so there is a call to set
+/// and one to remove a table, and no method of the roles' own for either.
 abstract interface class RolesHost {
   /// Every role with its members in order and the member serving now, and the default and bounds of the limits of a role's runs.
   Future<RoleList> list();
@@ -45,33 +48,48 @@ abstract interface class RolesHost {
 
 /// The host's roles over its control channel.
 final class ControlRolesHost implements RolesHost {
-  ControlRolesHost(this._control) {
-    _moves = StreamController<RoleMoved>.broadcast(onListen: _attach, onCancel: _detach);
-    _asks = StreamController<RoleAskPush>.broadcast(onListen: _attach, onCancel: _detach);
-    _withdrawn = StreamController<RoleEnd>.broadcast(onListen: _attach, onCancel: _detach);
+  ControlRolesHost(HostControl control) : _ready = (() => control.ready(wait: false)), _reconnected = control.reconnected {
+    _init();
   }
 
-  final HostControl _control;
+  /// Borrows a control channel whose owner closes it.
+  ControlRolesHost.connected(ControlClient client) : _ready = (() async => client), _reconnected = null {
+    _init();
+  }
+
+  final Future<ControlClient> Function() _ready;
+  final Stream<void>? _reconnected;
   late final StreamController<RoleMoved> _moves;
   late final StreamController<RoleAskPush> _asks;
   late final StreamController<RoleEnd> _withdrawn;
   StreamSubscription<ControlPush>? _pushes;
   StreamSubscription<void>? _again;
   ControlClient? _heard;
+  bool _disposed = false;
 
-  Future<Object?> _call(String method, Map<String, Object?> params) async =>
-      (await _control.ready(wait: false)).call(method, params);
+  void _init() {
+    _moves = StreamController<RoleMoved>.broadcast(onListen: _attach, onCancel: _detach);
+    _asks = StreamController<RoleAskPush>.broadcast(onListen: _attach, onCancel: _detach);
+    _withdrawn = StreamController<RoleEnd>.broadcast(onListen: _attach, onCancel: _detach);
+  }
 
-  /// Listens to the control link for `roles/moved`, and again on each link made after the host ended one.
+  Future<Object?> _call(String method, Map<String, Object?> params) async => (await _ready()).call(method, params);
+
+  /// Listens to the control link for `roles/moved`, `roles/ask` and `roles/withdrawn`, and again on each link made after the host
+  /// ended one.
   void _attach() {
+    if (_disposed) return;
     unawaited(_listen());
-    _again ??= _control.reconnected.listen((_) => unawaited(_listen()));
+    if (_reconnected case final stream?) {
+      _again ??= stream.listen((_) => unawaited(_listen()));
+    }
   }
 
   Future<void> _listen([int attempt = 0]) async {
+    if (_disposed) return;
     try {
-      final client = await _control.ready(wait: false);
-      if (identical(client, _heard)) return;
+      final client = await _ready();
+      if (_disposed || identical(client, _heard)) return;
       await _pushes?.cancel();
       _heard = client;
       _pushes = client.pushes.listen((push) {
@@ -88,7 +106,7 @@ final class ControlRolesHost implements RolesHost {
       });
     } on Object {
       // A host that is not up yet is tried again, a few times: the link announces itself only when it comes back after an earlier one.
-      if (attempt < _tries && (_moves.hasListener || _asks.hasListener || _withdrawn.hasListener)) {
+      if (!_disposed && attempt < _tries && (_moves.hasListener || _asks.hasListener || _withdrawn.hasListener)) {
         _retry?.cancel();
         _retry = Timer(_pause, () => unawaited(_listen(attempt + 1)));
       }
@@ -100,7 +118,7 @@ final class ControlRolesHost implements RolesHost {
   Timer? _retry;
 
   void _detach() {
-    // The one link serves both streams: it is let go when neither is listened to.
+    // The one link serves all three streams: it is let go when none is listened to.
     if (_moves.hasListener || _asks.hasListener || _withdrawn.hasListener) return;
     _retry?.cancel();
     unawaited(_pushes?.cancel());
@@ -108,6 +126,16 @@ final class ControlRolesHost implements RolesHost {
     _pushes = null;
     _again = null;
     _heard = null;
+  }
+
+  void dispose() {
+    _disposed = true;
+    _retry?.cancel();
+    unawaited(_pushes?.cancel());
+    unawaited(_again?.cancel());
+    unawaited(_moves.close());
+    unawaited(_asks.close());
+    unawaited(_withdrawn.close());
   }
 
   @override

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:canoa_client/usage/usage_host.dart';
 import 'package:coqui_acp_chat/coqui_acp_chat.dart' show UsageReport;
 import 'package:flutter/foundation.dart';
 
@@ -8,205 +9,23 @@ import '../accounts/accounts_controller.dart';
 import '../chat/session_picker.dart' show machineLoginLabel;
 import '../desktop/control_client.dart' show ControlFailed, hostWords, linkEnded;
 import '../providers/provider_catalog.dart' show providerCatalog;
-import '../desktop/host_control.dart';
 import '../l10n/app_text.dart';
-import 'key_spending.dart';
 import 'spend_model.dart';
 
-/// A host that answers `usage/limits`: its name as the person knows it, and how to ask it.
-abstract interface class UsageSource {
-  String get name;
-
-  /// The `accounts` array of the host's `usage/limits` answer.
-  Future<List<Object?>> limits();
-
-  /// The host's `usage/summary` answer for [params]: from, to, group_by and the filters.
-  Future<Object?> summary(Map<String, Object?> params);
-}
-
-/// A host that can read an account's allowances from its provider now, with no session: what [UsageController] asks of each
-/// account it lists, so an account no session has run on shows what the provider can say.
-abstract interface class UsageReader {
-  /// The row `usage/limits` would list for the account called [name], or null when the host has none. [harness] says whose it is
-  /// when the name is not one account's but each harness's own (`local`, the login a harness has where it runs). [refresh] asks
-  /// the provider again even where the host holds an answer a moment old.
-  Future<Object?> read(String name, {String? harness, bool refresh = false});
-}
-
-/// The host this app's control link reaches.
-final class ControlUsageSource implements UsageSource, UsageReader {
-  ControlUsageSource(this.name, this._control);
-
-  @override
-  final String name;
-  final HostControl _control;
-
-  @override
-  Future<List<Object?>> limits() async {
-    final result = await (await _control.ready(
-      wait: false,
-    )).call('usage/limits', const {});
-    final accounts = result is Map ? result['accounts'] : null;
-    return accounts is List ? accounts : const [];
-  }
-
-  @override
-  Future<Object?> summary(Map<String, Object?> params) async =>
-      (await _control.ready(wait: false)).call('usage/summary', params);
-
-  @override
-  Future<Object?> read(String name, {String? harness, bool refresh = false}) async {
-    final result = await (await _control.ready(wait: false)).call('usage/read', {'account': name, 'harness': ?harness, if (refresh) 'refresh': true});
-    return result is Map ? result['account'] : null;
-  }
-}
-
-/// The provider an account is listed under when nothing says which it is.
-const otherProvider = 'Other';
-
-/// Why an account shows no figures after its provider was asked with no session.
-enum ReadNoteKind {
-  /// The provider has no limits to report for this kind of account, and says why.
-  notOffered,
-
-  /// The provider answered and has no figures yet.
-  notYet,
-
-  /// The question itself failed.
-  failed,
-}
-
-/// What asking an account's provider came to when it gave no figures: which of the three, and the words for it.
-final class ReadNote {
-  const ReadNote(this.kind, this.text);
-
-  final ReadNoteKind kind;
-  final String text;
-}
-
-/// Who an account is, as its agent says when its provider is asked with no session: an email address or a name, and the plan.
-final class AccountWho {
-  const AccountWho({this.label, this.plan});
-
-  /// The details of a row's `details` object, or null when it holds neither.
-  static AccountWho? parse(Object? json) {
-    if (json is! Map) return null;
-    final label = json['label'], plan = json['plan'];
-    final who = AccountWho(label: label is String && label.isNotEmpty ? label : null, plan: plan is String && plan.isNotEmpty ? plan : null);
-    return who.label == null && who.plan == null ? null : who;
-  }
-
-  final String? label, plan;
-
-  /// The words shown under the account's name: the label and the plan, as far as they are known.
-  String get text => [?label, ?plan].join(' · ');
-}
-
-/// One family of the models an account offers, with what is left of it.
-final class ModelFamily {
-  const ModelFamily(this.name, {this.unlimited = false, this.leftPermille});
-
-  final String name;
-
-  /// The provider reports limits and none of them covers the family.
-  final bool unlimited;
-
-  /// The least left among the allowances that cover it, in thousandths; null when unlimited, or when nothing says.
-  final int? leftPermille;
-}
-
-/// The model families a host lists for an account, from the account's own model list.
-final class AccountModels {
-  const AccountModels({this.families = const [], this.unknownBecause, this.staleBecause, this.ageSeconds, this.notRead});
-
-  /// The `models` member of a row, or null when it has none.
-  static AccountModels? parse(Object? json) {
-    if (json is! Map) return null;
-    final families = json['families'], unknown = json['unknown_because'], stale = json['stale_because'], age = json['age_seconds'], notRead = json['not_read'];
-    return AccountModels(
-      families: [
-        for (final each in families is List ? families : const [])
-          if (each case {'name': final String name} when name.isNotEmpty)
-            ModelFamily(name, unlimited: each['unlimited'] == true, leftPermille: each['left_permille'] is int ? each['left_permille'] as int : null),
-      ],
-      unknownBecause: unknown is String ? unknown : null,
-      staleBecause: stale is String ? stale : null,
-      ageSeconds: age is int ? age : null,
-      notRead: notRead is String ? notRead : null,
-    );
-  }
-
-  final List<ModelFamily> families;
-
-  /// Why there is no list at all; [families] is empty then.
-  final String? unknownBecause;
-
-  /// Why the newest reading of the list failed, when [families] come from an earlier one, [ageSeconds] old.
-  final String? staleBecause;
-  final int? ageSeconds;
-
-  /// Why the list was not asked for, `in_use` or `until_chat`; no failure of the list.
-  final String? notRead;
-}
-
-/// What is known of one account's allowances: the newest reading among the hosts that reported its identity.
-final class AccountLimits {
-  const AccountLimits({
-    required this.id,
-    required this.name,
-    required this.provider,
-    required this.hosts,
-    required this.report,
-    required this.readAt,
-    this.note,
-    this.readFailure,
-    this.who,
-    this.automatic = false,
-    this.loginNote,
-    this.models,
-    this.spent,
-    this.unlisted = false,
-    this.asking = false,
-  });
-
-  /// Whether its provider is being asked now and nothing is known of it yet.
-  final bool asking;
-
-  /// What went through the hosts on a key with no allowance window; null for any other account.
-  final KeySpending? spent;
-
-  /// The model families the account offers, when a host was asked and said.
-  final AccountModels? models;
-
-  /// No list of accounts names it, so [name] is its id.
-  final bool unlisted;
-
-  /// Who the account is, when its agent said.
-  final AccountWho? who;
-
-  /// Whether it is the login a harness has where it runs, which the host makes itself.
-  final bool automatic;
-
-  /// Why the host could not tell whether that login is there, when its provider could not say; null when it could.
-  final String? loginNote;
-
-  /// Why there are no figures, when a host was asked and gave none; null when figures show or no host was asked.
-  final ReadNote? note;
-
-  /// Why the last read gave no new figures, when figures from an earlier reading still show; null when it did.
-  final String? readFailure;
-
-  /// The identity the agent reported; two hosts reporting the same one are the same allowance.
-  final String id;
-  final String name, provider;
-
-  /// The hosts that reported it, in the order they were asked.
-  final List<String> hosts;
-  final UsageReport report;
-
-  /// Unix seconds the figures were read from the provider, or the host heard them when that is not said.
-  final int readAt;
-}
+export 'package:canoa_client/usage/usage_host.dart'
+    show
+        AccountLimits,
+        AccountModels,
+        AccountWho,
+        ControlUsageSource,
+        KeySpending,
+        ModelFamily,
+        ReadNote,
+        ReadNoteKind,
+        SpendingPeriod,
+        UsageReader,
+        UsageSource,
+        otherProvider;
 
 /// Which accounts the Usage section shows and the figures of each, over every host it asks. The index, the toolbar's filters and
 /// the main view read the same selection.
@@ -237,7 +56,7 @@ class UsageController extends ChangeNotifier {
   /// Unix seconds; the clock's when null.
   final int Function()? now;
 
-  final _heard = <String, List<_Heard>>{};
+  final _heard = <String, List<UsageRow>>{};
   final _problems = <String, String>{};
   bool _loading = false, _disposed = false;
 
@@ -357,7 +176,7 @@ class UsageController extends ChangeNotifier {
   Future<void> _ask(UsageSource source) async {
     try {
       final entries = await source.limits().timeout(_patience);
-      _heard[source.name] = [for (final each in entries) ?_Heard.parse(each)];
+      _heard[source.name] = [for (final each in entries) ?UsageRow.parse(each)];
       _problems.remove(source.name);
       _lost.remove(source.name);
     } on Object catch (error) {
@@ -369,7 +188,7 @@ class UsageController extends ChangeNotifier {
   static const _patience = Duration(seconds: 90);
 
   /// What each host's provider said when asked of an account with no session, by the host's name and the account's identity.
-  final _read = <String, Map<String, _Heard>>{};
+  final _read = <String, Map<String, UsageRow>>{};
 
   /// Why a host's provider gave no figures for an account, by the host's name and the account's identity.
   final _notes = <String, Map<String, ReadNote>>{};
@@ -391,16 +210,6 @@ class UsageController extends ChangeNotifier {
     }
     return sum;
   }
-
-  /// [row] without the host's token totals for today and 30 days, which would say the same spending a second way.
-  static Map<String, Object?> _withoutTotals(Map<Object?, Object?> row) => {
-    ...row.cast<String, Object?>(),
-    if (row['buckets'] case final List<Object?> buckets)
-      'buckets': [
-        for (final each in buckets)
-          if (each is! Map || each['source'] != 'recorded' || !const ['recorded_today', 'recorded_30_days'].contains(each['id'])) each,
-      ],
-  };
 
   AccountModels? _modelsOf(String id) {
     for (final source in sources) {
@@ -456,13 +265,13 @@ class UsageController extends ChangeNotifier {
             () async {
               try {
                 final row = await (source as UsageReader).read(account.name, harness: account.automatic ? account.fits.firstOrNull : null, refresh: fresh).timeout(_patience);
-                final spent = KeySpending.parse(row is Map ? row['through_canoa'] : null);
-                final heard = _Heard.parse(row is Map ? {'account': account.id, ...spent == null ? row.cast<String, Object?>() : _withoutTotals(row)} : null);
+                final heard = UsageRow.parse(row, accountId: account.id);
                 if (heard == null) return;
                 (_read[source.name] ??= {})[account.id] = heard;
+                final spent = heard.spent;
                 final spents = _spent[source.name] ??= {};
                 spent == null ? spents.remove(account.id) : spents[account.id] = spent;
-                final models = AccountModels.parse(row is Map ? row['models'] : null);
+                final models = heard.models;
                 final listed = _models[source.name] ??= {};
                 models == null ? listed.remove(account.id) : listed[account.id] = models;
                 final who = heard.who;
@@ -491,12 +300,12 @@ class UsageController extends ChangeNotifier {
   /// Every account any host reported, and every account this computer lists that none did, one for each identity, the newest
   /// reading winning, in a stable order: provider, then name.
   List<AccountLimits> get all {
-    final byId = <String, List<(String, _Heard)>>{};
+    final byId = <String, List<(String, UsageRow)>>{};
     for (final source in sources) {
-      for (final heard in _heard[source.name] ?? const <_Heard>[]) {
+      for (final heard in _heard[source.name] ?? const <UsageRow>[]) {
         byId.putIfAbsent(heard.id, () => []).add((source.name, heard));
       }
-      for (final heard in (_read[source.name] ?? const <String, _Heard>{}).values) {
+      for (final heard in (_read[source.name] ?? const <String, UsageRow>{}).values) {
         // A reading with figures stands beside what sessions heard; one with none says nothing the account's row lacks.
         if (heard.report.buckets.isNotEmpty) byId.putIfAbsent(heard.id, () => []).add((source.name, heard));
       }
@@ -536,7 +345,7 @@ class UsageController extends ChangeNotifier {
           loginNote: resolved.note,
           models: _modelsOf(key),
           spent: _spentOf(key),
-          unlisted: _localHarnessOf(key) == null && !(accounts?.listed.any((each) => each.id == key) ?? false),
+          unlisted: localHarnessOf(key) == null && !(accounts?.listed.any((each) => each.id == key) ?? false),
         ),
       );
     }
@@ -557,21 +366,17 @@ class UsageController extends ChangeNotifier {
   }
 
   /// What the account is called on the page: the harness's own login is `local` for each harness, which says nothing.
-  static String _label(AccountInfo account) {
-    if (!account.automatic) return account.name;
-    final via = account.via;
-    return via == null ? machineLoginLabel : '${via[0].toUpperCase()}${via.substring(1)}';
-  }
+  static String _label(AccountInfo account) => accountDisplayName(account, machineLoginLabel: machineLoginLabel);
 
   ({String name, String provider, bool automatic, String? note}) _resolveAccount(
     String key,
-    List<(String, _Heard)> heard,
+    List<(String, UsageRow)> heard,
   ) {
     final info = accounts?.listed.where((each) => each.id == key).firstOrNull;
     if (info != null) {
       return (name: _label(info), provider: info.groupId, automatic: info.automatic, note: info.note);
     }
-    final localHarness = _localHarnessOf(key);
+    final localHarness = localHarnessOf(key);
     final heardProvider = _heardProvider(heard);
     if (localHarness != null) {
       final localInfo = accounts?.listed
@@ -613,16 +418,8 @@ class UsageController extends ChangeNotifier {
     return (name: key, provider: otherProvider, automatic: false, note: null);
   }
 
-  static String? _localHarnessOf(String key) {
-    if (key.startsWith('local:') && key.length > 6) return key.substring(6);
-    if (key.endsWith(':local') && key.length > 6) {
-      return key.substring(0, key.length - 6);
-    }
-    return null;
-  }
-
-  String? _heardProvider(List<(String, _Heard)> heard) {
-    _Heard? best;
+  String? _heardProvider(List<(String, UsageRow)> heard) {
+    UsageRow? best;
     for (final (_, each) in heard) {
       final raw = each.provider?.trim();
       if (raw == null || raw.isEmpty) continue;
@@ -766,7 +563,7 @@ class UsageController extends ChangeNotifier {
     if (key == null || key.isEmpty) return AppText.current('usage.unknown');
     final known = all.where((each) => each.id == key).firstOrNull?.name;
     if (known != null) return known;
-    return _localHarnessOf(key) == null ? AppText.current('usage.unknown') : machineLoginLabel;
+    return localHarnessOf(key) == null ? AppText.current('usage.unknown') : machineLoginLabel;
   }
 
   /// What every host recorded the session with this id spending, over all time; null when no host answered.
@@ -868,33 +665,4 @@ class UsageController extends ChangeNotifier {
     providerCatalog.removeListener(_notify);
     super.dispose();
   }
-}
-
-final class _Heard {
-  const _Heard(this.id, this.report, this.readAt, [this.provider, this.who]);
-
-  static _Heard? parse(Object? json) {
-    if (json is! Map || json['account'] is! String) return null;
-    final id = json['account'] as String;
-    final report = UsageReport.parse({
-      'supported': true,
-      ...json.cast<String, Object?>(),
-    });
-    if (report == null) return null;
-    final observed = json['observed_at'], updated = json['updated_at'];
-    final at = observed is int && observed > 0
-        ? observed
-        : (updated is int ? updated : 0);
-    final rawProvider = json['provider'] ?? json['harness'];
-    final provider = rawProvider is String && rawProvider.trim().isNotEmpty
-        ? rawProvider.trim()
-        : null;
-    return _Heard(id, report, at, provider, AccountWho.parse(json['details']));
-  }
-
-  final AccountWho? who;
-  final String id;
-  final UsageReport report;
-  final int readAt;
-  final String? provider;
 }

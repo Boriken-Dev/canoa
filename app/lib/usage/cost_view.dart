@@ -1,3 +1,4 @@
+import 'package:canoa_client/usage/usage_host.dart' show formatDollars;
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_text.dart';
@@ -5,10 +6,7 @@ import 'spend_view.dart';
 import 'usage_model.dart';
 
 /// Millionths of a US dollar as dollars: `$1.50`, and four places under a cent so a small cost does not read as none.
-String dollars(int microUsd) {
-  final value = microUsd / 1e6;
-  return microUsd > 0 && value < 0.01 ? '\$${value.toStringAsFixed(4)}' : '\$${value.toStringAsFixed(2)}';
-}
+String dollars(int microUsd) => formatDollars(microUsd);
 
 /// The Usage section's Cost view: the cost the agents reported, summed. Canoa has no price table, so nothing here is an estimate.
 class CostView extends StatelessWidget {

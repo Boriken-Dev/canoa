@@ -12,7 +12,6 @@ import 'package:canoa/config/canoa_config.dart';
 import 'package:canoa/desktop/control_client.dart' show ControlFailed;
 import 'package:canoa/l10n/app_text.dart';
 import 'package:canoa/theme/look.dart';
-import 'package:canoa/usage/key_spending.dart';
 import 'package:canoa/usage/usage_model.dart';
 import 'package:canoa/usage/usage_section.dart';
 import 'package:material_ui/material_ui.dart';

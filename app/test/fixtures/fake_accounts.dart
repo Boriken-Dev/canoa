@@ -6,7 +6,7 @@ import 'package:canoa/accounts/account_models.dart';
 import 'package:canoa/accounts/accounts_host.dart';
 import 'package:canoa/acp/link_secret.dart';
 import 'package:canoa/providers/provider_catalog.dart';
-import 'package:canoa/usage/key_spending.dart';
+import 'package:canoa_client/usage/key_spending.dart';
 import 'providers_fixture.dart';
 import 'package:coqui_acp/secret.dart';
 import 'package:coqui_acp_chat/accounts.dart';

@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../l10n/app_text.dart';
 import '../session_store.dart';
 import '../sources/sources.dart';
-import 'role_models.dart';
+import 'package:canoa_client/roles/role_models.dart';
 import 'roles_controller.dart';
 
 /// What a member is called: its agent as the sources name it, then its account, model and effort.

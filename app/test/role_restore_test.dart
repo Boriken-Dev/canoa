@@ -1,6 +1,6 @@
 // A conversation opened again from the list says which role served it: the app asks the host's record of the session and puts the
 // "served by" line back. A session no role served keeps none, and the host being unable to say leaves it as it is.
-import 'package:canoa/roles/role_models.dart';
+import 'package:canoa_client/roles/role_models.dart';
 import 'package:canoa/session_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';

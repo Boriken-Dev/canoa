@@ -45,7 +45,7 @@ import 'accounts/account_models.dart' show AccountMove, AccountOffer, LimitHint,
 import 'history/session_move.dart' show MoveReport, lossText;
 import 'ledger/session_ledger.dart';
 import 'permissions/permission_rules.dart';
-import 'roles/role_models.dart';
+import 'package:canoa_client/roles/role_models.dart';
 import 'roles/roles_controller.dart' show RolesController;
 import 'profile/report.dart';
 import 'l10n/app_text.dart';

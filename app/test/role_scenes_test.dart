@@ -2,7 +2,7 @@
 // conversation after the host moved it, and Settings > Roles with its dialog, at desktop and phone width.
 import 'dart:io' show Directory;
 
-import 'package:canoa/roles/role_models.dart';
+import 'package:canoa_client/roles/role_models.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 

@@ -1,6 +1,6 @@
 // A role whose handover is `ask` holds a move to another agent for the person's yes: the host pushes `roles/ask`, the conversation
 // asks "Usage ran out on X. Continue on Y?", and Continue tells the host to go on. The app never guesses at a move itself.
-import 'package:canoa/roles/role_models.dart';
+import 'package:canoa_client/roles/role_models.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 

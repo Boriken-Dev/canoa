@@ -1,7 +1,7 @@
 // A conversation a role serves goes on in place when the host moves it: the same tab, the new session id on the next member's
 // entry, the transcript kept, and the line says when and from whom. A conversation that is not the one moved is left alone, and a
 // move the app cannot follow leaves it where it was and says why.
-import 'package:canoa/roles/role_models.dart';
+import 'package:canoa_client/roles/role_models.dart';
 import 'package:canoa/session_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';

@@ -75,6 +75,12 @@ SourceChoices, ModelChoice, ChoicesLoader, AccountChoicesLoader
 // acp/agent_commands.dart: AgentCommand, parseCommand, usageFor.
 // control/host_listening.dart: HostListening.parse(line), what `serve` prints for an entry.
 // accounts/account_models.dart: AccountProvider, AccountEntry, AccountInfo, PoolInfo, TurnAdvice, TurnRefused.
+// accounts/accounts_control.dart: AccountsControl (non-interactive accounts/*, pools/* and history/account over @control).
+// roles/role_models.dart: MoveLoss, RoleSkip, RoleMember, RunLimit, RoleList, RoleInfo, RoleResolution, RoleRefused, RoleEnd, RoleTarget, RoleMoved, RoleServing, RoleAskPush, RoleServedInfo, RoleAsk.
+// roles/roles_host.dart: RolesHost, ControlRolesHost (with ControlRolesHost.connected).
+// usage/key_spending.dart: SpendingPeriod, KeySpending.
+// usage/usage_host.dart: UsageSource, UsageReader, ControlUsageSource (with .connected), UsageRow, AccountLimits, ReadNote, AccountWho, AccountModels, accountDisplayName, warnPermilleFromConfig, bucketWarnLevel, tightestBucket, lowAllowanceBucket, percentLeftOf, orderedBuckets, usageSections, formatDollars, formatGroupedDigits, formatSpan.
+// usage/limit_models.dart: LimitState, LimitScope, LimitKind, LimitRow, LimitsCall, LimitsLink, LimitsOf, limitEntry, readEntry.
 // What a provider takes and one sign-in as state (AccountCatalog, SignIn): coqui_acp_chat's accounts.dart.
 ```
 

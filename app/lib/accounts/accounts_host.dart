@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:canoa_client/accounts/accounts_control.dart';
+import 'package:canoa_client/usage/key_spending.dart';
 import 'package:coqui_acp/secret.dart';
 import 'package:coqui_acp_chat_ui/accounts.dart';
 
@@ -10,7 +12,6 @@ import '../desktop/control_client.dart';
 import '../desktop/host_control.dart';
 import '../l10n/app_text.dart';
 import '../providers/provider_catalog.dart';
-import '../usage/key_spending.dart';
 import 'account_models.dart';
 
 /// What the app asks of the host about accounts. Nothing it returns holds a credential.
@@ -93,9 +94,12 @@ abstract interface class AccountsHost {
 
 /// The host's accounts over its control channel: management is local, so only this process's own link asks.
 final class ControlAccountsHost implements AccountsHost {
-  ControlAccountsHost(this._control, {DateTime Function()? now}) : _now = now ?? DateTime.now;
+  ControlAccountsHost(this._control, {DateTime Function()? now})
+    : _now = now ?? DateTime.now,
+      _accounts = AccountsControl(_control);
 
   final HostControl _control;
+  final AccountsControl _accounts;
   final DateTime Function() _now;
 
   /// A sign-in this process is following, by the account's name, so a second start is not sent.
@@ -108,18 +112,10 @@ final class ControlAccountsHost implements AccountsHost {
       (await _control.ready(wait: false)).call(method, params);
 
   @override
-  Future<List<AgentProvider>> providersLoaded() async {
-    final result = await _call('providers/list', const {});
-    final listed = result is Map ? result['providers'] : null;
-    return [if (listed is List) for (final each in listed) ?AgentProvider.parse(each)];
-  }
+  Future<List<AgentProvider>> providersLoaded() => _accounts.providersLoaded();
 
   @override
-  Future<List<AccountProvider>> accountProviders() async {
-    final result = await _call('accounts/providers', const {});
-    final listed = result is Map ? result['providers'] : null;
-    return [if (listed is List) for (final each in listed) ?AccountProvider.parse(each)];
-  }
+  Future<List<AccountProvider>> accountProviders() => _accounts.accountProviders();
 
   @override
   Future<AccountCatalog> catalog(String provider) async {
@@ -140,81 +136,39 @@ final class ControlAccountsHost implements AccountsHost {
   }
 
   @override
-  Future<List<AccountInfo>> list() async {
-    final result = await _call('accounts/list', const {});
-    final accounts = result is Map ? result['accounts'] : null;
-    return [if (accounts is List) for (final each in accounts) ?AccountInfo.parse(each)];
-  }
+  Future<List<AccountInfo>> list() => _accounts.list();
 
   @override
-  Future<KeySpending?> spent(String name) async {
-    final result = await _call('usage/read', {'account': name});
-    final row = result is Map ? result['account'] : null;
-    return row is Map ? KeySpending.parse(row['through_canoa']) : null;
-  }
+  Future<KeySpending?> spent(String name) => _accounts.spent(name);
 
   @override
-  Future<void> remove(String name) async {
-    await _call('accounts/remove', {'name': name});
-  }
+  Future<void> remove(String name) => _accounts.remove(name);
 
   @override
-  Future<List<String>> vaults() async {
-    final result = await _call('accounts/list', const {});
-    final vaults = result is Map ? result['vaults'] : null;
-    return [if (vaults is List) for (final each in vaults) if (each is String) each];
-  }
+  Future<List<String>> vaults() => _accounts.vaults();
 
   @override
-  Future<void> keep(String name, {String? vault, String? item, int? usesAtOnce, bool sessionCopies = false}) async {
-    await _call('accounts/keep', {
-      'account': name,
-      'vault': ?vault,
-      'item': ?item,
-      'uses_at_once': ?usesAtOnce,
-      'session_copies': sessionCopies,
-    });
-  }
+  Future<void> keep(String name, {String? vault, String? item, int? usesAtOnce, bool sessionCopies = false}) =>
+      _accounts.keep(name, vault: vault, item: item, usesAtOnce: usesAtOnce, sessionCopies: sessionCopies);
 
   @override
-  Future<void> free(String name, String holder) async {
-    await _call('accounts/free', {'account': name, 'holder': holder});
-  }
+  Future<void> free(String name, String holder) => _accounts.free(name, holder);
 
   @override
-  Future<AccountMove> moveSession({required String entry, required String session, required String cwd, String? from, required String to}) async =>
-      AccountMove.parse(await _call('history/account', {
-        'entry': entry,
-        'session': session,
-        'cwd': cwd,
-        // The empty name is the login the agent has where it runs, which the host reads as null.
-        if (from != null) 'from': from == machineLogin ? null : from,
-        'to': to == machineLogin ? null : to,
-      }));
+  Future<AccountMove> moveSession({required String entry, required String session, required String cwd, String? from, required String to}) =>
+      _accounts.moveSession(entry: entry, session: session, cwd: cwd, from: from, to: to);
 
   @override
-  Future<List<AccountEntry>> entries() async {
-    final result = await _call('accounts/entries', const {});
-    final entries = result is Map ? result['entries'] : null;
-    return [if (entries is List) for (final each in entries) ?AccountEntry.parse(each)];
-  }
+  Future<List<AccountEntry>> entries() => _accounts.entries();
 
   @override
-  Future<List<PoolInfo>> pools() async {
-    final result = await _call('pools/list', const {});
-    final pools = result is Map ? result['pools'] : null;
-    return [if (pools is List) for (final each in pools) ?PoolInfo.parse(each)];
-  }
+  Future<List<PoolInfo>> pools() => _accounts.pools();
 
   @override
-  Future<void> setPool(String name, String standard, List<String> accounts) async {
-    await _call('pools/set', {'name': name, 'standard': standard, 'accounts': accounts});
-  }
+  Future<void> setPool(String name, String standard, List<String> accounts) => _accounts.setPool(name, standard, accounts);
 
   @override
-  Future<void> removePool(String name) async {
-    await _call('pools/remove', {'name': name});
-  }
+  Future<void> removePool(String name) => _accounts.removePool(name);
 
   @override
   Future<TurnAdvice> poolsTurn({
@@ -225,30 +179,19 @@ final class ControlAccountsHost implements AccountsHost {
     int? idleSeconds,
     String? lifetime,
     List<LimitHint> limited = const [],
-  }) async {
-    try {
-      final result = await _call('pools/turn', {
-        'entry': entry,
-        'account': account,
-        'model': ?model,
-        'current': ?current,
-        'idle_seconds': ?idleSeconds,
-        'lifetime': ?lifetime,
-        if (limited.isNotEmpty) 'limited': [for (final hit in limited) {'account': hit.account, 'resets_at': ?hit.resetsAt}],
-      });
-      return TurnAdvice.parse(result) ?? (throw StateError('the host did not say which account takes the turn'));
-    } on ControlFailed catch (error) {
-      // -32002 is a refusal: no account of the pool can take it. Any other failure is a host that cannot say.
-      if (error.code == -32002) throw TurnRefused(error.message);
-      rethrow;
-    }
-  }
+  }) => _accounts.poolsTurn(
+    entry: entry,
+    account: account,
+    model: model,
+    current: current,
+    idleSeconds: idleSeconds,
+    lifetime: lifetime,
+    limited: limited,
+  );
 
   @override
-  Future<bool> offer(String entry, List<String> accounts, {String? harness}) async {
-    final answer = await _call('accounts/offer', {'entry': entry, 'accounts': accounts, 'harness': ?harness});
-    return answer is Map && answer['restart'] == true;
-  }
+  Future<bool> offer(String entry, List<String> accounts, {String? harness}) =>
+      _accounts.offer(entry, accounts, harness: harness);
 
   @override
   bool get keepsSignIns => true;

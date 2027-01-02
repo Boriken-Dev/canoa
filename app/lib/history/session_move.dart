@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:canoa_client/roles/role_models.dart' show MoveLoss;
 import 'package:material_ui/material_ui.dart';
 import 'package:coqui_acp_chat/coqui_acp_chat.dart' show shortText;
 
@@ -9,14 +10,7 @@ import '../desktop/control_client.dart';
 import '../selectable.dart';
 import '../session_store.dart';
 
-/// One kind of loss the host reports for a move: what did not carry, as counts only.
-final class MoveLoss {
-  const MoveLoss(this.kind, this.count, this.detail);
-
-  final String kind;
-  final int count;
-  final String? detail;
-}
+export 'package:canoa_client/roles/role_models.dart' show MoveLoss;
 
 /// What the host did with a session it moved: the new session's id and what the target could not carry.
 final class MoveReport {

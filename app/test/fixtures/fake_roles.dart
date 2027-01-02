@@ -2,8 +2,8 @@
 // writes of canoa.cfg), and the moves it pushes.
 import 'dart:async';
 
-import 'package:canoa/roles/role_models.dart';
-import 'package:canoa/roles/roles_host.dart';
+import 'package:canoa_client/roles/role_models.dart';
+import 'package:canoa_client/roles/roles_host.dart';
 
 /// A member as `roles/list` and `roles/resolve` word it.
 Map<String, Object?> memberJson(String agent, {String? account, String? model, String? effort, String? profile, bool serving = false, Map<String, Object?>? whyNot}) => {

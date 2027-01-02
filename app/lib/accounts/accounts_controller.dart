@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:canoa_client/usage/key_spending.dart';
 import 'package:coqui_acp_chat/accounts.dart';
 import 'package:coqui_acp_chat/coqui_acp_chat.dart' show UsageReport;
 import 'package:flutter/foundation.dart';
@@ -9,7 +10,6 @@ import '../config/canoa_config.dart';
 import '../desktop/control_client.dart' show hostWords, linkEnded;
 import '../providers/provider_catalog.dart';
 import '../roles/roles_controller.dart';
-import '../usage/key_spending.dart';
 import 'account_models.dart';
 import 'accounts_host.dart';
 

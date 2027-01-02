@@ -1,10 +1,10 @@
 import 'dart:async';
 
+import 'package:canoa_client/roles/role_models.dart';
+import 'package:canoa_client/roles/roles_host.dart';
 import 'package:flutter/foundation.dart';
 
 import '../desktop/control_client.dart' show hostWords;
-import 'role_models.dart';
-import 'roles_host.dart';
 
 /// An agent a role's member may name: an entry of the host, and what it is called.
 typedef RoleAgent = ({String entry, String name});

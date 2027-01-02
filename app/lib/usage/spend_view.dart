@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:caney/plots.dart' show BarPlot, BarSeries, PlotAxis;
+import 'package:canoa_client/usage/usage_host.dart' show formatGroupedDigits;
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_text.dart';
@@ -43,15 +44,7 @@ final class SpendMetric {
 }
 
 /// 1,234,567.
-String groupDigits(int value) {
-  final text = '$value';
-  final out = StringBuffer();
-  for (var i = 0; i < text.length; i++) {
-    if (i > 0 && (text.length - i) % 3 == 0) out.write(',');
-    out.write(text[i]);
-  }
-  return out.toString();
-}
+String groupDigits(int value) => formatGroupedDigits(value);
 
 String _two(int value) => value.toString().padLeft(2, '0');
 

@@ -10,7 +10,7 @@ import 'package:canoa/shell/hosts/host_status.dart' show ConnectionProbe;
 import 'package:canoa/shell/canoa_layout.dart';
 import 'package:canoa/accounts/accounts_host.dart';
 import 'package:canoa/attention/notifier.dart' show Notifier;
-import 'package:canoa/roles/roles_host.dart';
+import 'package:canoa_client/roles/roles_host.dart';
 import 'package:canoa/acp/agent_commands.dart';
 import 'package:canoa/acp/browser_connect.dart' show ConnectEndpoint;
 import 'package:canoa/acp/local_agent.dart' show InsideFile;

@@ -10,7 +10,7 @@ import '../forms/form_dialog.dart';
 import '../l10n/app_text.dart';
 import '../settings/settings_row.dart';
 import 'role_served_line.dart' show clockTime;
-import 'role_models.dart';
+import 'package:canoa_client/roles/role_models.dart';
 import 'roles_controller.dart';
 
 /// The strategies the host knows, in the order the dialog offers them.

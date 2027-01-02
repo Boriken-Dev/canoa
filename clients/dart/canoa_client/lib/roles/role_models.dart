@@ -1,10 +1,20 @@
-import '../history/session_move.dart' show MoveLoss;
+/// What the host says of roles: their members, who serves now, why another does not, and the moves and questions the host pushes.
+library;
 
 String? _text(Object? value) => value is String && value.isNotEmpty ? value : null;
 
 int? _int(Object? value) => value is int ? value : null;
 
 List<String> _texts(Object? value) => [if (value is List) for (final each in value) if (each is String) each];
+
+/// One kind of loss the host reports for a move: what did not carry, as counts only.
+final class MoveLoss {
+  const MoveLoss(this.kind, this.count, this.detail);
+
+  final String kind;
+  final int count;
+  final String? detail;
+}
 
 /// Why a member of a role cannot serve now, in the host's words: [until] is when it may again (Unix seconds), [allowance] says the
 /// reason is used-up usage, [unavailable] that the member itself cannot run (not installed, not signed in, model not listed).

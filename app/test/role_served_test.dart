@@ -1,7 +1,6 @@
 // The line under a conversation a role serves: which role, which member, and once the host has moved it, when and from whom, with
 // what the move could not carry on hover. A session no role serves has none.
-import 'package:canoa/history/session_move.dart';
-import 'package:canoa/roles/role_models.dart';
+import 'package:canoa_client/roles/role_models.dart';
 import 'package:canoa/roles/role_served_line.dart';
 import 'package:canoa/roles/roles_controller.dart';
 import 'package:canoa/session_store.dart';

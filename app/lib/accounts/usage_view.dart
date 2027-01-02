@@ -1,4 +1,6 @@
 import 'package:caney/appearance.dart' show AppWords;
+import 'package:canoa_client/usage/key_spending.dart';
+import 'package:canoa_client/usage/usage_host.dart' show percentLeftOf, usageSections;
 import 'package:coqui_acp_chat/coqui_acp_chat.dart' show UsageBucket, UsageReport;
 // The app's own `dollars` keeps a cost under a cent from reading as none.
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' hide dollars;
@@ -7,9 +9,10 @@ import 'package:material_ui/material_ui.dart';
 import '../brand.dart';
 import '../l10n/app_text.dart';
 import '../usage/cost_view.dart' show dollars;
-import '../usage/key_spending.dart';
 import '../usage/spend_view.dart' show groupDigits;
 import '../usage/usage_warn.dart';
+
+export 'package:canoa_client/usage/usage_host.dart' show usageSections;
 
 /// How much of [bucket] is left, as Claude's and Codex's usage pages say it: `38% left`, to the nearest percent. Some is never said
 /// as none and some used is never said as none used. Null when the bucket gives no fraction, and for a window that has ended,
@@ -21,12 +24,7 @@ String? leftText(UsageBucket bucket, int now, {AppWords? words}) {
 }
 
 /// [left] thousandths as a whole percent, to the nearest: some is never said as none, and some used never as none used.
-int percentOf(int left) {
-  var percent = (left + 5) ~/ 10;
-  if (left > 0 && percent == 0) percent = 1;
-  if (left < 1000 && percent == 100) percent = 99;
-  return percent;
-}
+int percentOf(int left) => percentLeftOf(left);
 
 /// The models [bucket] covers, in words: the names the harness gave, else the ids it covers, else `All models`. Null when it says
 /// nothing of them, so no line is shown.
@@ -37,25 +35,6 @@ String? modelsText(UsageBucket bucket, {AppWords? words}) {
     'only' when bucket.models.models.isNotEmpty => bucket.models.models.join(', '),
     _ => null,
   };
-}
-
-/// The buckets as the view lists them: when the harness sorts them into groups, each group once, at the place its first bucket
-/// has in the report, with its windows in the report's order; otherwise one section for each bucket, in the order of [ordered].
-List<(String?, List<UsageBucket>)> usageSections(UsageReport report, int now) {
-  if (!report.buckets.any((bucket) => bucket.group != null)) {
-    return [for (final bucket in ordered(report, now)) (null, [bucket])];
-  }
-  final sections = <(String?, List<UsageBucket>)>[];
-  for (final bucket in report.buckets) {
-    final group = bucket.group;
-    final at = group == null ? -1 : sections.indexWhere((section) => section.$1 == group);
-    if (at >= 0) {
-      sections[at].$2.add(bucket);
-    } else {
-      sections.add((group, [bucket]));
-    }
-  }
-  return sections;
 }
 
 /// Where an API key's figure came from, in words: the provider's rate-limit headers, a gateway's key information, or the tokens this
