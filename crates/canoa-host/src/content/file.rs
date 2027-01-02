@@ -26,17 +26,45 @@ pub(super) struct FileSource;
 ///
 /// Why the text names no path on this computer.
 pub(super) fn path_of(uri: &str) -> Result<PathBuf, Refusal> {
-    if guamo::scheme_of(uri).is_none() {
+    let bad = |why: &str| Refusal::new(RefusalKind::RefusedPlace, format!("{uri}: {why}"));
+    let Some(rest) = uri
+        .get(..5)
+        .filter(|head| head.eq_ignore_ascii_case("file:"))
+        .map(|_| &uri[5..])
+    else {
         return Ok(PathBuf::from(uri));
+    };
+    let without_query = rest.split(['?', '#']).next().unwrap_or(rest);
+    let decode = |text: &str| {
+        percent_encoding::percent_decode_str(text)
+            .decode_utf8()
+            .map(std::borrow::Cow::into_owned)
+            .map_err(|_| bad("the path is not UTF-8"))
+    };
+    let Some(after) = without_query.strip_prefix("//") else {
+        return Ok(PathBuf::from(decode(without_query)?));
+    };
+    let (host, path) = after
+        .find('/')
+        .map_or((after, ""), |at| (&after[..at], &after[at..]));
+    let path = decode(path)?;
+    if host.is_empty() || host.eq_ignore_ascii_case("localhost") {
+        // `/C:/x` is the drive letter's path on Windows.
+        let bytes = path.as_bytes();
+        let drive = bytes.len() >= 3
+            && bytes[0] == b'/'
+            && bytes[1].is_ascii_alphabetic()
+            && bytes[2] == b':';
+        return Ok(PathBuf::from(if drive { &path[1..] } else { &path }));
     }
-    guamo::Uri::parse(uri)
-        .and_then(|parsed| parsed.to_path())
-        .map_err(|why| {
-            Refusal::new(
-                RefusalKind::RefusedPlace,
-                format!("{}: {why}", super::shown(uri)),
-            )
-        })
+    if cfg!(windows) {
+        Ok(PathBuf::from(format!(
+            "\\\\{host}{}",
+            path.replace('/', "\\")
+        )))
+    } else {
+        Err(bad("a file on another computer is not read"))
+    }
 }
 
 fn io_refusal(uri: &str, error: &std::io::Error) -> Refusal {

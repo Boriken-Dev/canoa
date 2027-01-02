@@ -182,10 +182,9 @@ fn source_shown(source: &Source) -> String {
 
 /// A file name for the URL's file: the last segment of its path, which is kept as a name only when it is a plain one.
 fn file_name_of(url: &str) -> Result<String, (i32, String)> {
-    let name = guamo::Uri::parse(url)
+    let name = guamo::ConnectionString::parse(url, &guamo::Standard)
         .ok()
-        .filter(|uri| !uri.path().ends_with('/'))
-        .and_then(|uri| uri.name().map(|part| part.as_str().to_owned()))
+        .and_then(|url| url.path_as_written().rsplit('/').next().map(str::to_owned))
         .unwrap_or_default();
     let plain = !name.is_empty()
         && name.len() <= 128

@@ -50,7 +50,8 @@ impl Nearby {
     #[must_use]
     pub fn is_at(&self, address: &str) -> bool {
         let address = address.trim();
-        let candidate = if guamo::scheme_of(address).is_some() {
+        // `desk:7722` names a machine and its port, not a scheme.
+        let candidate = if address.contains("://") {
             std::borrow::Cow::Borrowed(address)
         } else {
             std::borrow::Cow::Owned(format!("tcp://{address}"))
@@ -159,6 +160,7 @@ mod tests {
             "wss://192.0.2.7:7722/vaults",
             "tcp://[2001:db8:0::7]:7722",
             "tcp://desk:7722",
+            "desk:7722",
             "tcp://DESK.example.org:7722",
         ] {
             assert!(near.is_at(here), "{here}");

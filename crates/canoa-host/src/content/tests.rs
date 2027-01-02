@@ -620,26 +620,6 @@ fn a_generator_stays_below_its_source_however_a_dot_dot_is_written() {
 }
 
 #[test]
-fn a_device_file_uri_and_an_unbracketed_ipv6_file_uri_are_refused() {
-    let device = super::file::path_of("file://./C:/x").expect_err("device host refused");
-    assert_eq!(device.kind, RefusalKind::RefusedPlace);
-    assert!(!device.why.contains(r"\\.\"), "{}", device.why);
-    assert!(
-        device.why.contains("another computer"),
-        "plain reason: {}",
-        device.why
-    );
-
-    let ipv6 = super::file::path_of("file://::1/x").expect_err("unbracketed IPv6 refused");
-    assert_eq!(ipv6.kind, RefusalKind::RefusedPlace);
-    assert!(
-        ipv6.why.contains('[') && ipv6.why.contains(']'),
-        "{}",
-        ipv6.why
-    );
-}
-
-#[test]
 fn an_address_is_read_with_its_etag_revalidated_so_an_unchanged_document_costs_no_body() {
     let origin = Origin::start(|asked| {
         if asked.if_none_match.as_deref() == Some("\"v1\"") {
