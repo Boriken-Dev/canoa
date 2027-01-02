@@ -13,13 +13,102 @@
 use canoa::brand::CONFIG_FILE;
 use std::time::Duration;
 
+use coqui_acp_api::guatiao::FromValue;
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use url::Url;
 
-use super::{Control, REFUSED, bad, text_param};
+use super::{Control, REFUSED, bad};
 
-type Outcome = Result<Value, (i32, String)>;
+type Refused = (i32, String);
+
+/// What `skill/search` takes.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(super) struct SkillSearchParams {
+    query: Option<String>,
+    limit: Option<u64>,
+}
+
+/// One raw item from the third-party skills directory's response.
+#[derive(Deserialize)]
+struct DirectoryResponse {
+    skills: Vec<MaybeEntry>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum MaybeEntry {
+    Entry(DirectoryEntry),
+    Other(serde::de::IgnoredAny),
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum TextField {
+    Text(String),
+    Other(serde::de::IgnoredAny),
+}
+
+impl TextField {
+    fn as_str(&self) -> Option<&str> {
+        match self {
+            Self::Text(text) => Some(text.as_str()),
+            Self::Other(_) => None,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum CountField {
+    Count(u64),
+    Other(serde::de::IgnoredAny),
+}
+
+impl CountField {
+    fn as_u64(&self) -> Option<u64> {
+        match self {
+            Self::Count(count) => Some(*count),
+            Self::Other(_) => None,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct DirectoryEntry {
+    #[serde(default)]
+    id: Option<TextField>,
+    #[serde(default)]
+    source: Option<TextField>,
+    #[serde(default, rename = "skillId")]
+    skill_id: Option<TextField>,
+    #[serde(default)]
+    name: Option<TextField>,
+    #[serde(default)]
+    installs: Option<CountField>,
+}
+
+/// One result of `skill/search`.
+#[derive(Debug, Serialize)]
+struct SkillRow {
+    id: String,
+    source: String,
+    #[serde(rename = "skillId")]
+    skill_id: String,
+    name: String,
+    installs: u64,
+}
+
+/// `skill/search`.
+#[derive(Debug, Serialize)]
+pub(super) struct SkillSearchReply {
+    from: String,
+    skills: Vec<SkillRow>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    warning: Option<String>,
+}
 
 /// The directory `skills_search = true` names.
 pub(crate) const DEFAULT_BASE: &str = "https://skills.sh";
@@ -79,8 +168,8 @@ fn directory_base(address: &str) -> Result<String, (i32, String)> {
 }
 
 /// A line of text from the directory: not empty, not long, no control character.
-fn line(value: Option<&Value>) -> Option<&str> {
-    value.and_then(Value::as_str).filter(|text| {
+fn line(text: Option<&str>) -> Option<&str> {
+    text.filter(|text| {
         !text.is_empty() && text.chars().count() <= MAX_TEXT && !text.chars().any(char::is_control)
     })
 }
@@ -101,33 +190,44 @@ fn repository(text: &str) -> bool {
 
 /// The results of an answer, each with only the members the page reads. One that lacks its repository or its skill, or whose
 /// repository is not an `owner/repo` or whose skill is not a plain name, is left out.
-fn clean_results(answer: &Value, limit: usize) -> Option<Vec<Value>> {
-    let listed = answer.get("skills")?.as_array()?;
-    Some(
-        listed
-            .iter()
-            .filter_map(|each| {
-                let source = line(each.get("source")).filter(|source| repository(source))?;
-                let skill = line(each.get("skillId"))?;
-                let name = line(each.get("name")).unwrap_or(skill);
-                if !skill
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-                    || skill.starts_with(['.', '-'])
-                {
-                    return None;
-                }
-                Some(json!({
-                    "id": line(each.get("id")).map_or_else(|| format!("{source}/{skill}"), str::to_owned),
-                    "source": source,
-                    "skillId": skill,
-                    "name": name,
-                    "installs": each.get("installs").and_then(Value::as_u64).unwrap_or(0),
-                }))
+fn clean_results(answer: DirectoryResponse, limit: usize) -> Vec<SkillRow> {
+    answer
+        .skills
+        .into_iter()
+        .filter_map(|each| {
+            let MaybeEntry::Entry(each) = each else {
+                return None;
+            };
+            let source = line(each.source.as_ref().and_then(TextField::as_str))
+                .filter(|source| repository(source))?
+                .to_owned();
+            let skill = line(each.skill_id.as_ref().and_then(TextField::as_str))?.to_owned();
+            let name = line(each.name.as_ref().and_then(TextField::as_str))
+                .unwrap_or(&skill)
+                .to_owned();
+            if !skill
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+                || skill.starts_with(['.', '-'])
+            {
+                return None;
+            }
+            let id = line(each.id.as_ref().and_then(TextField::as_str))
+                .map_or_else(|| format!("{source}/{skill}"), str::to_owned);
+            Some(SkillRow {
+                id,
+                source,
+                skill_id: skill,
+                name,
+                installs: each
+                    .installs
+                    .as_ref()
+                    .and_then(CountField::as_u64)
+                    .unwrap_or(0),
             })
-            .take(limit)
-            .collect(),
-    )
+        })
+        .take(limit)
+        .collect()
 }
 
 impl Control {
@@ -135,8 +235,13 @@ impl Control {
     /// whose names match `query` (two characters at least), as the directory `[store] skills_search` names lists them, most
     /// installed first. Refused while that key is absent or false. `source` is the repository the skill lives in, as
     /// `owner/repo`. `warning` is there when the directory is plain http beyond this computer.
-    pub(super) fn skill_search(&self, params: &Value) -> Outcome {
-        let query = text_param(params, "query")?
+    pub(super) fn skill_search(
+        &self,
+        asked: SkillSearchParams,
+    ) -> Result<SkillSearchReply, Refused> {
+        let query = asked
+            .query
+            .as_deref()
             .ok_or_else(|| bad("query is needed"))?
             .trim();
         if !QUERY_CHARS.contains(&query.chars().count()) || query.chars().any(char::is_control) {
@@ -144,12 +249,14 @@ impl Control {
                 "query is 2 to 128 characters of text, with no control character",
             ));
         }
-        let limit = match params.get("limit") {
-            None | Some(Value::Null) => DEFAULT_LIMIT,
-            Some(value) => value
-                .as_u64()
-                .filter(|limit| (1..=MAX_LIMIT).contains(limit))
-                .ok_or_else(|| bad(&format!("limit is a whole number from 1 to {MAX_LIMIT}")))?,
+        let limit = match asked.limit {
+            None => DEFAULT_LIMIT,
+            Some(limit) if (1..=MAX_LIMIT).contains(&limit) => limit,
+            Some(_) => {
+                return Err(bad(&format!(
+                    "limit is a whole number from 1 to {MAX_LIMIT}"
+                )));
+            }
         };
         let store = self.files.effective_store();
         let base = search_base(&store)?;
@@ -168,24 +275,24 @@ impl Control {
         let body = self
             .registry
             .read(&url, "skills search", SEARCH_TIME, MAX_SEARCH_BYTES)?;
-        let skills = serde_json::from_slice::<Value>(&body)
+        let skills = serde_json::from_slice::<DirectoryResponse>(&body)
             .ok()
-            .and_then(|answer| clean_results(&answer, usize::try_from(limit).unwrap_or(1)))
+            .map(|answer| clean_results(answer, usize::try_from(limit).unwrap_or(1)))
             .ok_or_else(|| {
                 (
                     REFUSED,
                     "The skills search gave an answer Canoa cannot read".to_owned(),
                 )
             })?;
-        let mut answer = json!({"from": base, "skills": skills});
         let notes: Vec<&str> = said
             .iter()
             .filter_map(canoa::policy::Verdict::text)
             .collect();
-        if !notes.is_empty() {
-            answer["warning"] = Value::String(notes.join("; "));
-        }
-        Ok(answer)
+        Ok(SkillSearchReply {
+            from: base,
+            skills,
+            warning: (!notes.is_empty()).then(|| notes.join("; ")),
+        })
     }
 }
 

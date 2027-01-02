@@ -5,37 +5,69 @@
 //! provider the file's name, type, size and bytes, and answers what the provider drew.
 
 use canoa::file_viewer::ViewRequest;
+use coqui_acp_api::guatiao::FromValue;
+use serde::Serialize;
 use serde_json::{Value, json};
 
-use super::{Files, NOT_FOUND, REFUSED, bad, text_param};
-use crate::file_viewers::{Drawn, ViewerCatalog};
+use super::{Files, NOT_FOUND, REFUSED, bad};
+use crate::file_viewers::{Drawn, ViewerCatalog, ViewersList};
 
-type Outcome = Result<Value, (i32, String)>;
+type Refused = (i32, String);
 
 /// The most bytes of a file one render gives a viewer. The file is read in the pages `fs/read` answers; a file longer than this is
 /// handed over cut, and the request says so (`truncated`), since the bytes go in one request to a provider that may be a script.
 pub const MAX_VIEW_BYTES: u64 = 8 * 1024 * 1024;
 
+/// What `file_viewers/render` takes.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(crate) struct RenderParams {
+    id: Option<String>,
+    path: Option<String>,
+    section: Option<String>,
+}
+
+/// `file_viewers/render`.
+#[derive(Debug, Serialize)]
+#[serde(tag = "shows", rename_all = "snake_case")]
+pub(crate) enum Rendered {
+    Surface { id: String, messages: Value },
+    Page { id: String, document: String },
+}
+
 /// `{"viewers": [...]}`, see [`ViewerCatalog::list`].
-pub(crate) fn list(catalog: &ViewerCatalog) -> Value {
+pub(crate) fn list(catalog: &ViewerCatalog) -> ViewersList {
     catalog.list()
 }
 
 /// `{"id", "shows", "messages"}` for a surface (the A2UI messages the viewer answered) or `{"id", "shows", "document"}` for a page
 /// (the HTML document, sealed): what the viewer `id` draws of the file at `path`, opened at `section` when the viewer opens sections.
-pub(crate) fn render(catalog: &ViewerCatalog, files: &Files, params: &Value) -> Outcome {
-    let id =
-        text_param(params, "id")?.ok_or_else(|| bad("id is needed: the viewer to draw with"))?;
-    let path =
-        text_param(params, "path")?.ok_or_else(|| bad("path is needed: the file to draw"))?;
-    let section = text_param(params, "section")?.map(str::to_owned);
+pub(crate) fn render(
+    catalog: &ViewerCatalog,
+    files: &Files,
+    asked: RenderParams,
+) -> Result<Rendered, Refused> {
+    let id = asked
+        .id
+        .as_deref()
+        .ok_or_else(|| bad("id is needed: the viewer to draw with"))?;
+    let path = asked
+        .path
+        .as_deref()
+        .ok_or_else(|| bad("path is needed: the file to draw"))?;
     if !catalog.has(id) {
         return Err((NOT_FOUND, format!("this host has no file viewer {id}")));
     }
-    let request = read_for(files, path, section)?;
+    let request = read_for(files, path, asked.section)?;
     match catalog.render(id, request).map_err(|why| (REFUSED, why))? {
-        Drawn::Surface(messages) => Ok(json!({"id": id, "shows": "surface", "messages": messages})),
-        Drawn::Page(document) => Ok(json!({"id": id, "shows": "page", "document": document})),
+        Drawn::Surface(messages) => Ok(Rendered::Surface {
+            id: id.to_owned(),
+            messages,
+        }),
+        Drawn::Page(document) => Ok(Rendered::Page {
+            id: id.to_owned(),
+            document,
+        }),
     }
 }
 

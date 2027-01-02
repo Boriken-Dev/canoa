@@ -18,7 +18,7 @@ use coqui_acp_env::Part;
 use serde::Serialize;
 use serde_json::Value;
 
-use super::params::{Refusal, read, reply};
+use super::params::Refusal;
 use super::typed_wire::Settings;
 use super::{BAD_PARAMS, NOT_FOUND, REFUSED};
 use crate::config::{Config, EnvironmentConfig};
@@ -27,21 +27,21 @@ use crate::environments::{Environments, HERE};
 /// What `environments/set` takes.
 #[derive(FromValue, Debug)]
 #[map(crate = ::coqui_acp_api::guatiao)]
-struct SetParams {
+pub(super) struct SetParams {
     /// The environment to make or change.
-    name: String,
+    pub name: String,
     /// The provider of the `environment` kind that makes it.
-    kind: String,
+    pub kind: String,
     /// The provider's own settings, which it judges before anything is written.
-    settings: Option<BTreeMap<String, Given>>,
+    pub settings: Option<BTreeMap<String, Given>>,
 }
 
 /// What `environments/remove` takes.
 #[derive(FromValue, Debug)]
 #[map(crate = ::coqui_acp_api::guatiao)]
-struct NameParams {
+pub(super) struct NameParams {
     /// The environment.
-    name: String,
+    pub name: String,
 }
 
 /// One environment of `environments/list`.
@@ -89,7 +89,7 @@ struct ApprovalRow {
 
 /// `environments/list`.
 #[derive(Debug, Serialize)]
-struct Listed {
+pub(super) struct Listed {
     environments: Vec<Row>,
 }
 
@@ -106,13 +106,13 @@ struct OfferRow {
 
 /// `environments/offers`.
 #[derive(Debug, Serialize)]
-struct Offers {
+pub(super) struct Offers {
     offers: Vec<OfferRow>,
 }
 
 /// `environments/set`.
 #[derive(Debug, Serialize)]
-struct SetAnswer {
+pub(super) struct SetAnswer {
     name: String,
     kind: String,
     restart: bool,
@@ -120,7 +120,7 @@ struct SetAnswer {
 
 /// `environments/remove`.
 #[derive(Debug, Serialize)]
-struct Removed {
+pub(super) struct Removed {
     removed: bool,
     restart: bool,
 }
@@ -217,12 +217,11 @@ fn row_of(
 /// waiting for its operator to approve this host or is down, what it offers, and the agents that run in it. `serving` is the
 /// environments the running host was started with, which says which of them it serves. Each is asked at once, so a slow one does not
 /// hold up the others.
-// typed-boundary: free-form the control channel's reply, written from a derived struct by `reply`; the params are read through `read`
 pub(super) fn list(
     environments: &Arc<Environments>,
     serving: Option<&Environments>,
     config: &Config,
-) -> Value {
+) -> Listed {
     let names = environments.names();
     let serving = serving.map(Environments::names);
     let rows = std::thread::scope(|scope| {
@@ -241,13 +240,12 @@ pub(super) fn list(
             .filter_map(|each| each.join().ok())
             .collect()
     });
-    reply(&Listed { environments: rows })
+    Listed { environments: rows }
 }
 
 /// `environments/offers` `{}`: the kinds of environment the loaded libraries offer, each with its settings' schema and form.
-// typed-boundary: free-form the control channel's reply, written from a derived struct by `reply`; the params are read through `read`
-pub(super) fn offers(environments: &Environments) -> Value {
-    reply(&Offers {
+pub(super) fn offers(environments: &Environments) -> Offers {
+    Offers {
         offers: environments
             .kinds()
             .into_iter()
@@ -259,7 +257,7 @@ pub(super) fn offers(environments: &Environments) -> Value {
                 form: kind.form,
             })
             .collect(),
-    })
+    }
 }
 
 fn write(store: &dyn ConfigStore, ops: Vec<Op>) -> Result<(), Refusal> {
@@ -269,16 +267,15 @@ fn write(store: &dyn ConfigStore, ops: Vec<Op>) -> Result<(), Refusal> {
         .map_err(|error| (REFUSED, error.to_string()))
 }
 
-/// Whether `params` of `environments/set` would change an environment that names a saved secret.
+/// Whether `asked` of `environments/set` would change an environment that names a saved secret.
 // typed-boundary: free-form the environment's settings are its provider's
-pub(super) fn check_named(config: &Config, params: &Value) -> Result<(), Refusal> {
-    let held = params["name"]
-        .as_str()
-        .and_then(|name| config.environments.get(name));
+pub(super) fn check_named(config: &Config, asked: &SetParams) -> Result<(), Refusal> {
+    let held = config.environments.get(&asked.name);
     let before = held.map_or(Value::Null, |environment| {
         serde_json::json!({"kind": environment.kind, "settings": environment.settings.to_json()})
     });
-    let after = serde_json::json!({"kind": params["kind"], "settings": params["settings"]});
+    let settings = Settings::given(asked.settings.as_ref())?.0;
+    let after = serde_json::json!({"kind": asked.kind, "settings": Value::Object(settings)});
     canoa::destination::check_named(&before, &after).map_err(|why| (REFUSED, why.wire()))
 }
 
@@ -286,18 +283,17 @@ pub(super) fn check_named(config: &Config, params: &Value) -> Result<(), Refusal
 /// replaced, and the keys that are not its provider's (the limits its tools are held to, where its library is) stay. The provider
 /// judges the settings first, without reaching the environment, and one it finds wrong is refused with its words. The host reads its
 /// environments when it starts.
-// typed-boundary: free-form the control channel's reply, written from a derived struct by `reply`; the params are read through `read`
 pub(super) fn set(
     environments: &Environments,
     store: &dyn ConfigStore,
     config: &Config,
-    params: &Value,
-) -> Result<Value, Refusal> {
+    asked: SetParams,
+) -> Result<SetAnswer, Refusal> {
     let SetParams {
         name,
         kind,
         settings,
-    } = read("environments/set", params)?;
+    } = asked;
     if let Some(why) = canoa::config_store::id_problem(&name) {
         return Err((BAD_PARAMS, why));
     }
@@ -340,21 +336,20 @@ pub(super) fn set(
             .map(|(key, value)| Op::set(at(key), value_of(value))),
     );
     write(store, ops)?;
-    Ok(reply(&SetAnswer {
+    Ok(SetAnswer {
         name,
         kind,
         restart: true,
-    }))
+    })
 }
 
 /// `environments/remove` `{"name"}`: refused while an agent entry runs in it, saying which.
-// typed-boundary: free-form the control channel's reply, written from a derived struct by `reply`; the params are read through `read`
 pub(super) fn remove(
     store: &dyn ConfigStore,
     config: &Config,
-    params: &Value,
-) -> Result<Value, Refusal> {
-    let NameParams { name } = read("environments/remove", params)?;
+    asked: NameParams,
+) -> Result<Removed, Refusal> {
+    let NameParams { name } = asked;
     if name == HERE {
         return Err((
             REFUSED,
@@ -371,8 +366,8 @@ pub(super) fn remove(
         store,
         vec![Op::remove(["host", "environments", name.as_str()])],
     )?;
-    Ok(reply(&Removed {
+    Ok(Removed {
         removed: true,
         restart: true,
-    }))
+    })
 }

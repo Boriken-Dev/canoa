@@ -11,12 +11,32 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use batey_net::network::Network;
+use coqui_acp_api::guatiao::FromValue;
 use data_encoding::BASE64;
-use serde_json::{Value, json};
+use serde::Serialize;
 
-use super::{REFUSED, bad, text_param};
+use super::{REFUSED, bad};
 
-type Outcome = Result<Value, (i32, String)>;
+type Refused = (i32, String);
+
+/// What `network/fetch` takes.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(crate) struct FetchParams {
+    url: Option<String>,
+    method: Option<String>,
+    headers: Option<Vec<Vec<String>>>,
+    body: Option<String>,
+    seconds: Option<u64>,
+}
+
+/// `network/fetch`.
+#[derive(Debug, Serialize)]
+pub(crate) struct FetchReply {
+    status: u16,
+    headers: Vec<[String; 2]>,
+    body: String,
+}
 
 /// The most bytes of a reply's body that are returned.
 pub(crate) const MAX_REPLY_BYTES: u64 = 16 * 1024 * 1024;
@@ -49,24 +69,22 @@ impl Fetch {
 
     /// `network/fetch` `{"url", "method"?, "headers"?: [[name, value]], "body"?: base64, "seconds"?}` ->
     /// `{"status", "headers": [[name, value]], "body": base64}`. Any status is an answer; only a request that got none is refused.
-    pub(crate) fn run(&self, params: &Value) -> Outcome {
-        let url = text_param(params, "url")?.ok_or_else(|| bad("url is needed"))?;
+    pub(crate) fn run(&self, asked: FetchParams) -> Result<FetchReply, Refused> {
+        let url = asked.url.as_deref().ok_or_else(|| bad("url is needed"))?;
         let scheme = url.split_once("://").map(|(scheme, _)| scheme);
         if !matches!(scheme, Some(s) if s.eq_ignore_ascii_case("http") || s.eq_ignore_ascii_case("https"))
         {
             return Err(bad("url is http or https"));
         }
-        let method = text_param(params, "method")?.unwrap_or("GET");
+        let method = asked.method.as_deref().unwrap_or("GET");
         let method = ureq::http::Method::from_bytes(method.to_ascii_uppercase().as_bytes())
             .map_err(|_| bad("method is an HTTP method"))?;
-        let seconds = match params.get("seconds") {
-            None | Some(Value::Null) => DEFAULT_SECONDS,
-            Some(value) => value
-                .as_u64()
-                .filter(|seconds| *seconds >= 1)
-                .ok_or_else(|| bad("seconds is a whole number, at least 1"))?,
+        let seconds = match asked.seconds {
+            None => DEFAULT_SECONDS,
+            Some(seconds) if seconds >= 1 => seconds,
+            Some(_) => return Err(bad("seconds is a whole number, at least 1")),
         };
-        let body = match text_param(params, "body")? {
+        let body = match asked.body.as_deref() {
             None => Vec::new(),
             Some(text) => BASE64
                 .decode(text.as_bytes())
@@ -77,18 +95,12 @@ impl Fetch {
         }
 
         let mut request = ureq::http::Request::builder().method(method).uri(url);
-        if let Some(headers) = params.get("headers") {
-            let pairs = headers
-                .as_array()
-                .ok_or_else(|| bad("headers is a list of [name, value]"))?;
+        if let Some(pairs) = asked.headers {
             for pair in pairs {
-                let (Some(name), Some(value)) = (
-                    pair.get(0).and_then(Value::as_str),
-                    pair.get(1).and_then(Value::as_str),
-                ) else {
+                let [name, value] = pair.as_slice() else {
                     return Err(bad("headers is a list of [name, value]"));
                 };
-                request = request.header(name, value);
+                request = request.header(name.as_str(), value.as_str());
             }
         }
         let request = request
@@ -107,14 +119,14 @@ impl Fetch {
             .run(request)
             .map_err(|error| (REFUSED, format!("The request got no answer: {error}")))?;
         let status = response.status().as_u16();
-        let headers: Vec<Value> = response
+        let headers = response
             .headers()
             .iter()
             .filter_map(|(name, value)| {
                 value
                     .to_str()
                     .ok()
-                    .map(|value| json!([name.as_str(), value]))
+                    .map(|value| [name.as_str().to_owned(), value.to_owned()])
             })
             .collect();
         let mut body = Vec::new();
@@ -135,6 +147,10 @@ impl Fetch {
                 "The answer is larger than the host passes on".to_owned(),
             ));
         }
-        Ok(json!({"status": status, "headers": headers, "body": BASE64.encode(&body)}))
+        Ok(FetchReply {
+            status,
+            headers,
+            body: BASE64.encode(&body),
+        })
     }
 }

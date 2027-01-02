@@ -13,12 +13,33 @@ use canoa::file_viewer::{
     FileViewer, MAX_RENDER_BYTES, Shows, ViewRequest, ViewerInfo, sealed_page,
 };
 use coqui_acp_api::guatiao::library::{ProviderError, Registry};
-use serde_json::{Value, json};
+use serde::Serialize;
+use serde_json::Value;
 
 use crate::config::Config;
 
 #[cfg(test)]
 pub(crate) mod standin;
+
+/// One viewer of `file_viewers/list`.
+#[derive(Debug, Serialize)]
+pub(crate) struct ViewerRow {
+    id: String,
+    title: String,
+    help: Option<String>,
+    mime_types: Vec<String>,
+    extensions: Vec<String>,
+    priority: i32,
+    opens_sections: bool,
+    shows: &'static str,
+    origin: String,
+}
+
+/// `file_viewers/list`.
+#[derive(Debug, Serialize)]
+pub(crate) struct ViewersList {
+    viewers: Vec<ViewerRow>,
+}
 
 /// What a viewer drew: the A2UI messages of a surface, or the sealed document of a page.
 #[derive(Debug, PartialEq)]
@@ -134,22 +155,29 @@ impl ViewerCatalog {
 
     /// The viewers as `file_viewers/list` answers: each with its `id`, `title`, `help`, `mime_types`, `extensions`, `priority`,
     /// `shows` (`surface` or `page`), `opens_sections` and `origin` (the name of the entry or extension that loads it).
-    pub(crate) fn list(&self) -> Value {
-        let viewers: Vec<Value> = self
+    pub(crate) fn list(&self) -> ViewersList {
+        let viewers = self
             .entries
             .iter()
             .map(|entry| {
                 let info = &entry.info;
-                json!({
-                    "id": info.id, "title": info.title, "help": info.help,
-                    "mime_types": info.mime_types, "extensions": info.extensions,
-                    "priority": info.priority, "opens_sections": info.opens_sections,
-                    "shows": match info.shows { Shows::Surface => "surface", Shows::Page => "page" },
-                    "origin": entry.origin,
-                })
+                ViewerRow {
+                    id: info.id.clone(),
+                    title: info.title.clone(),
+                    help: info.help.clone(),
+                    mime_types: info.mime_types.clone(),
+                    extensions: info.extensions.clone(),
+                    priority: info.priority,
+                    opens_sections: info.opens_sections,
+                    shows: match info.shows {
+                        Shows::Surface => "surface",
+                        Shows::Page => "page",
+                    },
+                    origin: entry.origin.clone(),
+                }
             })
             .collect();
-        json!({ "viewers": viewers })
+        ViewersList { viewers }
     }
 
     /// Whether the catalog has a viewer `id`.

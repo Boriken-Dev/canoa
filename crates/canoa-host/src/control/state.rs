@@ -15,11 +15,70 @@ use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use serde_json::{Value, json};
+use coqui_acp_api::guatiao::FromValue;
+use serde::Serialize;
 
-use super::{NOT_FOUND, REFUSED, bad, private_dir, text_param};
+use super::{NOT_FOUND, REFUSED, bad, private_dir};
 
-type Outcome = Result<Value, (i32, String)>;
+type Refused = (i32, String);
+
+/// What `state/get` takes.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(crate) struct GetParams {
+    name: Option<String>,
+    offset: Option<u64>,
+}
+
+/// `state/get`.
+#[derive(Debug, Serialize)]
+pub(crate) struct GotReply {
+    data: String,
+    size: u64,
+    done: bool,
+}
+
+/// What `state/put` takes.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(crate) struct PutParams {
+    name: Option<String>,
+    data: Option<String>,
+    offset: Option<u64>,
+    done: Option<bool>,
+}
+
+/// What `state/append` takes.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(crate) struct AppendParams {
+    name: Option<String>,
+    text: Option<String>,
+}
+
+/// What `state/list` takes.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(crate) struct ListParams {
+    prefix: Option<String>,
+}
+
+/// `state/list`.
+#[derive(Debug, Serialize)]
+pub(crate) struct ListedReply {
+    names: Vec<String>,
+}
+
+/// What `state/remove` takes.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(crate) struct RemoveParams {
+    name: Option<String>,
+}
+
+/// Empty `{}` reply for `state/put`, `state/append`, and `state/remove`.
+#[derive(Debug, Serialize)]
+pub(crate) struct EmptyReply {}
 
 /// The most raw bytes one `state/get` answers or one `state/put` takes.
 pub(crate) const MAX_CHUNK: usize = 512 * 1024;
@@ -54,8 +113,8 @@ impl State {
     }
 
     /// The path of the document `name` names.
-    fn path(&self, params: &Value, key: &str) -> Result<PathBuf, (i32, String)> {
-        let name = text_param(params, key)?.ok_or_else(|| bad(&format!("{key} is needed")))?;
+    fn path(&self, name: Option<&str>, key: &str) -> Result<PathBuf, Refused> {
+        let name = name.ok_or_else(|| bad(&format!("{key} is needed")))?;
         let parts = parts_of(name)?;
         let mut path = self.root()?.to_path_buf();
         path.extend(parts);
@@ -63,29 +122,33 @@ impl State {
     }
 
     /// `state/get {name, offset?}` -> `{data, size, done}`: up to [`MAX_CHUNK`] bytes of the document from `offset`.
-    pub(crate) fn get(&self, params: &Value) -> Outcome {
-        let path = self.path(params, "name")?;
+    pub(crate) fn get(&self, asked: GetParams) -> Result<GotReply, Refused> {
+        let path = self.path(asked.name.as_deref(), "name")?;
         let _one = self.one.lock().unwrap_or_else(PoisonError::into_inner);
         let mut file = fs::File::open(&path)
             .ok()
             .filter(|_| path.is_file())
             .ok_or_else(|| (NOT_FOUND, "no such document".to_owned()))?;
         let size = file.metadata().map_err(refuse)?.len();
-        let offset = params.get("offset").and_then(Value::as_u64).unwrap_or(0);
+        let offset = asked.offset.unwrap_or(0);
         file.seek(SeekFrom::Start(offset)).map_err(refuse)?;
         let mut bytes = Vec::new();
         file.take(MAX_CHUNK as u64)
             .read_to_end(&mut bytes)
             .map_err(refuse)?;
         let done = offset.saturating_add(bytes.len() as u64) >= size;
-        Ok(json!({"data": data_encoding::BASE64.encode(&bytes), "size": size, "done": done}))
+        Ok(GotReply {
+            data: data_encoding::BASE64.encode(&bytes),
+            size,
+            done,
+        })
     }
 
     /// `state/put {name, data, offset?, done?}`: a document written whole, or in chunks (`done: false` until the last; a chunk
     /// after the first names the `offset` the document stands at). The old document stays until the new one is whole.
-    pub(crate) fn put(&self, params: &Value) -> Outcome {
-        let path = self.path(params, "name")?;
-        let data = text_param(params, "data")?.ok_or_else(|| bad("data is needed"))?;
+    pub(crate) fn put(&self, asked: PutParams) -> Result<EmptyReply, Refused> {
+        let path = self.path(asked.name.as_deref(), "name")?;
+        let data = asked.data.as_deref().ok_or_else(|| bad("data is needed"))?;
         if data.len() > MAX_CHUNK / 3 * 4 + 8 {
             return Err(refused_chunk());
         }
@@ -95,8 +158,8 @@ impl State {
         if bytes.len() > MAX_CHUNK {
             return Err(refused_chunk());
         }
-        let done = params.get("done") != Some(&Value::Bool(false));
-        let offset = params.get("offset").and_then(Value::as_u64).unwrap_or(0);
+        let done = asked.done != Some(false);
+        let offset = asked.offset.unwrap_or(0);
         let _one = self.one.lock().unwrap_or_else(PoisonError::into_inner);
         let part = beside(&path, PART);
         if let Some(parent) = path.parent() {
@@ -131,20 +194,20 @@ impl State {
         };
         file.write_all(&bytes).map_err(refuse)?;
         if !done {
-            return Ok(json!({}));
+            return Ok(EmptyReply {});
         }
         file.sync_all().map_err(refuse)?;
         drop(file);
         // The pieces arrive over several requests, so the file beside is kept between them and is moved whole at the last: it
         // cannot be one `replace::write_file`.
         fs::rename(&part, &path).map_err(refuse)?;
-        Ok(json!({}))
+        Ok(EmptyReply {})
     }
 
     /// `state/append {name, text}`: a line added to a document that only grows (the permission rules' log).
-    pub(crate) fn append(&self, params: &Value) -> Outcome {
-        let path = self.path(params, "name")?;
-        let text = text_param(params, "text")?.ok_or_else(|| bad("text is needed"))?;
+    pub(crate) fn append(&self, asked: AppendParams) -> Result<EmptyReply, Refused> {
+        let path = self.path(asked.name.as_deref(), "name")?;
+        let text = asked.text.as_deref().ok_or_else(|| bad("text is needed"))?;
         if text.len() > MAX_CHUNK {
             return Err(refused_chunk());
         }
@@ -165,14 +228,18 @@ impl State {
             .map_err(refuse)?;
         file.write_all(text.as_bytes()).map_err(refuse)?;
         file.sync_all().map_err(refuse)?;
-        Ok(json!({}))
+        Ok(EmptyReply {})
     }
 
     /// `state/list {prefix?}` -> `{names}`: the documents under `prefix` (a name of folders), their names whole, sorted.
-    pub(crate) fn list(&self, params: &Value) -> Outcome {
+    pub(crate) fn list(&self, asked: ListParams) -> Result<ListedReply, Refused> {
         let root = self.root()?;
-        let base = if text_param(params, "prefix")?.is_some_and(|prefix| !prefix.is_empty()) {
-            self.path(params, "prefix")?
+        let base = if asked
+            .prefix
+            .as_deref()
+            .is_some_and(|prefix| !prefix.is_empty())
+        {
+            self.path(asked.prefix.as_deref(), "prefix")?
         } else {
             root.to_path_buf()
         };
@@ -181,12 +248,12 @@ impl State {
         walk(root, &base, &mut names);
         names.sort();
         names.truncate(MAX_LIST);
-        Ok(json!({"names": names}))
+        Ok(ListedReply { names })
     }
 
     /// `state/remove {name}`: a document, or a folder of them. Nothing there is not a failure.
-    pub(crate) fn remove(&self, params: &Value) -> Outcome {
-        let path = self.path(params, "name")?;
+    pub(crate) fn remove(&self, asked: RemoveParams) -> Result<EmptyReply, Refused> {
+        let path = self.path(asked.name.as_deref(), "name")?;
         let _one = self.one.lock().unwrap_or_else(PoisonError::into_inner);
         let outcome = if path.is_dir() {
             fs::remove_dir_all(&path)
@@ -194,8 +261,8 @@ impl State {
             fs::remove_file(&path)
         };
         match outcome {
-            Ok(()) => Ok(json!({})),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(json!({})),
+            Ok(()) => Ok(EmptyReply {}),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(EmptyReply {}),
             Err(error) => Err(refuse(error)),
         }
     }

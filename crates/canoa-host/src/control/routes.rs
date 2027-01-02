@@ -14,17 +14,12 @@ use serde_json::Value;
 
 use crate::worktree::Worktrees;
 
-use super::overlays::rows::{
-    ApplyParams, CatalogReadParams, CatalogRemoveParams, CheckParams, FetchParams, InstalledParams,
-    NameParams, SaveParams, SkillNameParams, SkillSourceParams, TokenParams, UpdatesParams,
-};
-use super::params::{read, reply};
+use super::params::read;
 use super::typed_wire::Typed;
 
 use super::{
     BAD_PARAMS, Caller, Control, DENIED, Grant, NOT_FOUND, REFUSED, allow, assist_voice, bad,
-    choices, discover, error_line, file_viewers, files, hosting, kb_offers, looks, notify,
-    panel_tabs, profile_items, providers, registry, settings_sections, speech_offers, usage_read,
+    error_line, files, hosting, notify, providers, registry, settings_sections, speech_offers,
 };
 
 /// `[notifications]`, read for where each notifier's code comes from.
@@ -35,33 +30,6 @@ struct NotifierOrigins {
 }
 
 impl Control {
-    pub(super) fn r_ledger_list(
-        &self,
-        caller: &Caller,
-        _: &str,
-        params: &Value,
-    ) -> Result<Value, (i32, String)> {
-        self.list(caller, params)
-    }
-
-    pub(super) fn r_running_sessions(
-        &self,
-        caller: &Caller,
-        _: &str,
-        _: &Value,
-    ) -> Result<Value, (i32, String)> {
-        self.running_sessions(caller)
-    }
-
-    pub(super) fn r_session_activity(
-        &self,
-        caller: &Caller,
-        _: &str,
-        params: &Value,
-    ) -> Result<Value, (i32, String)> {
-        self.session_activity(caller, params)
-    }
-
     pub(super) fn r_session_watch(
         &self,
         caller: &Caller,
@@ -69,51 +37,6 @@ impl Control {
         params: &Value,
     ) -> Result<Value, (i32, String)> {
         self.session_watch(caller, params)
-    }
-
-    pub(super) fn r_ledger_put(
-        &self,
-        caller: &Caller,
-        _: &str,
-        params: &Value,
-    ) -> Result<Value, (i32, String)> {
-        self.put(caller, params)
-    }
-
-    pub(super) fn r_ledger_remove(
-        &self,
-        caller: &Caller,
-        _: &str,
-        params: &Value,
-    ) -> Result<Value, (i32, String)> {
-        self.remove(caller, params)
-    }
-
-    pub(super) fn r_ledger_clear(
-        &self,
-        caller: &Caller,
-        _: &str,
-        _: &Value,
-    ) -> Result<Value, (i32, String)> {
-        self.clear(caller)
-    }
-
-    pub(super) fn r_forget(
-        &self,
-        caller: &Caller,
-        _: &str,
-        _: &Value,
-    ) -> Result<Value, (i32, String)> {
-        self.forget(caller)
-    }
-
-    pub(super) fn r_grants(
-        &self,
-        caller: &Caller,
-        _: &str,
-        _: &Value,
-    ) -> Result<Value, (i32, String)> {
-        Ok(caller.grants_json())
     }
 
     pub(super) fn r_fs_write(
@@ -132,21 +55,6 @@ impl Control {
         params: &Value,
     ) -> Result<Value, (i32, String)> {
         self.files.read(params)
-    }
-
-    pub(super) fn r_state(
-        &self,
-        _: &Caller,
-        method: &str,
-        params: &Value,
-    ) -> Result<Value, (i32, String)> {
-        match method {
-            "state/get" => self.state.get(params),
-            "state/put" => self.state.put(params),
-            "state/append" => self.state.append(params),
-            "state/list" => self.state.list(params),
-            _ => self.state.remove(params),
-        }
     }
 
     pub(super) fn r_files(
@@ -353,25 +261,6 @@ impl Control {
         }
     }
 
-    pub(super) fn r_config_view(
-        &self,
-        _: &Caller,
-        method: &str,
-        _: &Value,
-    ) -> Result<Value, (i32, String)> {
-        let config = self.loaded_config()?;
-        Ok(match method {
-            "looks/list" => looks::list(&config),
-            "profile_items/list" => profile_items::list(&config),
-            "panel_tabs/list" => panel_tabs::list(&crate::panel_tabs::TabCatalog::of(&config)),
-            "file_viewers/list" => {
-                file_viewers::list(&crate::file_viewers::ViewerCatalog::of(&config))
-            }
-            "providers/registered" => super::params::reply(&providers::registered(&config)),
-            _ => super::params::reply(&providers::list(&config)),
-        })
-    }
-
     pub(super) fn r_settings_sections(
         &self,
         caller: &Caller,
@@ -464,68 +353,38 @@ impl Control {
         )
     }
 
-    pub(super) fn r_panel_tabs_tail(
-        &self,
-        _: &Caller,
-        _: &str,
-        params: &Value,
-    ) -> Result<Value, (i32, String)> {
-        let config = self.loaded_config()?;
-        panel_tabs::tail(&crate::panel_tabs::TabCatalog::of(&config), params)
-    }
-
-    // typed-boundary: free-form a control method's parameters and answer are the JSON-RPC envelope, read into a struct on the first line
-    pub(super) fn r_panel_tabs_surface(
-        &self,
-        _: &Caller,
-        method: &str,
-        params: &Value,
-    ) -> Result<Value, (i32, String)> {
-        let config = self.loaded_config()?;
-        panel_tabs::surface(&crate::panel_tabs::TabCatalog::of(&config), method, params)
-    }
-
-    pub(super) fn r_file_viewers_render(
-        &self,
-        _: &Caller,
-        _: &str,
-        params: &Value,
-    ) -> Result<Value, (i32, String)> {
-        let config = self.loaded_config()?;
-        file_viewers::render(
-            &crate::file_viewers::ViewerCatalog::of(&config),
-            &self.files,
-            params,
-        )
-    }
-
-    pub(super) fn r_hosting(
-        &self,
-        caller: &Caller,
-        method: &str,
-        params: &Value,
-    ) -> Result<Value, (i32, String)> {
+    pub(super) fn host_keys(&self) -> Result<hosting::KeysReply, (i32, String)> {
         let store = self.keys_store()?;
         let own = self.own_keys();
-        match method {
-            "host/keys" => hosting::keys(store, own.as_ref()),
-            "host/accept" => hosting::accept(caller, store, own.as_ref(), params),
-            "host/own" => hosting::set_own(store, own.as_ref(), params),
-            _ => hosting::revoke(store, own.as_ref(), params),
-        }
+        hosting::keys(store, own.as_ref())
     }
 
-    pub(super) fn r_which(
+    pub(super) fn host_accept(
         &self,
-        _: &Caller,
-        _: &str,
-        params: &Value,
-    ) -> Result<Value, (i32, String)> {
-        registry::which(params, &crate::sources::program_dirs())
+        caller: &Caller,
+        asked: hosting::AcceptParams,
+    ) -> Result<hosting::AcceptedReply, (i32, String)> {
+        let store = self.keys_store()?;
+        let own = self.own_keys();
+        hosting::accept(caller, store, own.as_ref(), asked)
     }
 
-    pub(super) fn r_restart(&self, _: &Caller, _: &str, _: &Value) -> Result<Value, (i32, String)> {
-        self.restart_now()
+    pub(super) fn host_own(
+        &self,
+        asked: hosting::OwnParams,
+    ) -> Result<hosting::OwnReply, (i32, String)> {
+        let store = self.keys_store()?;
+        let own = self.own_keys();
+        hosting::set_own(store, own.as_ref(), asked)
+    }
+
+    pub(super) fn host_revoke(
+        &self,
+        asked: hosting::RevokeParams,
+    ) -> Result<hosting::RemovedReply, (i32, String)> {
+        let store = self.keys_store()?;
+        let own = self.own_keys();
+        hosting::revoke(store, own.as_ref(), asked)
     }
 
     pub(super) fn r_extension_catalogs(
@@ -537,69 +396,6 @@ impl Control {
         self.extension_catalogs(caller, params)
     }
 
-    pub(super) fn r_content_stat(
-        &self,
-        _caller: &Caller,
-        _: &str,
-        params: &Value,
-    ) -> Result<Value, (i32, String)> {
-        self.content_stat(params)
-    }
-
-    pub(super) fn r_content_list(
-        &self,
-        _caller: &Caller,
-        _: &str,
-        params: &Value,
-    ) -> Result<Value, (i32, String)> {
-        self.content_list(params)
-    }
-
-    pub(super) fn r_content_read(
-        &self,
-        _caller: &Caller,
-        _: &str,
-        params: &Value,
-    ) -> Result<Value, (i32, String)> {
-        self.content_read(params)
-    }
-
-    pub(super) fn r_content_resolve(
-        &self,
-        _caller: &Caller,
-        _: &str,
-        params: &Value,
-    ) -> Result<Value, (i32, String)> {
-        self.content_resolve(params)
-    }
-
-    pub(super) fn r_content_cache(
-        &self,
-        _caller: &Caller,
-        _: &str,
-        params: &Value,
-    ) -> Result<Value, (i32, String)> {
-        self.content_cache(params)
-    }
-
-    pub(super) fn r_content_schemes(
-        &self,
-        _caller: &Caller,
-        _: &str,
-        params: &Value,
-    ) -> Result<Value, (i32, String)> {
-        self.content_schemes(params)
-    }
-
-    pub(super) fn r_store_catalogs(
-        &self,
-        caller: &Caller,
-        _: &str,
-        params: &Value,
-    ) -> Result<Value, (i32, String)> {
-        self.store_catalogs(caller, params)
-    }
-
     pub(super) fn r_store_catalog(
         &self,
         caller: &Caller,
@@ -607,24 +403,6 @@ impl Control {
         params: &Value,
     ) -> Result<Value, (i32, String)> {
         self.store_catalog(caller, params)
-    }
-
-    pub(super) fn r_store_catalog_set(
-        &self,
-        caller: &Caller,
-        _: &str,
-        params: &Value,
-    ) -> Result<Value, (i32, String)> {
-        self.store_catalog_set(caller, params)
-    }
-
-    pub(super) fn r_providers_switch(
-        &self,
-        _: &Caller,
-        _: &str,
-        params: &Value,
-    ) -> Result<Value, (i32, String)> {
-        self.providers_switch(params)
     }
 
     pub(super) fn r_extension_act(
@@ -652,133 +430,22 @@ impl Control {
         }
     }
 
-    pub(super) fn r_overlays(
+    pub(super) fn overlay_updates(
         &self,
         caller: &Caller,
-        method: &str,
-        params: &Value,
-    ) -> Result<Value, (i32, String)> {
-        match method {
-            "overlay/installed" => {
-                let asked: InstalledParams = read(method, params)?;
-                Ok(reply(&self.overlays.installed(asked.name.as_deref())?))
-            }
-            "overlay/needs" => {
-                let asked: NameParams = read(method, params)?;
-                Ok(reply(&self.overlays.needs(&asked.name)?))
-            }
-            "overlay/updates" => {
-                let asked: UpdatesParams = read(method, params)?;
-                let refresh = asked.refresh == Some(true);
-                if refresh && !caller.may(super::Grant::OverlayWrite) {
-                    return Err((
-                        super::DENIED,
-                        "refresh asks the sources, which takes the overlay.write grant".to_owned(),
-                    ));
-                }
-                Ok(reply(
-                    &self.overlays.updates(refresh, self.caches.latest.ttl())?,
-                ))
-            }
-            "overlay/prepare" => {
-                let asked: NameParams = read(method, params)?;
-                Ok(reply(&self.overlays.prepare(&asked.name)?))
-            }
-            "overlay/read" => {
-                let asked: TokenParams = read(method, params)?;
-                Ok(reply(&self.overlays.read(caller, &asked.token)?))
-            }
-            "catalog/read" => {
-                let asked: CatalogReadParams = read(method, params)?;
-                Ok(reply(&self.overlays.catalog_read(&asked)?))
-            }
-            "overlay/check" => {
-                let asked: CheckParams = read(method, params)?;
-                Ok(reply(&self.overlays.check_in(
-                    &self.tree_content(),
-                    caller,
-                    &asked,
-                    &|repo| self.may_read_source(caller, repo),
-                )?))
-            }
-            "overlay/apply" => {
-                let asked: ApplyParams = read(method, params)?;
-                Ok(reply(&self.overlays.apply(
-                    caller,
-                    &asked.token,
-                    asked.catalog.as_deref(),
-                )?))
-            }
-            "overlay/remove" => {
-                let asked: NameParams = read(method, params)?;
-                Ok(reply(&self.overlays.remove(&asked.name)?))
-            }
-            "overlay/discard" => {
-                let asked: NameParams = read(method, params)?;
-                Ok(reply(&self.overlays.discard(&asked.name)?))
-            }
-            "catalog/fetch" => {
-                let asked: FetchParams = read(method, params)?;
-                Ok(reply(&self.overlays.catalog_fetch(&asked, &|repo| {
-                    self.may_read_source(caller, repo)
-                })?))
-            }
-            "catalog/remove" => {
-                let asked: CatalogRemoveParams = read(method, params)?;
-                Ok(reply(&self.overlays.catalog_remove(&asked)?))
-            }
-            "skill/list" => Ok(reply(&self.overlays.skill_list()?)),
-            "skill/read" => {
-                let asked: SkillNameParams = read(method, params)?;
-                Ok(reply(&self.overlays.skill_read(&asked.name)?))
-            }
-            "skill/fetch" => {
-                let asked: SkillSourceParams = read(method, params)?;
-                Ok(reply(&self.overlays.skill_fetch_in(
-                    &self.tree_content(),
-                    &asked,
-                    &|repo| self.may_read_source(caller, repo),
-                )?))
-            }
-            "skill/scan" => {
-                let asked: SkillSourceParams = read(method, params)?;
-                Ok(reply(&self.overlays.skill_scan_in(
-                    &self.tree_content(),
-                    &asked,
-                    &|repo| self.may_read_source(caller, repo),
-                )?))
-            }
-            "skill/save" => {
-                let asked: SaveParams = read(method, params)?;
-                Ok(reply(&self.overlays.skill_save(&asked)?))
-            }
-            "skill/remove" => {
-                let asked: SkillNameParams = read(method, params)?;
-                Ok(reply(&self.overlays.skill_remove(&asked.name)?))
-            }
-            "registry/fetch" => self.registry_fetch(caller, params),
-            "skill/search" => self.skill_search(params),
-            "store/read_ahead" => self
-                .overlays
-                .read_ahead(caller, params, &|repo| self.may_read_source(caller, repo)),
-            "store/contents" => self.registry.contents(caller, params),
-            _ => self.registry.put_contents(caller, params),
+        asked: &super::overlays::rows::UpdatesParams,
+    ) -> Result<super::overlays::rows::Updates, (i32, String)> {
+        let refresh = asked.refresh == Some(true);
+        if refresh && !caller.may(super::Grant::OverlayWrite) {
+            return Err((
+                super::DENIED,
+                "refresh asks the sources, which takes the overlay.write grant".to_owned(),
+            ));
         }
+        self.overlays.updates(refresh, self.caches.latest.ttl())
     }
 
-    pub(super) fn r_network(
-        &self,
-        _: &Caller,
-        method: &str,
-        params: &Value,
-    ) -> Result<Value, (i32, String)> {
-        match method {
-            "network/fetch" => self.fetch.run(params),
-            "network/tunnel" => self.tunnel.run(params),
-            _ => Ok(self.client_certificates.list()),
-        }
-    }
-
+    // typed-boundary: free-form raw JSON-RPC envelope forwarded to Worktrees::answer
     pub(super) fn r_worktree(
         &self,
         caller: &Caller,
@@ -865,15 +532,6 @@ impl Control {
         stores.job_call(caller.owner(), method, params)
     }
 
-    pub(super) fn r_store_index(
-        &self,
-        caller: &Caller,
-        _: &str,
-        params: &Value,
-    ) -> Result<Value, (i32, String)> {
-        self.store_index(caller, params)
-    }
-
     pub(super) fn r_history(
         &self,
         _: &Caller,
@@ -933,7 +591,7 @@ impl Control {
                             .to_owned(),
                     ));
                 }
-                Ok(reply(&super::sign_ins::Listed {
+                Ok(super::params::reply(&super::sign_ins::Listed {
                     sign_ins: self.sign_ins.list(caller, false),
                     watching: false,
                 }))
@@ -945,11 +603,13 @@ impl Control {
                         .map_err(|_| (BAD_PARAMS, "the answer cannot be read".to_owned()))?
                         .0,
                 );
-                Ok(reply(&self.sign_ins.answer(caller, &id, &answer)?))
+                Ok(super::params::reply(
+                    &self.sign_ins.answer(caller, &id, &answer)?,
+                ))
             }
             "accounts/sign_in_cancel" => {
                 let super::sign_ins::CancelParams { id } = read(method, params)?;
-                Ok(reply(&self.sign_ins.cancel(caller, &id)?))
+                Ok(super::params::reply(&self.sign_ins.cancel(caller, &id)?))
             }
             _ => {
                 if method == "pools/turn" {
@@ -963,81 +623,85 @@ impl Control {
         }
     }
 
-    /// `routes/list`, `routes/test`, `routes/unlock` and `routes/lock`: the methods that depend on the connection they came on.
-    // typed-boundary: free-form the control channel's reply, written from a derived struct by `reply`; the params are read through `read`
-    pub(super) fn r_route_unlock(
+    pub(super) fn routes_list(
         &self,
         caller: &Caller,
-        method: &str,
-        params: &Value,
-    ) -> Result<Value, (i32, String)> {
-        let accounts = self.accounts()?;
-        let config = accounts.config()?;
-        match method {
-            "routes/list" => Ok(super::route_unlock::list(
-                &config,
-                &crate::network::routes::RouteCatalog::of(&config),
-                caller,
-            )),
-            "routes/test" => super::route_unlock::test(
-                &config,
-                &crate::network::routes::RouteCatalog::of(&config),
-                caller,
-                params,
-            ),
-            "routes/unlock" => super::route_unlock::unlock(
-                &config,
-                &crate::network::routes::RouteCatalog::of(&config),
-                caller,
-                params,
-            ),
-            "routes/lock" => super::route_unlock::lock(caller, params),
-            _ => Err((super::NO_METHOD, "this host has no such method".to_owned())),
-        }
+    ) -> Result<super::network_routes::RouteList, (i32, String)> {
+        let config = self.accounts()?.config()?;
+        Ok(super::route_unlock::list(
+            &config,
+            &crate::network::routes::RouteCatalog::of(&config),
+            caller,
+        ))
     }
 
-    // typed-boundary: free-form the control channel's reply, written from a derived struct by `reply`; the params are read through `read`
-    pub(super) fn r_environments(
+    pub(super) fn routes_test(
         &self,
         caller: &Caller,
-        method: &str,
-        params: &Value,
-    ) -> Result<Value, (i32, String)> {
+        asked: super::network_routes::TestParams,
+    ) -> Result<super::network_routes::Tried, (i32, String)> {
+        let config = self.accounts()?.config()?;
+        super::route_unlock::test(
+            &config,
+            &crate::network::routes::RouteCatalog::of(&config),
+            caller,
+            asked,
+        )
+    }
+
+    pub(super) fn routes_unlock(
+        &self,
+        caller: &Caller,
+        asked: super::route_unlock::UnlockParams,
+    ) -> Result<super::route_unlock::Unlocked, (i32, String)> {
+        let config = self.accounts()?.config()?;
+        super::route_unlock::unlock(
+            &config,
+            &crate::network::routes::RouteCatalog::of(&config),
+            caller,
+            asked,
+        )
+    }
+
+    pub(super) fn environments_list(&self) -> Result<super::environments::Listed, (i32, String)> {
+        let config = self.accounts()?.config()?;
+        let environments = crate::environments::Environments::of(&config);
+        Ok(super::environments::list(
+            &environments,
+            self.terminals.environments().map(AsRef::as_ref),
+            &config,
+        ))
+    }
+
+    pub(super) fn environments_offers(&self) -> Result<super::environments::Offers, (i32, String)> {
+        let config = self.accounts()?.config()?;
+        let environments = crate::environments::Environments::of(&config);
+        Ok(super::environments::offers(&environments))
+    }
+
+    pub(super) fn environments_set(
+        &self,
+        caller: &Caller,
+        asked: super::environments::SetParams,
+    ) -> Result<super::environments::SetAnswer, (i32, String)> {
         let accounts = self.accounts()?;
         let config = accounts.config()?;
         let store = crate::config_store::LayeredStore::of(accounts.layers());
-        // What canoa.cfg names now, which may be more than the host was started with.
         let environments = crate::environments::Environments::of(&config);
-        match method {
-            "environments/list" => Ok(super::environments::list(
-                &environments,
-                self.terminals.environments().map(AsRef::as_ref),
-                &config,
-            )),
-            "environments/offers" => Ok(super::environments::offers(&environments)),
-            "environments/set" => {
-                if caller.keep_rule() == canoa::destination::Keep::Settings {
-                    super::environments::check_named(&config, params)?;
-                }
-                super::environments::set(&environments, &store, &config, params)
-            }
-            "environments/remove" => super::environments::remove(&store, &config, params),
-            _ => Err((super::NO_METHOD, "this host has no such method".to_owned())),
+        if caller.keep_rule() == canoa::destination::Keep::Settings {
+            super::environments::check_named(&config, &asked)?;
         }
+        super::environments::set(&environments, &store, &config, asked)
     }
 
-    // typed-boundary: free-form the control channel's reply, written from a derived struct by `reply`; the request names no member
-    pub(super) fn r_assistant(
+    pub(super) fn environments_remove(
         &self,
-        _: &Caller,
-        method: &str,
-        _: &Value,
-    ) -> Result<Value, (i32, String)> {
-        match method {
-            "assistant/info" => Ok(reply(&self.assistant_info()?)),
-            "assistant/open" => Ok(reply(&self.assistant_open()?)),
-            _ => Err((super::NO_METHOD, "this host has no such method".to_owned())),
-        }
+        asked: super::environments::NameParams,
+    ) -> Result<super::environments::Removed, (i32, String)> {
+        let accounts = self.accounts()?;
+        let config = accounts.config()?;
+        let store = crate::config_store::LayeredStore::of(accounts.layers());
+        super::environments::remove(&store, &config, asked)
     }
 
     pub(super) fn r_schedules(
@@ -1063,6 +727,7 @@ impl Control {
     }
 
     /// A control method of a service's namespace, once the key's grant is checked.
+    // typed-boundary: free-form each session service defines its own control methods, parameters and answers
     pub(super) fn services_call(
         &self,
         caller: &Caller,
@@ -1104,6 +769,7 @@ impl Control {
     }
 
     /// A control method of a layer's namespace, once the key's grant is checked.
+    // typed-boundary: free-form each connection layer defines its own control methods, parameters and answers
     pub(super) fn layers_call(
         &self,
         caller: &Caller,
@@ -1129,30 +795,36 @@ impl Control {
         })
     }
 
-    pub(super) fn r_usage(
+    pub(super) fn r_usage_limits(
         &self,
         _: &Caller,
-        method: &str,
-        params: &Value,
+        _: &str,
+        _: &Value,
     ) -> Result<Value, (i32, String)> {
-        match method {
-            "usage/read" => usage_read::call(
-                self.accounts()?,
-                self.usage.as_deref(),
-                self.seats.as_deref(),
-                &self.usage_cache,
-                params,
-            ),
-            _ => self.usage_call(method, params),
-        }
+        self.usage_limits()
     }
 
-    pub(super) fn r_limits(
+    pub(super) fn limits_allow(
         &self,
-        _: &Caller,
-        method: &str,
-        params: &Value,
-    ) -> Result<Value, (i32, String)> {
+        asked: LimitAllowParams,
+    ) -> Result<Typed<LimitAllowed>, (i32, String)> {
+        let rules = self
+            .usage
+            .as_ref()
+            .and_then(|log| log.rules())
+            .ok_or((REFUSED, "this host keeps no usage records".to_owned()))?;
+        rules.reload();
+        let name = asked
+            .name
+            .as_deref()
+            .ok_or_else(|| bad("name is missing or not text"))?;
+        rules
+            .allow(name, asked.session.as_deref())
+            .map_err(|why| (NOT_FOUND, why))?;
+        Ok(Typed(LimitAllowed { ok: true }))
+    }
+
+    pub(super) fn limits_state(&self) -> Result<LimitStateReply, (i32, String)> {
         let rules = self
             .usage
             .as_ref()
@@ -1160,50 +832,7 @@ impl Control {
             .ok_or((REFUSED, "this host keeps no usage records".to_owned()))?;
         // A page that just wrote a limit asks what stands, so what the file holds is read now and not after the table's few seconds.
         rules.reload();
-        match method {
-            "limits/allow" => {
-                let asked: LimitAllowParams = read(method, params)?;
-                let name = asked
-                    .name
-                    .as_deref()
-                    .ok_or_else(|| bad("name is missing or not text"))?;
-                rules
-                    .allow(name, asked.session.as_deref())
-                    .map_err(|why| (NOT_FOUND, why))?;
-                Ok(reply(&Typed(LimitAllowed { ok: true })))
-            }
-            _ => {
-                let readings = rules.state();
-                Ok(reply(&Typed(LimitState {
-                    limits: readings.iter().map(crate::limits::Reading::row).collect(),
-                })))
-            }
-        }
-    }
-
-    pub(super) fn r_options_choices(
-        &self,
-        caller: &Caller,
-        _: &str,
-        params: &Value,
-    ) -> Result<Value, (i32, String)> {
-        choices::call(self.accounts()?, caller, params)
-    }
-
-    pub(super) fn r_kb(
-        &self,
-        caller: &Caller,
-        method: &str,
-        params: &Value,
-    ) -> Result<Value, (i32, String)> {
-        kb_offers::call(
-            self.accounts.as_ref(),
-            self.assist.as_ref(),
-            self.stores().ok().as_deref(),
-            caller,
-            method,
-            params,
-        )
+        Ok(LimitStateReply(rules.state()))
     }
 
     // typed-boundary: free-form a control method's parameters and answer are the JSON-RPC envelope, read into a struct on the first line
@@ -1219,30 +848,6 @@ impl Control {
             self.stores().ok().as_deref(),
             &self.assist_streams,
             caller,
-            method,
-            params,
-        )
-    }
-
-    pub(super) fn r_discover(
-        &self,
-        _: &Caller,
-        _: &str,
-        params: &Value,
-    ) -> Result<Value, (i32, String)> {
-        discover::nearby(params)
-    }
-
-    pub(super) fn r_speech_offers(
-        &self,
-        caller: &Caller,
-        method: &str,
-        params: &Value,
-    ) -> Result<Value, (i32, String)> {
-        speech_offers::call(
-            caller,
-            &self.files,
-            &speech_offers::Lend::new(self.accounts.as_ref(), self.stores().ok().as_deref()),
             method,
             params,
         )
@@ -1327,24 +932,14 @@ impl Control {
         }
     }
 
-    pub(super) fn r_needs_output_link(
-        &self,
-        _: &Caller,
-        _: &str,
-        _: &Value,
-    ) -> Result<Value, (i32, String)> {
+    pub(super) fn needs_output_link() -> Result<(), (i32, String)> {
         Err((
             REFUSED,
             "this needs a link that can carry its output".to_owned(),
         ))
     }
 
-    pub(super) fn r_needs_progress_link(
-        &self,
-        _: &Caller,
-        _: &str,
-        _: &Value,
-    ) -> Result<Value, (i32, String)> {
+    pub(super) fn needs_progress_link() -> Result<(), (i32, String)> {
         Err((
             REFUSED,
             "this needs a link that can carry its progress".to_owned(),
@@ -1352,6 +947,7 @@ impl Control {
     }
 
     /// The `[store]` table every layer of canoa.cfg says together (the installed copy, the system's file, the person's own), or null.
+    // typed-boundary: free-form `[store]` holds provider-defined catalog tables from canoa.cfg
     pub(crate) fn store_section(&self) -> Value {
         self.files.effective_store()
     }
@@ -1442,16 +1038,21 @@ impl Control {
     }
 
     /// `registry/fetch`: the person running the host reads any registry; a key reads the official one and those canoa.cfg lists.
-    fn registry_fetch(&self, caller: &Caller, params: &Value) -> Result<Value, (i32, String)> {
+    pub(super) fn registry_fetch(
+        &self,
+        caller: &Caller,
+        asked: registry::FetchParams,
+    ) -> Result<registry::FetchReply, (i32, String)> {
         let bases = match caller {
             Caller::Owner | Caller::Peer { own: true, .. } => None,
             Caller::Peer { .. } => Some(registry::listed_bases(&self.store_section())),
         };
-        self.registry.fetch(params, bases.as_deref())
+        self.registry.fetch(asked, bases.as_deref())
     }
 
     /// A worktree request, answered by the rule an entry's clients have, over the roots this caller may use: the whole machine
     /// for the owner, and for a key the working roots of the entries it may use. Every other check of a worktree stands.
+    // typed-boundary: free-form raw JSON-RPC envelope forwarded to Worktrees::answer
     fn worktree(&self, caller: &Caller, method: &str, request: &Value, id: &Value) -> Vec<u8> {
         if let Err((code, message)) = allow(caller, Grant::Worktree) {
             return error_line(id, code, &message);
@@ -1556,14 +1157,25 @@ struct TelemetryTestParams {
 }
 
 #[derive(FromValue)]
-struct LimitAllowParams {
+pub(super) struct LimitAllowParams {
     name: Option<String>,
     session: Option<String>,
 }
 
 #[derive(ToValue)]
-struct LimitAllowed {
+pub(super) struct LimitAllowed {
     ok: bool,
+}
+
+pub(super) struct LimitStateReply(Vec<crate::limits::Reading>);
+
+impl serde::Serialize for LimitStateReply {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        Typed(LimitState {
+            limits: self.0.iter().map(crate::limits::Reading::row).collect(),
+        })
+        .serialize(serializer)
+    }
 }
 
 #[derive(ToValue)]
@@ -1572,6 +1184,7 @@ struct LimitState<'a> {
 }
 
 /// Whether `path`, the keys of a write from the top, sets `enabled` or `acknowledged` of `[host.telemetry]`, or the table whole.
+// typed-boundary: free-form inspects arbitrary config change paths and values before applying
 fn path_sets_telemetry_switch(path: Option<&Value>, value: Option<&Value>) -> bool {
     let keys: Vec<&str> = path
         .and_then(Value::as_array)
@@ -1588,6 +1201,7 @@ fn path_sets_telemetry_switch(path: Option<&Value>, value: Option<&Value>) -> bo
 }
 
 /// Turning export on and accepting the list of what is recorded are the person's own, on their own link: a paired key is refused.
+// typed-boundary: free-form inspects arbitrary config change ops and values before applying
 pub(super) fn guard_telemetry_switch(caller: &Caller, params: &Value) -> Result<(), (i32, String)> {
     if caller.is_owner() {
         return Ok(());

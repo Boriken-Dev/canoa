@@ -163,17 +163,10 @@ pub(super) fn files(home: &Home) -> Files {
 }
 
 fn offers(files: &Files, lend: &Lend<'_>) -> Vec<Value> {
-    speech_offers::call(
-        &Caller::Owner,
-        files,
-        lend,
-        "speech/offers",
-        &json!({}),
-    )
-    .expect("offers")["offers"]
-        .as_array()
-        .expect("a list")
-        .clone()
+    let answer = super::params::reply(
+        &speech_offers::call_offers(&Caller::Owner, files, lend).expect("offers"),
+    );
+    answer["offers"].as_array().expect("a list").clone()
 }
 
 pub(super) fn enable(
@@ -181,7 +174,9 @@ pub(super) fn enable(
     lend: &Lend<'_>,
     params: &Value,
 ) -> Result<Value, (i32, String)> {
-    speech_offers::call(&Caller::Owner, files, lend, "speech/enable", params)
+    let asked: speech_offers::EnableParams = super::params::read("speech/enable", params)?;
+    speech_offers::call_enable(&Caller::Owner, files, lend, &asked)
+        .map(|saved| super::params::reply(&saved))
 }
 
 fn speak(

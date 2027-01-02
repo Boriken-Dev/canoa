@@ -1,8 +1,11 @@
 use serde_json::Value;
 
-use super::of;
 use crate::profile::items::ItemCatalog;
 use crate::profile::items::standin::with_extension;
+
+fn of(catalog: &ItemCatalog) -> Value {
+    serde_json::to_value(super::of(catalog)).expect("serializes")
+}
 
 fn row<'a>(answer: &'a Value, id: &str) -> &'a Value {
     answer["items"]

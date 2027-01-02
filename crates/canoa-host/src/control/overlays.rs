@@ -27,7 +27,7 @@ use coqui_aos::{TreeEntry, digest_entries, valid_overlay_name, valid_relative_pa
 
 mod catalog;
 mod contents;
-mod contents_rows;
+pub(super) mod contents_rows;
 mod git;
 mod reach;
 pub(crate) use reach::{Fetched, GitNode};

@@ -1,8 +1,25 @@
 use serde_json::{Value, json};
 
-use super::{list, surface, tail};
 use crate::panel_tabs::TabCatalog;
 use crate::panel_tabs::standin::with_extension;
+
+fn list(catalog: &TabCatalog) -> Value {
+    serde_json::to_value(super::list(catalog)).expect("serializes")
+}
+
+fn tail(catalog: &TabCatalog, params: &Value) -> Result<Value, (i32, String)> {
+    let asked = crate::control::params::read("panel_tabs/tail", params)?;
+    super::tail(catalog, asked).map(|reply| crate::control::params::reply(&reply))
+}
+
+fn surface(catalog: &TabCatalog, method: &str, params: &Value) -> Result<Value, (i32, String)> {
+    let surface = if method == "panel_tabs/render" {
+        super::render(catalog, crate::control::params::read(method, params)?)?
+    } else {
+        super::act(catalog, crate::control::params::read(method, params)?)?
+    };
+    Ok(crate::control::params::reply(&surface))
+}
 
 fn ids(answer: &Value) -> Vec<String> {
     answer["tabs"]

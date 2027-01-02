@@ -7,6 +7,7 @@
     reason = "files, environment and processes are std's"
 )]
 
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs;
 use std::io::Read as _;
@@ -14,12 +15,67 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde_json::{Value, json};
+use coqui_acp_api::guatiao::FromValue;
+use serde::Serialize;
+use serde_json::Value;
 
-use super::{Caller, REFUSED, bad, text_param};
+use super::{Caller, REFUSED, bad};
 use crate::store::tools::{HttpTransport, ToolsLimits, Transport};
 
-type Outcome = Result<Value, (i32, String)>;
+type Refused = (i32, String);
+
+/// What `registry/fetch` takes.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(crate) struct FetchParams {
+    pub(crate) url: Option<String>,
+}
+
+/// `registry/fetch`.
+#[derive(Debug, Serialize)]
+pub(crate) struct FetchReply {
+    pub(crate) body: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) warning: Option<String>,
+}
+
+/// What `store/contents` takes.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(crate) struct ContentsParams {
+    label: Option<String>,
+}
+
+/// `store/contents`.
+#[derive(Debug, Serialize)]
+pub(crate) struct ContentsReply {
+    document: Option<String>,
+}
+
+/// What `store/contents_put` takes.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(crate) struct PutContentsParams {
+    label: Option<String>,
+    document: Option<String>,
+}
+
+/// `store/contents_put`.
+#[derive(Debug, Serialize)]
+pub(crate) struct PutContentsReply {}
+
+/// What `host/which` takes.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(crate) struct WhichParams {
+    names: Option<Vec<String>>,
+}
+
+/// `host/which`.
+#[derive(Debug, Serialize)]
+pub(crate) struct WhichReply {
+    found: BTreeMap<String, Option<String>>,
+}
 
 /// The official registry, which every key may read.
 pub(crate) const OFFICIAL: &str = "https://registry.modelcontextprotocol.io";
@@ -75,8 +131,12 @@ impl Registry {
     /// `registry/fetch` `{"url"}` -> `{"body", "warning"?}`: one page of a registry's list. The address must be a registry's list endpoint,
     /// `<base>/v0.1/servers` with at most the `limit`, `cursor` and `search` parameters, over https or http,
     /// with no user information; no redirect is followed. `bases` is where a key may read, or `None` for the person running the host.
-    pub(crate) fn fetch(&self, params: &Value, bases: Option<&[String]>) -> Outcome {
-        let url = text_param(params, "url")?.ok_or_else(|| bad("url is needed"))?;
+    pub(crate) fn fetch(
+        &self,
+        asked: FetchParams,
+        bases: Option<&[String]>,
+    ) -> Result<FetchReply, Refused> {
+        let url = asked.url.as_deref().ok_or_else(|| bad("url is needed"))?;
         let base = list_endpoint_base(url)?;
         if let Some(bases) = bases
             && !bases.iter().any(|allowed| same_base(allowed, &base))
@@ -96,15 +156,14 @@ impl Registry {
             return Err((REFUSED, why.clone()));
         }
         let body = self.read(url, "registry", REGISTRY_TIME, MAX_REGISTRY_BYTES)?;
-        let mut answer = json!({"body": String::from_utf8_lossy(&body)});
         let notes: Vec<&str> = said
             .iter()
             .filter_map(canoa::policy::Verdict::text)
             .collect();
-        if !notes.is_empty() {
-            answer["warning"] = Value::String(notes.join("; "));
-        }
-        Ok(answer)
+        Ok(FetchReply {
+            body: String::from_utf8_lossy(&body).into_owned(),
+            warning: (!notes.is_empty()).then(|| notes.join("; ")),
+        })
     }
 
     /// One answer of `url` as bytes, with no redirect followed: `what` names the service in the words of a refusal, `time` is how
@@ -169,12 +228,20 @@ impl Registry {
     }
 
     /// `store/contents` `{"label"}` -> `{"document"}`: what the app kept for a catalog, or null.
-    pub(crate) fn contents(&self, caller: &Caller, params: &Value) -> Outcome {
-        let file = self.folder(caller)?.join(document_name(params)?);
+    pub(crate) fn contents(
+        &self,
+        caller: &Caller,
+        asked: ContentsParams,
+    ) -> Result<ContentsReply, Refused> {
+        let file = self
+            .folder(caller)?
+            .join(document_name(asked.label.as_deref())?);
         match fs::read_to_string(&file) {
-            Ok(text) => Ok(json!({"document": text})),
+            Ok(text) => Ok(ContentsReply {
+                document: Some(text),
+            }),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                Ok(json!({"document": Value::Null}))
+                Ok(ContentsReply { document: None })
             }
             Err(error) => Err((REFUSED, format!("the cache cannot be read: {error}"))),
         }
@@ -182,15 +249,23 @@ impl Registry {
 
     /// `store/contents_put` `{"label", "document"}`: keeps the app's JSON document for a catalog. It is the caller's own cache and
     /// nothing else reads it; one document holds at most [`MAX_DOCUMENT_BYTES`].
-    pub(crate) fn put_contents(&self, caller: &Caller, params: &Value) -> Outcome {
-        let name = document_name(params)?;
-        let document = text_param(params, "document")?.ok_or_else(|| bad("document is needed"))?;
+    pub(crate) fn put_contents(
+        &self,
+        caller: &Caller,
+        asked: PutContentsParams,
+    ) -> Result<PutContentsReply, Refused> {
+        let name = document_name(asked.label.as_deref())?;
+        let document = asked
+            .document
+            .as_deref()
+            .ok_or_else(|| bad("document is needed"))?;
         if document.len() > MAX_DOCUMENT_BYTES {
             return Err((
                 REFUSED,
                 format!("a document holds at most {MAX_DOCUMENT_BYTES} bytes"),
             ));
         }
+        // typed-boundary: free-form checks only that the app's opaque cache document is a JSON object
         if !serde_json::from_str::<Value>(document).is_ok_and(|value| value.is_object()) {
             return Err(bad("document is a JSON object"));
         }
@@ -206,17 +281,16 @@ impl Registry {
         }
         crate::replace::write_file_in_folder(&file, document.as_bytes(), crate::replace::SHARED)
             .map_err(|error| (REFUSED, format!("the cache cannot be written: {error}")))?;
-        Ok(json!({}))
+        Ok(PutContentsReply {})
     }
 }
 
 /// `host/which` `{"names"}` -> `{"found": {name: path|null}}`: where each program is on this host's `PATH`, or in the folder of
 /// a runtime the Store installed (`runtimes`, searched after `PATH`, so the person's own copy comes first). It only reads
 /// directories and starts nothing.
-pub(crate) fn which(params: &Value, runtimes: &[PathBuf]) -> Outcome {
-    let names = params
-        .get("names")
-        .and_then(Value::as_array)
+pub(crate) fn which(asked: WhichParams, runtimes: &[PathBuf]) -> Result<WhichReply, Refused> {
+    let names = asked
+        .names
         .ok_or_else(|| bad("names is a list of program names"))?;
     if names.len() > MAX_NAMES {
         return Err(bad(&format!("at most {MAX_NAMES} names at once")));
@@ -225,22 +299,17 @@ pub(crate) fn which(params: &Value, runtimes: &[PathBuf]) -> Outcome {
     let path = std::env::join_paths(std::env::split_paths(&path).chain(runtimes.iter().cloned()))
         .unwrap_or(path);
     let pathext = std::env::var("PATHEXT").unwrap_or_default();
-    let mut found = serde_json::Map::new();
+    let mut found = BTreeMap::new();
     for name in names {
-        let name = name
-            .as_str()
-            .filter(|name| program_name(name))
-            .ok_or_else(|| {
-                bad("a program name is 1 to 64 letters, digits, `.`, `_`, `+` or `-`")
-            })?;
-        found.insert(
-            name.to_owned(),
-            which_in(&path, &pathext, name).map_or(Value::Null, |file| {
-                Value::String(file.display().to_string())
-            }),
-        );
+        if !program_name(&name) {
+            return Err(bad(
+                "a program name is 1 to 64 letters, digits, `.`, `_`, `+` or `-`",
+            ));
+        }
+        let path_found = which_in(&path, &pathext, &name).map(|file| file.display().to_string());
+        found.insert(name, path_found);
     }
-    Ok(json!({"found": found}))
+    Ok(WhichReply { found })
 }
 
 fn program_name(name: &str) -> bool {
@@ -257,8 +326,8 @@ pub(crate) fn which_in(path: &OsStr, pathext: &str, name: &str) -> Option<PathBu
 }
 
 /// A catalog label as a file name: the app's own rule, so what it kept before is found again.
-fn document_name(params: &Value) -> Result<String, (i32, String)> {
-    let label = text_param(params, "label")?.ok_or_else(|| bad("label is needed"))?;
+fn document_name(label: Option<&str>) -> Result<String, Refused> {
+    let label = label.ok_or_else(|| bad("label is needed"))?;
     if label.is_empty() || label.len() > 128 {
         return Err(bad("label is 1 to 128 characters"));
     }

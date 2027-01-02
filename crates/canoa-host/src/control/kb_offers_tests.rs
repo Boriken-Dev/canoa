@@ -2,7 +2,8 @@ use alloc::sync::Arc;
 
 use serde_json::json;
 
-use super::kb_offers::{call, offers as offers_of, test as test_of};
+use super::kb_offers::{call_offers, call_test};
+use super::params::{read, reply};
 use crate::kb_providers::ProviderCatalog;
 
 use super::{Caller, DENIED, Grant, REFUSED};
@@ -11,6 +12,48 @@ use crate::assist::{Assist, Backend, Operation};
 use crate::config::Config;
 
 type Answered = Result<serde_json::Value, (i32, String)>;
+
+fn call(
+    accounts: Option<&super::accounts::Accounts>,
+    live: Option<&Arc<Assist>>,
+    stores: Option<&super::Stores>,
+    caller: &Caller,
+    method: &str,
+    params: &serde_json::Value,
+) -> Answered {
+    match method {
+        "kb/offers" => {
+            let asked = read(method, params)?;
+            call_offers(accounts, live, stores, caller, &asked).map(|answer| reply(&answer))
+        }
+        "kb/test" => {
+            let asked = read(method, params)?;
+            call_test(accounts, live, stores, caller, &asked).map(|answer| reply(&answer))
+        }
+        _ => Err((super::NO_METHOD, "this host has no such method".to_owned())),
+    }
+}
+
+fn offers_of(
+    assist: &Assist,
+    config: &Config,
+    catalog: &ProviderCatalog,
+    params: &serde_json::Value,
+) -> Answered {
+    let asked = read("kb/offers", params)?;
+    Ok(reply(&super::kb_offers::offers(
+        assist, config, catalog, &asked,
+    )))
+}
+
+fn test_of(
+    assist: &Arc<Assist>,
+    catalog: &ProviderCatalog,
+    params: &serde_json::Value,
+) -> Answered {
+    let asked = read("kb/test", params)?;
+    super::kb_offers::test(assist, catalog, &asked).map(|answer| reply(&answer))
+}
 
 fn offers(assist: &Assist, config: &Config, params: &serde_json::Value) -> Answered {
     offers_of(assist, config, &ProviderCatalog::none(), params)

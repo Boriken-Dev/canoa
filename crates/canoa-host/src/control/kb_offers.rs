@@ -18,19 +18,17 @@ use std::time::{Duration, Instant};
 
 use canoa::connection_layer::knowledge::KnowledgeProviders as _;
 use canoa::sdk::{EmbedRequest, models_for};
-use serde_json::Value;
 
 use super::accounts::Accounts;
 use super::kb_rows::{
     Backend as BackendRow, Harness, HitRow, KbOffers, ModelRow, Models, OffersParams, OperationRow,
     Pool, ProviderRow, TestParams, Tried,
 };
-use super::params::{read, reply};
 use super::{Caller, Grant, REFUSED, Stores, allow, bad};
 use crate::assist::{Assist, Backend, Operation};
 use crate::config::{Config, DEFAULT_CHOICE};
 
-type Outcome = Result<Value, (i32, String)>;
+type Refused = (i32, String);
 
 /// The operations, in the order the page shows them.
 const OPERATIONS: [(Operation, &str); 5] = [
@@ -55,15 +53,13 @@ const RANK_SAMPLE: [&str; 3] = [
 /// What `kb/test` waits for a backend, when the call names no time.
 const TEST_SECONDS: u64 = 30;
 
-/// `kb/offers` and `kb/test`.
-pub(super) fn call(
+/// Opens a fresh `Assist` against the current canoa.cfg for one `kb/*` call.
+fn open_assist(
     accounts: Option<&Accounts>,
     live: Option<&std::sync::Arc<Assist>>,
     stores: Option<&Stores>,
     caller: &Caller,
-    method: &str,
-    params: &Value,
-) -> Outcome {
+) -> Result<(Config, std::sync::Arc<Assist>), Refused> {
     allow(caller, Grant::Accounts)?;
     let accounts =
         accounts.ok_or_else(|| (REFUSED, "this host does not manage accounts".to_owned()))?;
@@ -74,20 +70,43 @@ pub(super) fn call(
         Some(live) => live.fresh(&config, from, stores),
         None => Assist::of(&config, from),
     };
-    let outcome = match method {
-        "kb/offers" => offers(
-            &assist,
-            &config,
-            &crate::kb_providers::ProviderCatalog::of(&config),
-            params,
-        ),
-        "kb/test" => test(
-            &assist,
-            &crate::kb_providers::ProviderCatalog::of(&config),
-            params,
-        ),
-        _ => Err((super::NO_METHOD, "this host has no such method".to_owned())),
-    };
+    Ok((config, assist))
+}
+
+/// `kb/offers`.
+pub(super) fn call_offers(
+    accounts: Option<&Accounts>,
+    live: Option<&std::sync::Arc<Assist>>,
+    stores: Option<&Stores>,
+    caller: &Caller,
+    asked: &OffersParams,
+) -> Result<KbOffers, Refused> {
+    let (config, assist) = open_assist(accounts, live, stores, caller)?;
+    let answer = offers(
+        &assist,
+        &config,
+        &crate::kb_providers::ProviderCatalog::of(&config),
+        asked,
+    );
+    // What the call started is not kept: the sessions of a test end with it.
+    assist.close();
+    Ok(answer)
+}
+
+/// `kb/test`.
+pub(super) fn call_test(
+    accounts: Option<&Accounts>,
+    live: Option<&std::sync::Arc<Assist>>,
+    stores: Option<&Stores>,
+    caller: &Caller,
+    asked: &TestParams,
+) -> Result<Tried, Refused> {
+    let (config, assist) = open_assist(accounts, live, stores, caller)?;
+    let outcome = test(
+        &assist,
+        &crate::kb_providers::ProviderCatalog::of(&config),
+        asked,
+    );
     // What the call started is not kept: the sessions of a test end with it.
     assist.close();
     outcome
@@ -116,18 +135,8 @@ pub(super) fn offers(
     assist: &Assist,
     config: &Config,
     catalog: &crate::kb_providers::ProviderCatalog,
-    params: &Value,
-) -> Outcome {
-    let asked: OffersParams = read("kb/offers", params)?;
-    Ok(offered_by(assist, config, catalog, &asked))
-}
-
-fn offered_by(
-    assist: &Assist,
-    config: &Config,
-    catalog: &crate::kb_providers::ProviderCatalog,
     params: &OffersParams,
-) -> Value {
+) -> KbOffers {
     let wanted = params.offer.as_deref();
     let mut operations = Vec::new();
     for (operation, title) in OPERATIONS {
@@ -167,7 +176,7 @@ fn offered_by(
             offers: offered,
         });
     }
-    reply(&KbOffers {
+    KbOffers {
         operations,
         harnesses: harnesses(config),
         providers: providers(catalog),
@@ -183,7 +192,7 @@ fn offered_by(
                 .max_sessions
                 .unwrap_or(crate::assist::DEFAULT_SESSIONS),
         },
-    })
+    }
 }
 
 /// The knowledge providers the libraries of `config` offer, which every knowledge search is also asked.
@@ -229,18 +238,24 @@ fn harnesses(config: &Config) -> Vec<Harness> {
 pub(super) fn test(
     assist: &std::sync::Arc<Assist>,
     catalog: &crate::kb_providers::ProviderCatalog,
-    params: &Value,
-) -> Outcome {
-    let asked: TestParams = read("kb/test", params)?;
-    if asked.role == "provider" {
-        return try_provider(catalog, &asked);
+    asked: &TestParams,
+) -> Result<Tried, Refused> {
+    let role = asked
+        .role
+        .as_deref()
+        .ok_or_else(|| bad("the parameters of kb/test: no value under 'role'"))?;
+    if role == "provider" {
+        return try_provider(catalog, asked);
     }
-    tried(assist, &asked)
+    tried(assist, role, asked)
 }
 
 /// `kb/test` for the role `provider`: what the provider finds for the query, which is what a search by an agent would ask it, or
 /// the document a `reference` names.
-fn try_provider(catalog: &crate::kb_providers::ProviderCatalog, params: &TestParams) -> Outcome {
+fn try_provider(
+    catalog: &crate::kb_providers::ProviderCatalog,
+    params: &TestParams,
+) -> Result<Tried, Refused> {
     let id = params
         .provider
         .as_deref()
@@ -254,7 +269,7 @@ fn try_provider(catalog: &crate::kb_providers::ProviderCatalog, params: &TestPar
         let started = Instant::now();
         let outcome = catalog.read(id, canoa::kb_provider::KbReadRequest::new(reference));
         let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-        return Ok(reply(&match outcome {
+        return Ok(match outcome {
             Ok(document) => Tried::Read {
                 ok: true,
                 provider: id.to_owned(),
@@ -264,7 +279,7 @@ fn try_provider(catalog: &crate::kb_providers::ProviderCatalog, params: &TestPar
                 ms,
             },
             Err(why) => Tried::Failed { ok: false, why, ms },
-        }));
+        });
     }
     let query = params.query.as_deref().unwrap_or("test");
     let mut request = canoa::kb_provider::KbSearchRequest::new(query, 5);
@@ -272,7 +287,7 @@ fn try_provider(catalog: &crate::kb_providers::ProviderCatalog, params: &TestPar
     let started = Instant::now();
     let outcome = catalog.search(id, request);
     let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-    Ok(reply(&match outcome {
+    Ok(match outcome {
         Ok(found) => Tried::Provided {
             ok: true,
             provider: id.to_owned(),
@@ -290,11 +305,14 @@ fn try_provider(catalog: &crate::kb_providers::ProviderCatalog, params: &TestPar
             ms,
         },
         Err(why) => Tried::Failed { ok: false, why, ms },
-    }))
+    })
 }
 
-fn tried(assist: &std::sync::Arc<Assist>, params: &TestParams) -> Outcome {
-    let role = params.role.as_str();
+fn tried(
+    assist: &std::sync::Arc<Assist>,
+    role: &str,
+    params: &TestParams,
+) -> Result<Tried, Refused> {
     let choice = params.choice.as_deref().unwrap_or(DEFAULT_CHOICE);
     let model = params
         .model
@@ -317,26 +335,24 @@ fn tried(assist: &std::sync::Arc<Assist>, params: &TestParams) -> Outcome {
                 EMBED_SAMPLE.iter().map(|text| (*text).to_owned()).collect(),
             );
             request.dimensions = params.dimensions.and_then(|each| u32::try_from(each).ok());
-            Ok(reply(
-                &match assist.embed(&network, choice, request, timeout) {
-                    Ok(done) => {
-                        let length = done.value.vectors.first().map_or(0, Vec::len);
-                        Tried::Embedded {
-                            ok: length > 0 && done.value.vectors.len() == EMBED_SAMPLE.len(),
-                            backend: done.backend,
-                            model: model.to_owned(),
-                            vectors: done.value.vectors.len(),
-                            length,
-                            ms: took(),
-                        }
-                    }
-                    Err(why) => Tried::Failed {
-                        ok: false,
-                        why,
+            Ok(match assist.embed(&network, choice, request, timeout) {
+                Ok(done) => {
+                    let length = done.value.vectors.first().map_or(0, Vec::len);
+                    Tried::Embedded {
+                        ok: length > 0 && done.value.vectors.len() == EMBED_SAMPLE.len(),
+                        backend: done.backend,
+                        model: model.to_owned(),
+                        vectors: done.value.vectors.len(),
+                        length,
                         ms: took(),
-                    },
+                    }
+                }
+                Err(why) => Tried::Failed {
+                    ok: false,
+                    why,
+                    ms: took(),
                 },
-            ))
+            })
         }
         "ranker" => {
             let ranker = canoa_kb::Ranker::new(
@@ -348,23 +364,21 @@ fn tried(assist: &std::sync::Arc<Assist>, params: &TestParams) -> Outcome {
                 600,
             );
             let passages: Vec<String> = RANK_SAMPLE.iter().map(|text| (*text).to_owned()).collect();
-            Ok(reply(
-                &match ranker.order(&network, RANK_QUERY, &passages) {
-                    Ok(order) => Tried::Ranked {
-                        ok: true,
-                        best_first: order.first() == Some(&1),
-                        order,
-                        native: assist.can(Operation::Rerank, choice),
-                        model: model.to_owned(),
-                        ms: took(),
-                    },
-                    Err(why) => Tried::Failed {
-                        ok: false,
-                        why,
-                        ms: took(),
-                    },
+            Ok(match ranker.order(&network, RANK_QUERY, &passages) {
+                Ok(order) => Tried::Ranked {
+                    ok: true,
+                    best_first: order.first() == Some(&1),
+                    order,
+                    native: assist.can(Operation::Rerank, choice),
+                    model: model.to_owned(),
+                    ms: took(),
                 },
-            ))
+                Err(why) => Tried::Failed {
+                    ok: false,
+                    why,
+                    ms: took(),
+                },
+            })
         }
         _ => Err(bad("role is embedder, ranker or provider")),
     }

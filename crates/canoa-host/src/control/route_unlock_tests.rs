@@ -11,11 +11,41 @@ use std::collections::BTreeSet;
 use serde_json::{Value, json};
 
 use super::link::{self, Link};
-use super::route_unlock::{list, lock, test, unlock};
+use super::params::{read, reply};
 use super::{BAD_PARAMS, Caller, REFUSED};
 use crate::config::Config;
+use crate::network::routes::RouteCatalog;
 use crate::network::routes::unlocks::tests::catalog;
 use crate::network::tests::Dir;
+
+fn list(config: &Config, catalog: &RouteCatalog, caller: &Caller) -> Value {
+    reply(&super::route_unlock::list(config, catalog, caller))
+}
+
+fn unlock(
+    config: &Config,
+    catalog: &RouteCatalog,
+    caller: &Caller,
+    params: &Value,
+) -> Result<Value, (i32, String)> {
+    let asked = read("routes/unlock", params)?;
+    super::route_unlock::unlock(config, catalog, caller, asked).map(|answer| reply(&answer))
+}
+
+fn lock(caller: &Caller, params: &Value) -> Result<Value, (i32, String)> {
+    let asked = read("routes/lock", params)?;
+    super::route_unlock::lock(caller, asked).map(|answer| reply(&answer))
+}
+
+fn test(
+    config: &Config,
+    catalog: &RouteCatalog,
+    caller: &Caller,
+    params: &Value,
+) -> Result<Value, (i32, String)> {
+    let asked = read("routes/test", params)?;
+    super::route_unlock::test(config, catalog, caller, asked).map(|answer| reply(&answer))
+}
 
 /// The passphrase the stand-in identity opens with, and one it refuses.
 const RIGHT: &str = "correct horse";

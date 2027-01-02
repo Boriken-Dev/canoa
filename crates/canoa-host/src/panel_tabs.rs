@@ -16,7 +16,7 @@ use canoa::panel_tab::{
 use coqui_acp_api::guatiao::Provider;
 use coqui_acp_api::guatiao::Status;
 use coqui_acp_api::guatiao::library::{ProviderError, Registry};
-use serde_json::{Value, json};
+use serde::Serialize;
 
 use crate::config::Config;
 
@@ -147,6 +147,27 @@ fn built_in() -> Result<Registry, String> {
     Ok(registry)
 }
 
+/// One tab of `panel_tabs/list`.
+#[derive(Debug, Serialize)]
+pub(crate) struct TabRow {
+    id: String,
+    title: String,
+    help: Option<String>,
+    icon: Option<String>,
+    shows: &'static str,
+    shell: Option<String>,
+    url: Option<String>,
+    origin: String,
+    place: &'static str,
+    refresh_seconds: Option<u32>,
+}
+
+/// `panel_tabs/list`.
+#[derive(Debug, Serialize)]
+pub(crate) struct TabsList {
+    tabs: Vec<TabRow>,
+}
+
 impl TabCatalog {
     /// The built-in kinds, then those `registries` offer, each registry as its origin names it. A kind whose id an earlier one took,
     /// or that cannot be described, is left out and logged.
@@ -222,25 +243,35 @@ impl TabCatalog {
     }
 
     /// The descriptions as `panel_tabs/list` answers them, with the origin of each.
-    pub(crate) fn list(&self) -> Value {
-        let tabs: Vec<Value> = self
+    pub(crate) fn list(&self) -> TabsList {
+        let tabs = self
             .entries
             .iter()
             .map(|entry| {
                 let info = &entry.info;
-                json!({
-                    "id": info.id, "title": info.title, "help": info.help, "icon": info.icon,
-                    "shows": match info.shows {
-                        Shows::Terminal => "terminal", Shows::Log => "log",
-                        Shows::Page => "page", Shows::Surface => "surface",
+                TabRow {
+                    id: info.id.clone(),
+                    title: info.title.clone(),
+                    help: info.help.clone(),
+                    icon: info.icon.clone(),
+                    shows: match info.shows {
+                        Shows::Terminal => "terminal",
+                        Shows::Log => "log",
+                        Shows::Page => "page",
+                        Shows::Surface => "surface",
                     },
-                    "shell": info.shell, "url": info.url, "origin": entry.origin,
-                    "place": match info.place { Place::Bottom => "bottom", Place::SidePanel => "side_panel" },
-                    "refresh_seconds": info.refresh_seconds,
-                })
+                    shell: info.shell.clone(),
+                    url: info.url.clone(),
+                    origin: entry.origin.clone(),
+                    place: match info.place {
+                        Place::Bottom => "bottom",
+                        Place::SidePanel => "side_panel",
+                    },
+                    refresh_seconds: info.refresh_seconds,
+                }
             })
             .collect();
-        json!({ "tabs": tabs })
+        TabsList { tabs }
     }
 
     pub(crate) fn info(&self, id: &str) -> Option<&TabInfo> {

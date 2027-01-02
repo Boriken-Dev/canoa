@@ -3,9 +3,19 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use super::{MAX_VIEW_BYTES, list, render};
+use super::MAX_VIEW_BYTES;
 use crate::control::Files;
+use crate::file_viewers::ViewerCatalog;
 use crate::file_viewers::standin::with_extension;
+
+fn list(catalog: &ViewerCatalog) -> Value {
+    serde_json::to_value(super::list(catalog)).expect("serializes")
+}
+
+fn render(catalog: &ViewerCatalog, files: &Files, params: &Value) -> Result<Value, (i32, String)> {
+    let asked = crate::control::params::read("file_viewers/render", params)?;
+    super::render(catalog, files, asked).map(|reply| crate::control::params::reply(&reply))
+}
 
 fn folder(name: &str) -> PathBuf {
     static NEXT: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);

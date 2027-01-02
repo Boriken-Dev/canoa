@@ -17,7 +17,7 @@ pub(super) struct OffersParams {
 #[map(crate = ::coqui_acp_api::guatiao)]
 pub(super) struct TestParams {
     /// `embedder`, `ranker` or `provider`.
-    pub role: String,
+    pub role: Option<String>,
     /// The backend choice to try; the default choice when absent.
     #[map(rename = "use")]
     pub choice: Option<String>,

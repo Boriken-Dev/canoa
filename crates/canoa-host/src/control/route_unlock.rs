@@ -11,10 +11,10 @@
 
 use coqui_acp_api::guatiao::{FromValue, Secret};
 use serde::Serialize;
-use serde_json::Value;
 use zeroize::Zeroizing;
 
-use super::params::{Refusal, read, reply};
+use super::network_routes::{RouteList, TestParams, Tried};
+use super::params::Refusal;
 use super::{BAD_PARAMS, Caller, REFUSED};
 use crate::config::Config;
 use crate::network::routes::unlocks::{self, Owner};
@@ -23,7 +23,7 @@ use crate::network::routes::{self, RouteCatalog};
 /// What `routes/unlock` takes.
 #[derive(FromValue)]
 #[map(crate = ::coqui_acp_api::guatiao)]
-struct UnlockParams {
+pub(super) struct UnlockParams {
     /// The route that asks.
     name: String,
     /// The person's answer to what it asks.
@@ -33,14 +33,14 @@ struct UnlockParams {
 /// What `routes/lock` takes.
 #[derive(FromValue, Debug)]
 #[map(crate = ::coqui_acp_api::guatiao)]
-struct LockParams {
+pub(super) struct LockParams {
     /// The route to take back.
     name: String,
 }
 
 /// `routes/unlock`.
 #[derive(Debug, Serialize)]
-struct Unlocked {
+pub(super) struct Unlocked {
     name: String,
     unlocked: bool,
     /// The link this connection is, which a session names in `initialize` (`dev.boriken.canoa/link`) to reach the route through it.
@@ -49,7 +49,7 @@ struct Unlocked {
 
 /// `routes/lock`.
 #[derive(Debug, Serialize)]
-struct Locked {
+pub(super) struct Locked {
     name: String,
     /// Whether this connection held an unlock.
     was_unlocked: bool,
@@ -71,39 +71,36 @@ pub(super) fn owner_of(caller: &Caller) -> Result<Owner, Refusal> {
 
 /// `routes/unlock` `{"name", "answer"}`: the provider judges the answer with nothing started, then the route opens for this
 /// connection alone. Refused in the provider's words, which hold no value; a refused answer leaves what the connection had.
-// typed-boundary: free-form the control channel's reply, written from a derived struct by `reply`; the params are read through `read`
 pub(super) fn unlock(
     config: &Config,
     catalog: &RouteCatalog,
     caller: &Caller,
-    params: &Value,
-) -> Result<Value, Refusal> {
-    let UnlockParams { name, answer } = read("routes/unlock", params)?;
+    asked: UnlockParams,
+) -> Result<Unlocked, Refusal> {
+    let UnlockParams { name, answer } = asked;
     let owner = owner_of(caller)?;
     let answer = Zeroizing::new(answer.expose().clone());
     if answer.is_empty() {
         return Err((BAD_PARAMS, "answer is empty".to_owned()));
     }
     unlocks::unlock(config, catalog, &name, &owner, answer).map_err(|why| (REFUSED, why))?;
-    Ok(reply(&Unlocked {
+    Ok(Unlocked {
         name,
         unlocked: true,
         link: owner.link(),
-    }))
+    })
 }
 
 /// `routes/lock` `{"name"}`: this connection's answer is forgotten and its lease ends.
-// typed-boundary: free-form the control channel's reply, written from a derived struct by `reply`; the params are read through `read`
-pub(super) fn lock(caller: &Caller, params: &Value) -> Result<Value, Refusal> {
-    let LockParams { name } = read("routes/lock", params)?;
+pub(super) fn lock(caller: &Caller, asked: LockParams) -> Result<Locked, Refusal> {
+    let LockParams { name } = asked;
     let owner = owner_of(caller)?;
     let was_unlocked = unlocks::lock(&owner, &name);
-    Ok(reply(&Locked { name, was_unlocked }))
+    Ok(Locked { name, was_unlocked })
 }
 
 /// `routes/list`, with what this connection has unlocked.
-// typed-boundary: free-form the control channel's reply, written from a derived struct by `reply`
-pub(super) fn list(config: &Config, catalog: &RouteCatalog, caller: &Caller) -> Value {
+pub(super) fn list(config: &Config, catalog: &RouteCatalog, caller: &Caller) -> RouteList {
     let owner = owner_of(caller).ok();
     let mut listed = super::network_routes::list_with(config, catalog, &|name| {
         owner
@@ -111,20 +108,19 @@ pub(super) fn list(config: &Config, catalog: &RouteCatalog, caller: &Caller) -> 
             .is_some_and(|owner| unlocks::is_unlocked(config, catalog, owner, name))
     });
     listed.link = owner.as_ref().map(Owner::link);
-    reply(&listed)
+    listed
 }
 
 /// `routes/test`: a route that asks to be unlocked is tried over the lease this connection unlocked, never over one it did not.
-// typed-boundary: free-form the control channel's reply, written from a derived struct by `reply`; the params are read through `read`
 pub(super) fn test(
     config: &Config,
     catalog: &RouteCatalog,
     caller: &Caller,
-    params: &Value,
-) -> Result<Value, Refusal> {
+    asked: TestParams,
+) -> Result<Tried, Refusal> {
     let owner = owner_of(caller).ok();
     let open = routes::opener(config);
-    super::network_routes::test_over(config, params, &|name| match &owner {
+    super::network_routes::test_over(config, asked, &|name| match &owner {
         _ if !routes::asks_unlock(catalog, config, name) => open(name),
         Some(owner) => routes::network_for(catalog, config, name, owner),
         None => Err(routes::locked_without_a_connection(name)),

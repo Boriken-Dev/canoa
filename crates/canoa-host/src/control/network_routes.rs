@@ -100,7 +100,7 @@ struct AccountRouteParams {
 /// What `routes/test` takes.
 #[derive(FromValue, Debug)]
 #[map(crate = ::coqui_acp_api::guatiao)]
-struct TestParams {
+pub(super) struct TestParams {
     /// The route to open.
     name: String,
     /// The address to reach through it; the first of `[network] endpoints` when absent or empty.
@@ -242,7 +242,7 @@ struct AccountRouted {
 
 /// `routes/test`: how the route reached the address, or why it did not.
 #[derive(Debug, Serialize)]
-struct Tried {
+pub(super) struct Tried {
     ok: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     url: Option<String>,
@@ -625,20 +625,20 @@ pub(super) fn set_account_route(
 /// `routes/test` `{"name", "url"?}`: opens the route and says how it would reach `url` (the first of `[network] endpoints` when
 /// absent): the proxy chosen, the time, and the failure in words.
 pub(super) fn test(config: &Config, params: &Value) -> Result<Value, Refusal> {
-    test_over(config, params, &routes::opener(config))
+    let asked: TestParams = read("routes/test", params)?;
+    test_over(config, asked, &routes::opener(config)).map(|tried| reply(&tried))
 }
 
 /// [`test`] with the network of the route `name` opened by `open`, which a connection that unlocked the route supplies its own lease
 /// to.
-// typed-boundary: free-form the control channel's reply, written from a derived struct by `reply`; the params are read through `read`
 pub(super) fn test_over(
     config: &Config,
-    params: &Value,
+    asked: TestParams,
     open: &dyn Fn(
         &str,
     ) -> Result<std::sync::Arc<batey_net::network::Network>, routes::RouteFailure>,
-) -> Result<Value, Refusal> {
-    let TestParams { name, url } = read("routes/test", params)?;
+) -> Result<Tried, Refusal> {
+    let TestParams { name, url } = asked;
     let name = name.as_str();
     if !has(config, name) {
         return Err((NOT_FOUND, format!("no route called {name}")));
@@ -659,7 +659,7 @@ pub(super) fn test_over(
     let network = match opened {
         Ok(network) => network,
         Err(failure) => {
-            return Ok(reply(&Tried {
+            return Ok(Tried {
                 ok: false,
                 url: None,
                 via: None,
@@ -667,12 +667,12 @@ pub(super) fn test_over(
                 millis: None,
                 why: Some(failure.to_string()),
                 kind: Some(format!("{:?}", failure.kind)),
-            }));
+            });
         }
     };
     let chosen = network.resolver().lookup(&url);
     let millis = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-    Ok(reply(&match chosen {
+    Ok(match chosen {
         Ok(found) => Tried {
             ok: true,
             via: Some(
@@ -699,5 +699,5 @@ pub(super) fn test_over(
             why: Some(error.to_string()),
             kind: None,
         },
-    }))
+    })
 }

@@ -4,21 +4,19 @@
 
 use std::collections::BTreeMap;
 
-use coqui_aos::{
-    Document, INTERPRETERS, OverlayTree, Settings, SkillOrigin, default_on, dependencies_of,
-    hooks_of, read_front_matter, read_overlay, rules_of, skill_entries,
-};
-use serde_json::Value;
-
-use super::super::params::{read, reply};
 use super::contents_rows::{
     Contents, KnowledgeRow, OverlayContents, Read, ReadAhead, ReadAheadEntry, ReadAheadParams,
     SkillContents, SkillRow, ViewRow,
 };
 use super::rows::{CheckParams, SkillSourceParams};
 use super::{Caller, Overlays, PoisonError, Trust, bad, refused};
+use coqui_aos::{
+    Document, INTERPRETERS, OverlayTree, Settings, SkillOrigin, default_on, dependencies_of,
+    hooks_of, read_front_matter, read_overlay, rules_of, skill_entries,
+};
+use serde_json::Value;
 
-type Outcome = Result<Value, (i32, String)>;
+type Refused = (i32, String);
 
 /// The most entries one call reads, so one answer and one request stay a size a link carries.
 const MAX_ENTRIES: usize = 32;
@@ -37,10 +35,10 @@ impl Overlays {
     pub(crate) fn read_ahead(
         &self,
         caller: &Caller,
-        params: &Value,
+        asked: ReadAheadParams,
         local: &dyn Fn(&str) -> bool,
-    ) -> Outcome {
-        let ReadAheadParams { os, entries } = read("store/read_ahead", params)?;
+    ) -> Result<ReadAhead, Refused> {
+        let ReadAheadParams { os, entries } = asked;
         let os = os.as_deref().unwrap_or("linux");
         if entries.len() > MAX_ENTRIES {
             return Err(bad(&format!("entries holds at most {MAX_ENTRIES}")));
@@ -58,7 +56,7 @@ impl Overlays {
             };
             answer.insert(entry.id.clone(), said);
         }
-        Ok(reply(&ReadAhead { entries: answer }))
+        Ok(ReadAhead { entries: answer })
     }
 
     /// One overlay: fetched and checked under its name, read, then discarded. Reading the same name is one at a time.

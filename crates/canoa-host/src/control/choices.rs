@@ -6,13 +6,22 @@
 //! out is refused, as its sessions are. An account is one the entry offers; a key trusted with accounts may name any other
 //! account of the entry's provider, as it may in a session.
 
-use serde_json::Value;
+use coqui_acp_api::guatiao::FromValue;
 
 use super::accounts::Accounts;
-use super::{Caller, DENIED, NOT_FOUND, REFUSED, bad, text_param};
+use super::typed_wire::Typed;
+use super::{Caller, DENIED, NOT_FOUND, REFUSED, bad};
 use crate::config::Config;
 
 type Refusal = (i32, String);
+
+/// What `options/choices` takes.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(super) struct ChoicesParams {
+    pub entry: Option<String>,
+    pub account: Option<String>,
+}
 
 /// The agent a built-in source runs when canoa.cfg has no entry of that name: the bundled agent the source is named for.
 fn built_in(name: &str) -> Option<&'static str> {
@@ -37,9 +46,16 @@ fn reaches(caller: &Caller, config: &Config, name: &str, portal: bool) -> bool {
 }
 
 /// `options/choices` `{"entry", "account"?}`: the choices of the entry, as `canoa options --entry --format json` prints them.
-pub(super) fn call(accounts: &Accounts, caller: &Caller, params: &Value) -> Result<Value, Refusal> {
-    let name = text_param(params, "entry")?.ok_or_else(|| bad("entry is missing or not text"))?;
-    let account = text_param(params, "account")?;
+pub(super) fn call(
+    accounts: &Accounts,
+    caller: &Caller,
+    asked: ChoicesParams,
+) -> Result<Typed<crate::options::ChoicesWire>, Refusal> {
+    let name = asked
+        .entry
+        .as_deref()
+        .ok_or_else(|| bad("entry is missing or not text"))?;
+    let account = asked.account.as_deref();
     let config = accounts.config()?;
     if config.entry(name).is_none() && built_in(name).is_none() {
         return Err((NOT_FOUND, format!("this host has no source called {name}")));
@@ -72,7 +88,7 @@ pub(super) fn call(accounts: &Accounts, caller: &Caller, params: &Value) -> Resu
         (None, None) => built_in(name).map(|harness| crate::options::preset(harness, None)),
     };
     choices
-        .map(|choices| choices.to_json())
+        .map(|choices| Typed(choices.to_wire()))
         .ok_or_else(|| (NOT_FOUND, format!("this host has no source called {name}")))
 }
 

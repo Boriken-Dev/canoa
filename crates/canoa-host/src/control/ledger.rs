@@ -17,13 +17,77 @@ use std::sync::{MutexGuard, PoisonError};
 use canoa::history_store::{
     AggFn, Aggregate, Cell, Change, Cond, Figure, Op, Order, Select, Write, all_of,
 };
-use serde_json::{Map, Value, json};
+use coqui_acp_api::guatiao::{FromValue, Value as Given};
+use serde::Serialize;
+use serde_json::Value;
 
 use super::{
     Caller, Control, DENIED, Grant, MAX_ID, MAX_PAGE, OWNER_BYTES, OWNER_RESERVE, REFUSED,
-    TOTAL_BYTES, allow, bad, now_millis, text_param,
+    TOTAL_BYTES, allow, bad, now_millis,
 };
 use crate::history::Db;
+
+type Refused = (i32, String);
+
+/// What `ledger/list` takes.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(super) struct ListParams {
+    limit: Option<u64>,
+    after: Option<String>,
+    all: Option<bool>,
+}
+
+/// One record of `ledger/list`.
+#[derive(Debug, Serialize)]
+struct LedgerRecord {
+    id: String,
+    updated: i64,
+    owner: String,
+    record: Value,
+}
+
+/// `ledger/list`.
+#[derive(Debug, Serialize)]
+pub(super) struct LedgerPage {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    next: Option<String>,
+    records: Vec<LedgerRecord>,
+}
+
+/// What `ledger/put` takes.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(super) struct PutParams {
+    id: Option<String>,
+    record: Option<Given>,
+}
+
+/// `ledger/put`.
+#[derive(Debug, Serialize)]
+pub(super) struct PutReply {
+    id: String,
+    updated: u64,
+}
+
+/// What `ledger/remove` takes.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(super) struct RemoveParams {
+    id: Option<String>,
+}
+
+/// `ledger/remove`.
+#[derive(Debug, Serialize)]
+pub(super) struct RemovedReply {
+    removed: bool,
+}
+
+/// `ledger/clear`.
+#[derive(Debug, Serialize)]
+pub(super) struct ClearedReply {
+    removed: u64,
+}
 
 /// The table the records are kept in.
 const TABLE: &str = "listings";
@@ -110,19 +174,18 @@ impl Control {
         self.ledger.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub(super) fn list(&self, caller: &Caller, params: &Value) -> Result<Value, (i32, String)> {
+    pub(super) fn list(&self, caller: &Caller, asked: ListParams) -> Result<LedgerPage, Refused> {
         allow(caller, Grant::LedgerRead)?;
-        let limit = match params.get("limit") {
-            None | Some(Value::Null) => 100,
-            Some(value) => value
-                .as_u64()
-                .and_then(|limit| usize::try_from(limit).ok())
+        let limit = match asked.limit {
+            None => 100,
+            Some(limit) => usize::try_from(limit)
+                .ok()
                 .filter(|limit| (1..=MAX_PAGE).contains(limit))
                 .ok_or_else(|| bad(&format!("limit is 1 to {MAX_PAGE}")))?,
         };
-        let after = text_param(params, "after")?;
+        let after = asked.after.as_deref();
         // What a key put is the key's, never the app's own: the app reads only its own records unless it asks for all.
-        let all = caller.is_owner() && params.get("all") == Some(&Value::Bool(true));
+        let all = caller.is_owner() && asked.all == Some(true);
         let db = self.lock();
         let mut mine = Vec::new();
         if !all {
@@ -161,41 +224,42 @@ impl Control {
             .to_vec();
         let rows = db.select(select).map_err(failed)?;
         let more = rows.rows.len() > limit;
-        let page: Vec<Value> = rows
+        let records: Vec<LedgerRecord> = rows
             .rows
             .iter()
             .take(limit)
             .map(|row| {
                 let text = |at: usize| row.get(at).and_then(Cell::as_text).unwrap_or_default();
-                json!({
-                    "id": text(0),
-                    "updated": row.get(2).and_then(Cell::as_int).unwrap_or(0),
-                    "owner": text(1),
-                    "record": serde_json::from_str::<Value>(text(3)).unwrap_or(Value::Null),
-                })
+                LedgerRecord {
+                    id: text(0).to_owned(),
+                    updated: row.get(2).and_then(Cell::as_int).unwrap_or(0),
+                    owner: text(1).to_owned(),
+                    // typed-boundary: free-form each record is the application's own opaque session note
+                    record: serde_json::from_str::<Value>(text(3)).unwrap_or(Value::Null),
+                }
             })
             .collect();
-        let mut out = Map::new();
-        if more && let Some(last) = page.last() {
-            out.insert("next".into(), last["id"].clone());
-        }
-        out.insert("records".into(), Value::Array(page));
-        Ok(Value::Object(out))
+        let next = more
+            .then(|| records.last().map(|last| last.id.clone()))
+            .flatten();
+        Ok(LedgerPage { next, records })
     }
 
-    pub(super) fn put(&self, caller: &Caller, params: &Value) -> Result<Value, (i32, String)> {
+    pub(super) fn put(&self, caller: &Caller, asked: PutParams) -> Result<PutReply, Refused> {
         allow(caller, Grant::LedgerWrite)?;
-        let id = text_param(params, "id")?.ok_or_else(|| bad("id is needed"))?;
+        let id = asked.id.as_deref().ok_or_else(|| bad("id is needed"))?;
         if id.is_empty() || id.chars().count() > MAX_ID || id.chars().any(char::is_control) {
             return Err(bad(&format!(
                 "id is 1 to {MAX_ID} characters, none of them control characters"
             )));
         }
-        let record = params
-            .get("record")
-            .filter(|record| record.is_object())
+        let record = asked
+            .record
+            .as_ref()
+            .and_then(|record| serde_json::to_value(guatiao_serde::Serializable::from(record)).ok())
+            .filter(Value::is_object)
             .ok_or_else(|| bad("record is an object"))?;
-        let size = serde_json::to_vec(record).map_or(usize::MAX, |bytes| bytes.len());
+        let size = serde_json::to_vec(&record).map_or(usize::MAX, |bytes| bytes.len());
         if size > self.max_record_bytes {
             return Err((
                 REFUSED,
@@ -264,17 +328,24 @@ impl Control {
                 },
                 Change::Upsert {
                     table: TABLE.to_owned(),
-                    row: row_of(owner, id, updated, size, record),
+                    row: row_of(owner, id, updated, size, &record),
                 },
             ],
         };
         db.write(write).map_err(|error| failed(error.message))?;
-        Ok(json!({"id": id, "updated": updated}))
+        Ok(PutReply {
+            id: id.to_owned(),
+            updated,
+        })
     }
 
-    pub(super) fn remove(&self, caller: &Caller, params: &Value) -> Result<Value, (i32, String)> {
+    pub(super) fn remove(
+        &self,
+        caller: &Caller,
+        asked: RemoveParams,
+    ) -> Result<RemovedReply, Refused> {
         allow(caller, Grant::LedgerWrite)?;
-        let id = text_param(params, "id")?.ok_or_else(|| bad("id is needed"))?;
+        let id = asked.id.as_deref().ok_or_else(|| bad("id is needed"))?;
         let db = self.lock();
         let mine: Vec<String> = holders(&db, id)?
             .into_iter()
@@ -283,7 +354,7 @@ impl Control {
             .collect();
         // A record of another key is not there, as far as this caller can tell.
         if mine.is_empty() {
-            return Ok(json!({"removed": false}));
+            return Ok(RemovedReply { removed: false });
         }
         db.write(Write {
             ops: mine
@@ -298,10 +369,10 @@ impl Control {
                 .collect(),
         })
         .map_err(|error| failed(error.message))?;
-        Ok(json!({"removed": true}))
+        Ok(RemovedReply { removed: true })
     }
 
-    pub(super) fn clear(&self, caller: &Caller) -> Result<Value, (i32, String)> {
+    pub(super) fn clear(&self, caller: &Caller) -> Result<ClearedReply, Refused> {
         allow(caller, Grant::LedgerWrite)?;
         let db = self.lock();
         let filter = if caller.is_owner() {
@@ -317,7 +388,9 @@ impl Control {
                 }],
             })
             .map_err(|error| failed(error.message))?;
-        Ok(json!({"removed": written.affected}))
+        Ok(ClearedReply {
+            removed: written.affected,
+        })
     }
 }
 

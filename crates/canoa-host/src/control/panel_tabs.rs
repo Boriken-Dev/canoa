@@ -5,43 +5,54 @@ use std::collections::BTreeMap;
 use canoa::panel_tab::{MAX_SURFACE_BYTES, RenderRequest, SurfaceAction};
 use coqui_acp_api::guatiao::{Alloc, FromValue, ToValue, Value as ProviderValue};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 
-use super::params::read;
-use super::{NOT_FOUND, REFUSED, bad, text_param};
-use crate::panel_tabs::TabCatalog;
+use super::{NOT_FOUND, REFUSED, bad};
+use crate::panel_tabs::{TabCatalog, TabsList};
 
-type Outcome = Result<Value, (i32, String)>;
+type Refused = (i32, String);
 
 /// The most lines `panel_tabs/tail` answers when the request names none.
 const DEFAULT_LINES: u64 = 500;
 
+/// What `panel_tabs/tail` takes.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(crate) struct TailParams {
+    id: Option<String>,
+    lines: Option<u64>,
+}
+
+/// `panel_tabs/tail`.
+#[derive(Debug, Serialize)]
+pub(crate) struct TailReply {
+    id: String,
+    text: String,
+}
+
 /// `{"tabs": [...]}`, see [`TabCatalog::list`].
-pub(crate) fn list(catalog: &TabCatalog) -> Value {
+pub(crate) fn list(catalog: &TabCatalog) -> TabsList {
     catalog.list()
 }
 
 /// `{"id", "text"}`: the latest `lines` lines of the log kind `id`.
-pub(crate) fn tail(catalog: &TabCatalog, params: &Value) -> Outcome {
-    let id = text_param(params, "id")?.ok_or_else(|| bad("id is needed"))?;
-    let lines = match params.get("lines") {
-        None | Some(Value::Null) => DEFAULT_LINES,
-        Some(value) => value
-            .as_u64()
-            .ok_or_else(|| bad("lines is a whole number"))?,
-    };
-    let lines = u32::try_from(lines).unwrap_or(u32::MAX);
+pub(crate) fn tail(catalog: &TabCatalog, asked: TailParams) -> Result<TailReply, Refused> {
+    let id = asked.id.as_deref().ok_or_else(|| bad("id is needed"))?;
+    let lines = u32::try_from(asked.lines.unwrap_or(DEFAULT_LINES)).unwrap_or(u32::MAX);
     if catalog.info(id).is_none() {
         return Err((NOT_FOUND, format!("this host has no panel tab {id}")));
     }
     let text = catalog.tail(id, lines).map_err(|why| (REFUSED, why))?;
-    Ok(json!({"id": id, "text": text}))
+    Ok(TailReply {
+        id: id.to_owned(),
+        text,
+    })
 }
 
 /// What `panel_tabs/render` takes.
 #[derive(FromValue, Debug)]
 #[map(crate = ::coqui_acp_api::guatiao)]
-struct RenderParams {
+pub(crate) struct RenderParams {
     /// The panel tab.
     id: String,
     /// The conversation's working folder, when it has one.
@@ -53,7 +64,7 @@ struct RenderParams {
 /// What `panel_tabs/act` takes.
 #[derive(FromValue, Debug)]
 #[map(crate = ::coqui_acp_api::guatiao)]
-struct ActParams {
+pub(crate) struct ActParams {
     /// The panel tab.
     id: String,
     /// The event name the button declares.
@@ -72,7 +83,7 @@ struct Message(serde_json::Map<String, Value>);
 
 /// The answer of `panel_tabs/render` and `panel_tabs/act`.
 #[derive(Serialize)]
-struct Surface {
+pub(crate) struct Surface {
     /// The panel tab.
     id: String,
     /// The provider's messages.
@@ -88,36 +99,7 @@ fn data(
         .map_err(|_| bad(&format!("{field} could not be read")))
 }
 
-/// `panel_tabs/render` and `panel_tabs/act`.
-// typed-boundary: free-form a control method's parameters and answer are the JSON-RPC envelope, read into a struct on the first line
-pub(crate) fn surface(catalog: &TabCatalog, method: &str, params: &Value) -> Outcome {
-    let (id, reply) = if method == "panel_tabs/render" {
-        let asked: RenderParams = read(method, params)?;
-        let state = data(asked.state, "state")?;
-        let id = asked.id;
-        ensure_known(catalog, &id)?;
-        let reply = catalog.surface(&id, |tab, info, reach| {
-            tab.render(
-                RenderRequest::new(id.clone(), asked.folder, info.place, state),
-                reach,
-            )
-        });
-        (id, reply)
-    } else {
-        let asked: ActParams = read(method, params)?;
-        if asked.name.is_empty() {
-            return Err(bad("name is needed"));
-        }
-        if asked.surface_id.is_empty() {
-            return Err(bad("surfaceId is needed"));
-        }
-        let context = data(asked.context, "context")?;
-        let id = asked.id;
-        ensure_known(catalog, &id)?;
-        let action = SurfaceAction::new(asked.name, asked.surface_id, context);
-        let reply = catalog.surface(&id, |tab, _, reach| tab.act(action, reach));
-        (id, reply)
-    };
+fn decode_surface(id: String, reply: Result<String, String>) -> Result<Surface, Refused> {
     let reply = reply.map_err(|why| (REFUSED, why))?;
     if reply.len() > MAX_SURFACE_BYTES {
         return Err((
@@ -131,7 +113,37 @@ pub(crate) fn surface(catalog: &TabCatalog, method: &str, params: &Value) -> Out
             "the panel tab reply is not a JSON array of messages".to_owned(),
         )
     })?;
-    Ok(super::params::reply(&Surface { id, messages }))
+    Ok(Surface { id, messages })
+}
+
+/// `panel_tabs/render`.
+pub(crate) fn render(catalog: &TabCatalog, asked: RenderParams) -> Result<Surface, Refused> {
+    let state = data(asked.state, "state")?;
+    let id = asked.id;
+    ensure_known(catalog, &id)?;
+    let reply = catalog.surface(&id, |tab, info, reach| {
+        tab.render(
+            RenderRequest::new(id.clone(), asked.folder, info.place, state),
+            reach,
+        )
+    });
+    decode_surface(id, reply)
+}
+
+/// `panel_tabs/act`.
+pub(crate) fn act(catalog: &TabCatalog, asked: ActParams) -> Result<Surface, Refused> {
+    if asked.name.is_empty() {
+        return Err(bad("name is needed"));
+    }
+    if asked.surface_id.is_empty() {
+        return Err(bad("surfaceId is needed"));
+    }
+    let context = data(asked.context, "context")?;
+    let id = asked.id;
+    ensure_known(catalog, &id)?;
+    let action = SurfaceAction::new(asked.name, asked.surface_id, context);
+    let reply = catalog.surface(&id, |tab, _, reach| tab.act(action, reach));
+    decode_surface(id, reply)
 }
 
 fn ensure_known(catalog: &TabCatalog, id: &str) -> Result<(), (i32, String)> {

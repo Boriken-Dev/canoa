@@ -403,7 +403,7 @@ struct PoolAccountWire {
 /// Wire shape of `Choices`, as `canoa options --format json` and `options/choices` answer it.
 #[derive(ToValue, FromValue, Schema, Clone, Debug, PartialEq, Eq)]
 #[map(crate = ::coqui_acp_api::guatiao)]
-struct ChoicesWire {
+pub(crate) struct ChoicesWire {
     known: bool,
     unknown_because: Option<String>,
     unknown_kind: Option<String>,
@@ -484,7 +484,7 @@ impl Choices {
         }
     }
 
-    fn to_wire(&self) -> ChoicesWire {
+    pub(crate) fn to_wire(&self) -> ChoicesWire {
         let models = self
             .models
             .iter()

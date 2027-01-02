@@ -5,12 +5,10 @@
 use canoa::content::{EntryKind, Provenance, Refusal, RefusalKind, Stat};
 use coqui_acp_api::guatiao::FromValue;
 use serde::Serialize;
-use serde_json::Value;
 
-use super::params::{read, reply};
 use super::{Control, NOT_FOUND, REFUSED, bad};
 
-type Outcome = Result<Value, (i32, String)>;
+type Refused = (i32, String);
 
 /// The most a page of a listing holds unless the caller asks for less.
 const PAGE: u32 = 200;
@@ -20,7 +18,7 @@ const PREVIEW_BYTES: u64 = 64 * 1024;
 /// What `content/stat`, `content/resolve` take: the place to ask about.
 #[derive(FromValue, Debug)]
 #[map(crate = ::coqui_acp_api::guatiao)]
-struct UriParams {
+pub(super) struct UriParams {
     /// The address or the path.
     uri: String,
 }
@@ -28,7 +26,7 @@ struct UriParams {
 /// What `content/list` takes.
 #[derive(FromValue, Debug)]
 #[map(crate = ::coqui_acp_api::guatiao)]
-struct ListParams {
+pub(super) struct ListParams {
     uri: String,
     /// Where the last page left off.
     cursor: Option<String>,
@@ -39,7 +37,7 @@ struct ListParams {
 /// What `content/read` takes.
 #[derive(FromValue, Debug)]
 #[map(crate = ::coqui_acp_api::guatiao)]
-struct ReadParams {
+pub(super) struct ReadParams {
     uri: String,
     /// The most bytes of the document to show as text.
     max_bytes: Option<u64>,
@@ -50,7 +48,7 @@ struct ReadParams {
 /// What `content/cache` takes.
 #[derive(FromValue, Debug, Default)]
 #[map(crate = ::coqui_acp_api::guatiao)]
-struct CacheParams {
+pub(super) struct CacheParams {
     /// Forgets the cache before it answers.
     clear: Option<bool>,
 }
@@ -78,7 +76,7 @@ struct StatRow {
 
 /// `content/stat`.
 #[derive(Debug, Serialize)]
-struct Statted {
+pub(super) struct Statted {
     stat: StatRow,
     badge: Option<String>,
 }
@@ -93,14 +91,14 @@ struct EntryRow {
 
 /// `content/list`.
 #[derive(Debug, Serialize)]
-struct Listed {
+pub(super) struct Listed {
     entries: Vec<EntryRow>,
     next: Option<String>,
 }
 
 /// `content/read`.
 #[derive(Debug, Serialize)]
-struct Shown {
+pub(super) struct Shown {
     text: String,
     bytes: usize,
     truncated: bool,
@@ -114,7 +112,7 @@ struct Shown {
 
 /// `content/resolve`.
 #[derive(Debug, Serialize)]
-struct Resolved {
+pub(super) struct Resolved {
     uri: String,
     revision: String,
     immutable: bool,
@@ -122,7 +120,7 @@ struct Resolved {
 
 /// `content/cache`.
 #[derive(Debug, Serialize)]
-struct CacheKept {
+pub(super) struct CacheKept {
     entries: usize,
     bytes: u64,
     max_bytes: u64,
@@ -196,23 +194,21 @@ impl Control {
     /// `content/stat` `{"uri"}` -> `{"stat": {kind, size?, modified_ms?, etag?, content_type?, revision?, immutable, digests: [{algorithm,
     /// value, provenance}]}, "badge"}` where `badge` names the hash the publisher states (`SHA-256`, `Git blob`, ...) or is null.
     /// Needs `hosting`.
-    pub(super) fn content_stat(&self, params: &Value) -> Outcome {
-        let asked: UriParams = read("content/stat", params)?;
+    pub(super) fn content_stat(&self, asked: &UriParams) -> Result<Statted, Refused> {
         let uri = uri_of(&asked.uri)?;
         let stat = self
             .content_sources()
             .content()
             .stat(uri, true)
             .map_err(|why| refused(&why))?;
-        Ok(reply(&Statted {
+        Ok(Statted {
             stat: stat_row(&stat),
             badge: badge(&stat),
-        }))
+        })
     }
 
     /// `content/list` `{"uri", "cursor"?, "max_entries"?}` -> `{"entries": [{path, kind, size?}], "next"?}`. Needs `hosting`.
-    pub(super) fn content_list(&self, params: &Value) -> Outcome {
-        let asked: ListParams = read("content/list", params)?;
+    pub(super) fn content_list(&self, asked: ListParams) -> Result<Listed, Refused> {
         let uri = uri_of(&asked.uri)?;
         let max = asked
             .max_entries
@@ -223,7 +219,7 @@ impl Control {
             .content()
             .list_page(uri, true, max, asked.cursor)
             .map_err(|why| refused(&why))?;
-        Ok(reply(&Listed {
+        Ok(Listed {
             entries: listing
                 .entries
                 .iter()
@@ -234,14 +230,13 @@ impl Control {
                 })
                 .collect(),
             next: listing.next,
-        }))
+        })
     }
 
     /// `content/read` `{"uri", "max_bytes"?, "refresh"?}` -> `{"text", "bytes", "truncated", "from": "cache" | "fetched", "stat"?,
     /// "badge"?}`: the file as text (lossy), at most `max_bytes` of it (64 KiB unless asked), read through the content cache
     /// unless `refresh`. Needs `hosting`.
-    pub(super) fn content_read(&self, params: &Value) -> Outcome {
-        let asked: ReadParams = read("content/read", params)?;
+    pub(super) fn content_read(&self, asked: &ReadParams) -> Result<Shown, Refused> {
         let uri = uri_of(&asked.uri)?;
         let shown = asked.max_bytes.unwrap_or(PREVIEW_BYTES);
         let refresh = asked.refresh.unwrap_or(false);
@@ -252,45 +247,43 @@ impl Control {
             .map_err(|why| refused(&why))?;
         let total = read.bytes.len();
         let cut = usize::try_from(shown).unwrap_or(usize::MAX).min(total);
-        Ok(reply(&Shown {
+        Ok(Shown {
             text: String::from_utf8_lossy(&read.bytes[..cut]).into_owned(),
             bytes: total,
             truncated: cut < total,
             from: read.from,
             stat: read.stat.as_ref().map(stat_row),
             badge: read.stat.as_ref().map(badge),
-        }))
+        })
     }
 
     /// `content/resolve` `{"uri"}` -> `{"uri", "revision", "immutable"}`: a branch or tag made a commit. Needs `hosting`.
-    pub(super) fn content_resolve(&self, params: &Value) -> Outcome {
-        let asked: UriParams = read("content/resolve", params)?;
+    pub(super) fn content_resolve(&self, asked: &UriParams) -> Result<Resolved, Refused> {
         let uri = uri_of(&asked.uri)?;
         let resolved = self
             .content_sources()
             .content()
             .resolve(uri, true)
             .map_err(|why| refused(&why))?;
-        Ok(reply(&Resolved {
+        Ok(Resolved {
             uri: resolved.uri,
             revision: resolved.revision,
             immutable: resolved.immutable,
-        }))
+        })
     }
 
     /// `content/cache` `{"clear"?}` -> `{"entries", "bytes", "max_bytes", "cleared"?}`: what the content cache keeps; `clear: true`
     /// forgets it all first. Needs `hosting`.
-    pub(super) fn content_cache(&self, params: &Value) -> Outcome {
+    pub(super) fn content_cache(&self, asked: &CacheParams) -> Result<CacheKept, Refused> {
         let sources = self.content_sources();
         let content = sources.content();
-        let asked: CacheParams = read("content/cache", params)?;
         let cleared = asked.clear.unwrap_or(false).then(|| content.clear_cache());
         let (entries, bytes, max_bytes) = content.cache_stats().unwrap_or((0, 0, 0));
-        Ok(reply(&CacheKept {
+        Ok(CacheKept {
             entries,
             bytes,
             max_bytes,
             cleared,
-        }))
+        })
     }
 }

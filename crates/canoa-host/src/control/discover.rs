@@ -11,9 +11,26 @@ use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 use agentic_peer::discovery::{self, DirectoryCheck};
-use serde_json::{Value, json};
+use coqui_acp_api::guatiao::FromValue;
+use serde::Serialize;
+use serde_json::Value;
 
-use super::BAD_PARAMS;
+/// What `discover/nearby` takes.
+#[derive(FromValue, Debug, Default)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(crate) struct DiscoverParams {
+    pub seconds: Option<u64>,
+}
+
+/// `discover/nearby`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct DiscoverReply {
+    candidates: Vec<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    directory: Option<&'static str>,
+    #[serde(rename = "networkError", skip_serializing_if = "Option::is_none")]
+    network_error: Option<String>,
+}
 
 /// The longest a search may be asked to take.
 pub const MAX_SECONDS: u64 = 10;
@@ -25,27 +42,32 @@ pub const DEFAULT_SECONDS: u64 = 3;
 struct Slot {
     running: bool,
     finished: u64,
-    answer: Value,
+    answer: DiscoverReply,
 }
 
 /// Shared single-flight discovery state so concurrent callers coalesce onto one mDNS socket.
 static SLOT: Mutex<Slot> = Mutex::new(Slot {
     running: false,
     finished: 0,
-    answer: Value::Null,
+    answer: DiscoverReply {
+        candidates: Vec::new(),
+        directory: None,
+        network_error: None,
+    },
 });
 /// Notifies callers waiting on the active mDNS discovery run in `SLOT`.
 static DONE: Condvar = Condvar::new();
 
 /// Ends the running search when dropped, so a search that panics frees the callers waiting on it.
-struct Running(Option<Value>);
+struct Running(Option<DiscoverReply>);
 
 impl Drop for Running {
     fn drop(&mut self) {
-        let answer = self
-            .0
-            .take()
-            .unwrap_or_else(|| json!({ "candidates": [], "networkError": "the search failed" }));
+        let answer = self.0.take().unwrap_or_else(|| DiscoverReply {
+            candidates: Vec::new(),
+            directory: None,
+            network_error: Some("the search failed".to_owned()),
+        });
         let mut slot = SLOT.lock().unwrap_or_else(PoisonError::into_inner);
         slot.running = false;
         slot.finished += 1;
@@ -55,7 +77,7 @@ impl Drop for Running {
 }
 
 /// Runs `run` unless a search is running, in which case this waits for that search and answers what it found.
-fn shared(run: impl FnOnce() -> Value) -> Value {
+fn shared(run: impl FnOnce() -> DiscoverReply) -> DiscoverReply {
     let mut slot = SLOT.lock().unwrap_or_else(PoisonError::into_inner);
     if slot.running {
         let seen = slot.finished;
@@ -73,18 +95,14 @@ fn shared(run: impl FnOnce() -> Value) -> Value {
     answer
 }
 
-/// How long `params` asks a search to take: `seconds`, cut to [`MAX_SECONDS`].
-///
-/// # Errors
-/// When `seconds` is present and not a whole number.
-pub(crate) fn wait_of(params: &Value) -> Result<Duration, (i32, String)> {
-    match params.get("seconds") {
-        None | Some(Value::Null) => Ok(Duration::from_secs(DEFAULT_SECONDS)),
-        Some(value) => value
-            .as_u64()
-            .map(|seconds| Duration::from_secs(seconds.min(MAX_SECONDS)))
-            .ok_or_else(|| (BAD_PARAMS, "seconds is a whole number".to_owned())),
-    }
+/// How long `asked` asks a search to take: `seconds`, cut to [`MAX_SECONDS`].
+#[must_use]
+pub(crate) fn wait_of(asked: &DiscoverParams) -> Duration {
+    Duration::from_secs(
+        asked
+            .seconds
+            .map_or(DEFAULT_SECONDS, |seconds| seconds.min(MAX_SECONDS)),
+    )
 }
 
 /// `discover/nearby {seconds?}` -> `{"candidates": [{label, url, peer, method, source, webtransport, webtransportHash,
@@ -93,16 +111,14 @@ pub(crate) fn wait_of(params: &Value) -> Result<Duration, (i32, String)> {
 /// `directory` is `"shared"` when another user can change the descriptor folder (none of its descriptors were read) and
 /// `"unchecked"` when this platform could not say (they were read). `networkError` says why the link could not be searched; the
 /// descriptors are still read. A call that arrives while a search runs waits for it and answers what it found.
-///
-/// # Errors
-/// `-32602` for a `seconds` that is no whole number.
-pub(crate) fn nearby(params: &Value) -> Result<Value, (i32, String)> {
-    Ok(search(wait_of(params)?))
+#[must_use]
+pub(crate) fn nearby(asked: &DiscoverParams) -> DiscoverReply {
+    search(wait_of(asked))
 }
 
 /// The search itself, for a caller that has already read its wait.
 #[must_use]
-pub fn search(wait: Duration) -> Value {
+pub fn search(wait: Duration) -> DiscoverReply {
     shared(|| {
         let found = discovery::discover_report(wait);
         report(
@@ -127,54 +143,56 @@ fn report(
     candidates: &[discovery::Candidate],
     directory: Option<DirectoryCheck>,
     network_error: Option<&str>,
-) -> Value {
-    let mut reply = json!({
-        "candidates": candidates
+) -> DiscoverReply {
+    DiscoverReply {
+        candidates: candidates
             .iter()
             .take(discovery::MAX_CANDIDATES)
             .map(discovery::Candidate::to_json)
-            .collect::<Vec<_>>(),
-    });
-    if let Some(word) = directory.and_then(directory_word) {
-        reply["directory"] = word.into();
+            .collect(),
+        directory: directory.and_then(directory_word),
+        network_error: network_error.map(|error| {
+            error
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(200)
+                .collect()
+        }),
     }
-    if let Some(error) = network_error {
-        reply["networkError"] = error
-            .chars()
-            .filter(|c| !c.is_control())
-            .take(200)
-            .collect::<String>()
-            .into();
-    }
-    reply
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::control::{BAD_PARAMS, params};
+    use serde_json::json;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// The tests share the one slot: each runs alone.
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
+    fn parsed_wait(value: &Value) -> Result<Duration, (i32, String)> {
+        params::read::<DiscoverParams>("discover/nearby", value).map(|asked| wait_of(&asked))
+    }
+
     #[test]
     fn a_wait_is_a_whole_number_of_seconds_cut_to_the_most_a_search_takes() {
-        assert_eq!(wait_of(&json!({})).unwrap(), Duration::from_secs(3));
+        assert_eq!(parsed_wait(&json!({})).unwrap(), Duration::from_secs(3));
         assert_eq!(
-            wait_of(&json!({"seconds": null})).unwrap(),
+            parsed_wait(&json!({"seconds": null})).unwrap(),
             Duration::from_secs(3)
         );
         assert_eq!(
-            wait_of(&json!({"seconds": 2})).unwrap(),
+            parsed_wait(&json!({"seconds": 2})).unwrap(),
             Duration::from_secs(2)
         );
         assert_eq!(
-            wait_of(&json!({"seconds": 3600})).unwrap(),
+            parsed_wait(&json!({"seconds": 3600})).unwrap(),
             Duration::from_secs(10)
         );
         for bad in [json!("soon"), json!(-1), json!(1.5), json!(true)] {
-            let refused = wait_of(&json!({ "seconds": bad })).unwrap_err();
+            let refused = parsed_wait(&json!({ "seconds": bad })).unwrap_err();
             assert_eq!(refused.0, BAD_PARAMS, "{bad}");
         }
     }
@@ -192,7 +210,11 @@ mod tests {
                     runs.fetch_add(1, Ordering::SeqCst);
                     started.send(()).unwrap();
                     wait.recv().unwrap();
-                    json!({"candidates": ["leader"]})
+                    DiscoverReply {
+                        candidates: vec![json!("leader")],
+                        directory: None,
+                        network_error: None,
+                    }
                 })
             })
         };
@@ -202,7 +224,11 @@ mod tests {
             std::thread::spawn(move || {
                 shared(|| {
                     runs.fetch_add(1, Ordering::SeqCst);
-                    json!({"candidates": ["follower"]})
+                    DiscoverReply {
+                        candidates: vec![json!("follower")],
+                        directory: None,
+                        network_error: None,
+                    }
                 })
             })
         };
@@ -210,7 +236,7 @@ mod tests {
         release.send(()).unwrap();
         let led = leader.join().unwrap();
         let followed = follower.join().unwrap();
-        assert_eq!(led, json!({"candidates": ["leader"]}));
+        assert_eq!(params::reply(&led), json!({"candidates": ["leader"]}));
         assert_eq!(
             followed, led,
             "the follower answers what the running search found"
@@ -223,8 +249,8 @@ mod tests {
         let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
         let failed = std::thread::spawn(|| shared(|| panic!("the search failed")));
         assert!(failed.join().is_err());
-        let next = shared(|| json!({"candidates": []}));
-        assert_eq!(next, json!({"candidates": []}));
+        let next = shared(DiscoverReply::default);
+        assert_eq!(params::reply(&next), json!({"candidates": []}));
     }
 
     /// A search's reply from a descriptor folder alone: the search of the link is mDNS, which no test on Windows starts.
@@ -251,7 +277,11 @@ mod tests {
         .expect("a descriptor");
 
         let read = discovery::read_descriptors(&folder);
-        let reply = report(&read.candidates, Some(read.directory), Some("no\nlink"));
+        let reply = params::reply(&report(
+            &read.candidates,
+            Some(read.directory),
+            Some("no\nlink"),
+        ));
         std::fs::remove_dir_all(&folder).expect("removed");
         assert_eq!(reply["candidates"][0]["label"], "Nearby", "{reply}");
         assert_eq!(reply["candidates"][0]["url"], url.as_str(), "{reply}");

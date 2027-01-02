@@ -7,7 +7,7 @@
 
 use std::collections::BTreeSet;
 
-use serde_json::{Value, json};
+use serde::Serialize;
 
 use super::DENIED;
 
@@ -423,8 +423,8 @@ impl Caller {
     }
 
     /// `host/grants`: the names of what this caller may do beyond the ledger, so an application shows only what it can use.
-    pub(super) fn grants_json(&self) -> Value {
-        let names: Vec<&str> = GRANT_SPECS
+    pub(super) fn grants(&self) -> GrantsReply {
+        let grants: Vec<&'static str> = GRANT_SPECS
             .iter()
             .map(|spec| spec.grant)
             // A build with no portal has none to administer: the application does not offer the page.
@@ -432,7 +432,7 @@ impl Caller {
             .filter(|grant| self.may(*grant))
             .map(Grant::as_str)
             .collect();
-        json!({"grants": names})
+        GrantsReply { grants }
     }
 
     /// Own devices and keys allowed to read secrets may keep them within a destination.
@@ -463,6 +463,12 @@ impl Caller {
             Self::Peer { id, .. } => id == owner,
         }
     }
+}
+
+/// `host/grants`.
+#[derive(Debug, Serialize)]
+pub(super) struct GrantsReply {
+    grants: Vec<&'static str>,
 }
 
 /// What a refused key is told besides what it asked for: the access is the person's alone, and how the person gives it.

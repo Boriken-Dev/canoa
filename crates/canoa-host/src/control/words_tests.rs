@@ -247,7 +247,13 @@ fn the_offers_of_the_knowledge_work_are_worded_in_the_language_a_call_names() {
         config.assist.operations.clone(),
         std::time::Duration::from_secs(60),
     );
-    let english = offers(&assist, &config, &ProviderCatalog::none(), &json!({})).expect("offers");
+    let english = serde_json::to_value(offers(
+        &assist,
+        &config,
+        &ProviderCatalog::none(),
+        &super::kb_rows::OffersParams { offer: None },
+    ))
+    .expect("offers");
     let mut spanish = english.clone();
     crate::words::localize("kb/offers", &mut spanish, "es");
     let titles = |answer: &serde_json::Value| -> Vec<String> {

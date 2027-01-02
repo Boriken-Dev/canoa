@@ -427,9 +427,16 @@ fn usage_read_sends_the_figures_when_the_list_of_models_hangs() {
         .expect("stored");
     let cache = super::usage_read::Cache::default();
     let began = std::time::Instant::now();
-    let answered =
-        super::usage_read::call(&rig.accounts, None, None, &cache, &json!({"account": "gw"}))
-            .expect("answered");
+    let answered = super::params::reply(
+        &super::usage_read::call(
+            &rig.accounts,
+            None,
+            None,
+            &cache,
+            super::params::read("usage/read", &json!({"account": "gw"})).expect("params"),
+        )
+        .expect("answered"),
+    );
     let waited = began.elapsed();
     behaviour.hangs.store(false, Ordering::SeqCst);
     assert!(waited < Duration::from_secs(25), "{waited:?}");
@@ -442,18 +449,15 @@ fn usage_read_sends_the_figures_when_the_list_of_models_hangs() {
 
 #[test]
 fn usage_read_refuses_a_parameter_of_the_wrong_type_naming_it() {
-    let rig = rig("usage", CFG);
-    let cache = super::usage_read::Cache::default();
-    let (code, why) =
-        super::usage_read::call(&rig.accounts, None, None, &cache, &json!({"account": 3}))
-            .expect_err("refused");
+    let (code, why) = super::params::read::<super::accounts_rows::UsageParams>(
+        "usage/read",
+        &json!({"account": 3}),
+    )
+    .expect_err("refused");
     assert_eq!(code, BAD_PARAMS);
     assert!(why.contains("account"), "{why}");
-    let (code, why) = super::usage_read::call(
-        &rig.accounts,
-        None,
-        None,
-        &cache,
+    let (code, why) = super::params::read::<super::accounts_rows::UsageParams>(
+        "usage/read",
         &json!({"account": "work", "harness": false}),
     )
     .expect_err("refused");

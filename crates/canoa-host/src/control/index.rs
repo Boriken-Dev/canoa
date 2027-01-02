@@ -5,29 +5,13 @@ use serde_json::Value;
 use super::index_rows::{
     Entry, IndexParams, IndexReply, ProgramEntry, ProgramNeeds, ProgramsSourceRow, SourceRow,
 };
-use super::params::{read, reply};
+use super::params::reply;
 use super::store_rows::{ListParams, StoreList, StoreRow};
 use super::typed_wire::Typed;
 use super::{Caller, Control, DENIED, Grant};
 use crate::store::index::catalog_rows;
 
-type Outcome = Result<Value, (i32, String)>;
-
 impl Control {
-    /// `store/index` `{"refresh"?: bool, "icons"?: bool}` -> `{"schema", "sources": [...], "entries": [...]}`.
-    ///
-    /// Catalog entries are read with `overlay.read` and program entries with `store.programs`; a key holding one sees only
-    /// that half, and one holding neither is refused. The sources are the ones canoa.cfg lists: a key names none, so the
-    /// host fetches only places its owner chose. `refresh` forces the fetch, which is `overlay.write`'s.
-    pub(super) fn store_index(&self, caller: &Caller, params: &Value) -> Outcome {
-        let asked: IndexParams = read("store/index", params)?;
-        Ok(reply(&self.store_index_spaced(
-            caller,
-            &asked,
-            std::time::Duration::ZERO,
-        )?))
-    }
-
     /// `store/index`, where a refresh is asked of a source only if its last attempt is at least `gap` old.
     pub(super) fn store_index_spaced(
         &self,

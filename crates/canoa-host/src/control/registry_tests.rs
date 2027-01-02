@@ -2,6 +2,8 @@ use std::io::Write as _;
 use std::net::TcpListener;
 use std::sync::Mutex;
 
+use serde_json::json;
+
 use super::*;
 use crate::control::overlays_tests::ask;
 use crate::control::{Control, Grant};
@@ -260,10 +262,14 @@ fn which_looks_in_the_folders_of_installed_runtimes_after_path() {
         use std::os::unix::fs::PermissionsExt as _;
         fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).expect("mode");
     }
-    let asked = json!({"names": ["runtime-tool-x"]});
-    let without = which(&asked, &[]).expect("answers");
+    let asked = || WhichParams {
+        names: Some(vec!["runtime-tool-x".to_owned()]),
+    };
+    let without = crate::control::params::reply(&which(asked(), &[]).expect("answers"));
     assert_eq!(without["found"]["runtime-tool-x"], Value::Null);
-    let with = which(&asked, std::slice::from_ref(&root)).expect("answers");
+    let with = crate::control::params::reply(
+        &which(asked(), std::slice::from_ref(&root)).expect("answers"),
+    );
     assert_eq!(
         with["found"]["runtime-tool-x"],
         Value::String(file.display().to_string())

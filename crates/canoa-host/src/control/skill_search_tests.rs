@@ -10,6 +10,8 @@ use std::net::TcpListener;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use serde_json::json;
+
 use super::*;
 use crate::control::overlays_tests::{ask, dir, key};
 use crate::control::registry::Registry;

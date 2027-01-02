@@ -8,11 +8,9 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use coqui_acp_api::{HARNESS_LOGIN, LOCAL_ACCOUNT};
-use serde_json::Value;
 
 use super::accounts::Accounts;
 use super::accounts_rows::{Details, UsageAnswer, UsageParams, UsageRow};
-use super::params::{read, reply};
 use super::typed_wire::Typed;
 use super::{NOT_FOUND, REFUSED};
 use crate::accounts::matching::Catalogs;
@@ -34,13 +32,13 @@ pub(super) fn call(
     log: Option<&crate::usage_log::UsageLog>,
     book: Option<&crate::run::seats::SeatBook>,
     cache: &Cache,
-    params: &Value,
-) -> Result<Value, (i32, String)> {
+    asked: UsageParams,
+) -> Result<UsageAnswer, (i32, String)> {
     let UsageParams {
         account: name,
         harness,
         refresh,
-    } = read("usage/read", params)?;
+    } = asked;
     let name = name.as_str();
     let config = accounts.config()?;
     let account = if name == LOCAL_ACCOUNT {
@@ -168,7 +166,7 @@ pub(super) fn call(
         .wait()
         .first()
         .map(|listed| Typed(crate::model_families::of(listed, Some(&row.report), now)));
-    Ok(reply(&UsageAnswer { account: &row }))
+    Ok(UsageAnswer { account: row })
 }
 
 /// Whether a row of an account of kind `id` also shows the tokens the host recorded for it: a key (its kind says `key`), which has

@@ -545,7 +545,7 @@ impl Control {
 
     /// A key removes its own pairing: the real revoke, which ends its links within about a second. No grant is needed for what
     /// only takes access away; the owner holds no key.
-    fn forget(&self, caller: &Caller) -> Result<Value, (i32, String)> {
+    fn forget(&self, caller: &Caller) -> Result<RemovedReply, (i32, String)> {
         let Caller::Peer { id, .. } = caller else {
             return Err((REFUSED, "this link holds no key to forget".to_owned()));
         };
@@ -562,7 +562,9 @@ impl Control {
         if let Some(own) = self.own_keys() {
             let _ = own.revoked_all(id, &removed);
         }
-        Ok(json!({ "removed": !removed.is_empty() }))
+        Ok(RemovedReply {
+            removed: !removed.is_empty(),
+        })
     }
 
     /// Answers `accounts/*` for the owner.
@@ -632,21 +634,20 @@ impl Control {
     }
 
     /// `sessions/running`: the shared sessions running now that this caller may attach to, as the attach itself would admit it.
-    fn running_sessions(&self, caller: &Caller) -> Result<Value, (i32, String)> {
-        let list = self
+    fn running_sessions(&self, caller: &Caller) -> SessionsReply {
+        let sessions = self
             .sessions
             .as_ref()
             .map_or_else(Vec::new, |sessions| sessions.0.running(caller.key()));
-        Ok(json!({"sessions": list}))
+        SessionsReply { sessions }
     }
 
     /// `sessions/activity {session?}`: the shared sessions this caller may attach to, with what their agents' processes use.
-    fn session_activity(&self, caller: &Caller, params: &Value) -> Result<Value, (i32, String)> {
-        let session = text_param(params, "session")?;
-        let list = self.sessions.as_ref().map_or_else(Vec::new, |sessions| {
-            sessions.0.activity(caller.key(), session)
+    fn session_activity(&self, caller: &Caller, asked: SessionActivityParams) -> SessionsReply {
+        let sessions = self.sessions.as_ref().map_or_else(Vec::new, |sessions| {
+            sessions.0.activity(caller.key(), asked.session.as_deref())
         });
-        Ok(json!({"sessions": list}))
+        SessionsReply { sessions }
     }
 
     /// `sessions/watch {session, ...}`: arms, changes or takes away the watch of a shared session this caller may prompt.
@@ -689,24 +690,25 @@ impl Control {
         self
     }
 
-    fn usage_call(&self, method: &str, params: &Value) -> Result<Value, (i32, String)> {
+    fn usage_summary(
+        &self,
+        asked: &crate::usage_log::SummaryParams,
+    ) -> Result<crate::usage_log::Summary, (i32, String)> {
         let log = self
             .usage
             .as_ref()
             .ok_or((REFUSED, "this host keeps no usage records".to_owned()))?;
-        match method {
-            "usage/summary" => {
-                let asked: crate::usage_log::SummaryParams = params::read(method, params)?;
-                log.summary(&asked)
-                    .map(|summary| params::reply(&summary))
-                    .map_err(|what| bad(&what))
-            }
-            _ => {
-                let mut answer = log.limits();
-                self.fill_limit_providers(&mut answer);
-                Ok(answer)
-            }
-        }
+        log.summary(asked).map_err(|what| bad(&what))
+    }
+
+    fn usage_limits(&self) -> Result<Value, (i32, String)> {
+        let log = self
+            .usage
+            .as_ref()
+            .ok_or((REFUSED, "this host keeps no usage records".to_owned()))?;
+        let mut answer = log.limits();
+        self.fill_limit_providers(&mut answer);
+        Ok(answer)
     }
 
     fn fill_limit_providers(&self, answer: &mut Value) {
@@ -751,11 +753,13 @@ impl Control {
         entry: &str,
         account: Option<&str>,
     ) -> Option<Value> {
-        let mut params = json!({"entry": entry});
-        if let Some(account) = account {
-            params["account"] = json!(account);
-        }
-        choices::call(self.accounts().ok()?, caller, &params).ok()
+        let asked = choices::ChoicesParams {
+            entry: Some(entry.to_owned()),
+            account: account.map(str::to_owned),
+        };
+        choices::call(self.accounts().ok()?, caller, asked)
+            .ok()
+            .map(|choices| params::reply(&choices))
     }
 
     /// canoa.cfg as the host serves it, for what the loaded agents say of themselves; a host that keeps no accounts has none, and
@@ -1698,7 +1702,7 @@ impl Control {
     }
 
     /// `host/restart`: ends the host once this answer is sent.
-    fn restart_now(&self) -> Result<Value, (i32, String)> {
+    fn restart_now(&self) -> Result<RestartingReply, (i32, String)> {
         if self.stop.is_none() {
             return Err((
                 REFUSED,
@@ -1716,8 +1720,29 @@ impl Control {
         }
         self.restart.store(true, Ordering::SeqCst);
         self.restart_due.store(true, Ordering::SeqCst);
-        Ok(json!({"restarting": true}))
+        Ok(RestartingReply { restarting: true })
     }
+}
+
+#[derive(serde::Serialize)]
+struct RemovedReply {
+    removed: bool,
+}
+
+#[derive(serde::Serialize)]
+struct RestartingReply {
+    restarting: bool,
+}
+
+#[derive(serde::Serialize)]
+struct SessionsReply {
+    sessions: Vec<Value>,
+}
+
+#[derive(coqui_acp_api::guatiao::FromValue)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+struct SessionActivityParams {
+    session: Option<String>,
 }
 
 impl Control {

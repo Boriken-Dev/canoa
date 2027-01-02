@@ -740,9 +740,12 @@ impl<W: Write + Send + 'static> Relay<W> {
             Some("discover") => {
                 // Canoa installed is enough: the search is the same call the host answers `discover/nearby` with, and it
                 // reads only what this user's own processes advertised and what answers on the link.
-                let found = discover::wait_of(request)
-                    .map_err(|(_, error)| error)
-                    .map(discover::search);
+                let found = crate::control::params::read::<discover::DiscoverParams>(
+                    "discover/nearby",
+                    request,
+                )
+                .map_err(|(_, error)| error)
+                .map(|asked| serde_json::to_value(discover::nearby(&asked)).unwrap_or(Value::Null));
                 let message = match found {
                     Ok(mut found) => {
                         found["reply"] = "discover".into();

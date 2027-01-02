@@ -206,11 +206,8 @@ impl Control {
         let body = if lower.starts_with("https://") || lower.starts_with("http://") {
             // The registry's own list endpoint, read with the host's client and its rules for one.
             self.registry
-                .fetch(&json!({"url": address}), None)?
-                .get("body")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned()
+                .fetch(super::registry::FetchParams { url: Some(address) }, None)?
+                .body
         } else {
             // A repository is fetched into the folder this host keeps overlays in.
             content

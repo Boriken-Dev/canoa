@@ -214,7 +214,7 @@ pub(crate) struct UsageRow {
 }
 
 /// What `usage/read` answers.
-#[derive(Serialize)]
-pub(super) struct UsageAnswer<'a> {
-    pub account: &'a UsageRow,
+#[derive(Debug, Serialize)]
+pub(super) struct UsageAnswer {
+    pub account: UsageRow,
 }

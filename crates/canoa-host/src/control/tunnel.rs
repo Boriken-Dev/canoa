@@ -15,11 +15,43 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use batey_net::network::{Connection, Network, SecureConnection, ServerIdentity};
-use serde_json::{Value, json};
+use coqui_acp_api::guatiao::FromValue;
+use serde::Serialize;
 
-use super::{REFUSED, bad, text_param};
+use super::{REFUSED, bad};
 
-type Outcome = Result<Value, (i32, String)>;
+type Refused = (i32, String);
+
+/// What `network/tunnel` takes.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(crate) struct TunnelParams {
+    url: Option<String>,
+    seconds: Option<u64>,
+}
+
+/// The server's TLS certificate identity reported by `network/tunnel`.
+#[derive(Debug, Serialize)]
+pub(crate) struct TlsIdentity {
+    name: String,
+    subject: Option<String>,
+    sha256: Option<String>,
+}
+
+/// `network/tunnel`.
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub(crate) enum TunnelReply {
+    Direct {
+        direct: bool,
+    },
+    Listening {
+        port: u16,
+        token: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        tls: Option<TlsIdentity>,
+    },
+}
 
 /// How long the app has to open the connection it was told about unless it says otherwise.
 const DEFAULT_SECONDS: u64 = 30;
@@ -65,20 +97,18 @@ impl Tunnel {
     /// Either way this host then listens on the loopback `port` for the one connection the app makes within `seconds` (at
     /// least 1, 30 unless it says), which must begin with the `token` as the app got it and then carries the bytes both ways until
     /// either end closes.
-    pub(crate) fn run(&self, params: &Value) -> Outcome {
-        let url = text_param(params, "url")?.ok_or_else(|| bad("url is needed"))?;
+    pub(crate) fn run(&self, asked: TunnelParams) -> Result<TunnelReply, Refused> {
+        let url = asked.url.as_deref().ok_or_else(|| bad("url is needed"))?;
         let scheme = url.split_once("://").map(|(scheme, _)| scheme);
         if !matches!(scheme, Some(s) if s.eq_ignore_ascii_case("http") || s.eq_ignore_ascii_case("https"))
         {
             return Err(bad("url is http or https"));
         }
         let secure = scheme.is_some_and(|scheme| scheme.eq_ignore_ascii_case("https"));
-        let seconds = match params.get("seconds") {
-            None | Some(Value::Null) => DEFAULT_SECONDS,
-            Some(value) => value
-                .as_u64()
-                .filter(|seconds| *seconds >= 1)
-                .ok_or_else(|| bad("seconds is a whole number, at least 1"))?,
+        let seconds = match asked.seconds {
+            None => DEFAULT_SECONDS,
+            Some(seconds) if seconds >= 1 => seconds,
+            Some(_) => return Err(bad("seconds is a whole number, at least 1")),
         };
         let network = self.network.clone().unwrap_or_else(canoa::network::current);
         let refused = |error: batey_net::settings::NetworkError| {
@@ -93,7 +123,7 @@ impl Tunnel {
             (Upstream::Secure(connection), Some(server))
         } else {
             match network.tunnel(url).map_err(refused)? {
-                None => return Ok(json!({"direct": true})),
+                None => return Ok(TunnelReply::Direct { direct: true }),
                 Some(connection) => (Upstream::Plain(connection), None),
             }
         };
@@ -125,17 +155,19 @@ impl Tunnel {
                 );
             })
             .map_err(|error| (REFUSED, format!("The host cannot carry it: {error}")))?;
-        let mut reply = json!({"port": port, "token": token});
-        if let Some(ServerIdentity {
-            name,
-            subject,
-            sha256,
-            ..
-        }) = server
-        {
-            reply["tls"] = json!({"name": name, "subject": subject, "sha256": sha256});
-        }
-        Ok(reply)
+        let tls = server.map(
+            |ServerIdentity {
+                 name,
+                 subject,
+                 sha256,
+                 ..
+             }| TlsIdentity {
+                name,
+                subject,
+                sha256,
+            },
+        );
+        Ok(TunnelReply::Listening { port, token, tls })
     }
 }
 

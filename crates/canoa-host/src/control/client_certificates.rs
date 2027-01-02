@@ -5,7 +5,23 @@
 use std::sync::Arc;
 
 use batey_net::network::Network;
-use serde_json::{Value, json};
+use serde::Serialize;
+
+/// One client certificate of `network/client_certificates`.
+#[derive(Debug, Serialize)]
+pub(crate) struct CertificateRow {
+    pub thumbprint: String,
+    pub subject: String,
+    pub issuer: String,
+    pub not_after: u64,
+    pub source: String,
+}
+
+/// `network/client_certificates`.
+#[derive(Debug, Serialize)]
+pub(crate) struct CertificatesList {
+    pub certificates: Vec<CertificateRow>,
+}
 
 /// The certificates of the network the host presents them from.
 #[derive(Clone, Default)]
@@ -33,21 +49,19 @@ impl ClientCertificates {
     /// is the SHA-256 of the certificate in lower-case hex, which a network item names a certificate by; `not_after` is seconds since
     /// the Unix epoch; `source` says where it is held (the operating system's keystore, a PKCS#11 token, or the file
     /// a route's `client_certificate` names).
-    pub(crate) fn list(&self) -> Value {
+    pub(crate) fn list(&self) -> CertificatesList {
         let network = self.network.clone().unwrap_or_else(canoa::network::current);
-        let certificates: Vec<Value> = network
+        let certificates = network
             .client_identities()
             .into_iter()
-            .map(|identity| {
-                json!({
-                    "thumbprint": identity.thumbprint,
-                    "subject": identity.subject,
-                    "issuer": identity.issuer,
-                    "not_after": identity.not_after,
-                    "source": identity.source,
-                })
+            .map(|identity| CertificateRow {
+                thumbprint: identity.thumbprint,
+                subject: identity.subject,
+                issuer: identity.issuer,
+                not_after: identity.not_after,
+                source: identity.source,
             })
             .collect();
-        json!({ "certificates": certificates })
+        CertificatesList { certificates }
     }
 }

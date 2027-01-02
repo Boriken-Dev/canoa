@@ -98,6 +98,25 @@ const fn raw(method: &'static str, access: Access, handler: RawHandler) -> Route
     }
 }
 
+macro_rules! typed {
+    ($method:expr, $access:expr, $handler:expr) => {
+        rpc($method, $access, |control, caller, method, params| {
+            let asked = super::params::read(method, params)?;
+            let answer = ($handler)(control, caller, asked)?;
+            Ok(super::params::reply(&answer))
+        })
+    };
+}
+
+macro_rules! typed_no_params {
+    ($method:expr, $access:expr, $handler:expr) => {
+        rpc($method, $access, |control, caller, _, _| {
+            let answer = ($handler)(control, caller)?;
+            Ok(super::params::reply(&answer))
+        })
+    };
+}
+
 const OWNER_KEYS_MSG: &str = "only the person's own devices say which keys are the person's own";
 const OWNER_NETWORK_MSG: &str =
     "only the person running this host sends requests through its network";
@@ -114,65 +133,81 @@ const OWNER_LIMITS_MSG: &str = "only the person running this host lets a turn th
 
 /// Dispatch table mapping control RPC method names to required grants and handlers.
 pub(super) static ROUTES: &[Route] = &[
-    rpc(
+    typed!(
         "ledger/list",
         Access::Require(Grant::LedgerRead),
-        Control::r_ledger_list,
+        |c: &Control, caller: &Caller, asked| c.list(caller, asked)
     ),
-    rpc(
+    typed_no_params!(
         "sessions/running",
         Access::Require(Grant::LedgerRead),
-        Control::r_running_sessions,
+        |c: &Control, caller: &Caller| Ok(c.running_sessions(caller))
     ),
-    rpc(
+    typed!(
         "sessions/activity",
         Access::Require(Grant::LedgerRead),
-        Control::r_session_activity,
+        |c: &Control, caller: &Caller, asked| Ok(c.session_activity(caller, asked))
     ),
     rpc(
         "sessions/watch",
         Access::Require(Grant::SessionsWatch),
         Control::r_session_watch,
     ),
-    rpc(
+    typed!(
         "ledger/put",
         Access::Require(Grant::LedgerWrite),
-        Control::r_ledger_put,
+        |c: &Control, caller: &Caller, asked| c.put(caller, asked)
     ),
-    rpc(
+    typed!(
         "ledger/remove",
         Access::Require(Grant::LedgerWrite),
-        Control::r_ledger_remove,
+        |c: &Control, caller: &Caller, asked| c.remove(caller, asked)
     ),
-    rpc(
+    typed_no_params!(
         "ledger/clear",
         Access::Require(Grant::LedgerWrite),
-        Control::r_ledger_clear,
+        |c: &Control, caller: &Caller| c.clear(caller)
     ),
-    rpc("peer/forget", Access::Open, Control::r_forget),
-    rpc("host/grants", Access::Open, Control::r_grants),
+    typed_no_params!(
+        "peer/forget",
+        Access::Open,
+        |c: &Control, caller: &Caller| c.forget(caller)
+    ),
+    typed_no_params!(
+        "host/grants",
+        Access::Open,
+        |_: &Control, caller: &Caller| Ok(caller.grants())
+    ),
     rpc("fs/read", Access::Require(Grant::Files), Control::r_fs_read),
     rpc(
         "fs/write",
         Access::All(&[Grant::Files, Grant::FilesWrite]),
         Control::r_fs_write,
     ),
-    rpc("state/get", Access::Require(Grant::State), Control::r_state),
-    rpc("state/put", Access::Require(Grant::State), Control::r_state),
-    rpc(
+    typed!(
+        "state/get",
+        Access::Require(Grant::State),
+        |c: &Control, _: &Caller, asked| c.state.get(asked)
+    ),
+    typed!(
+        "state/put",
+        Access::Require(Grant::State),
+        |c: &Control, _: &Caller, asked| c.state.put(asked)
+    ),
+    typed!(
         "state/append",
         Access::Require(Grant::State),
-        Control::r_state,
+        |c: &Control, _: &Caller, asked| c.state.append(asked)
     ),
-    rpc(
+    typed!(
         "state/list",
         Access::Require(Grant::State),
-        Control::r_state,
+        |c: &Control, _: &Caller, asked| c.state.list(asked)
     ),
-    rpc(
+    typed!(
         "state/remove",
         Access::Require(Grant::State),
-        Control::r_state,
+        |c: &Control, _: &Caller, asked| c.state.remove(asked)
     ),
     rpc("fs/list", Access::Require(Grant::Folders), Control::r_files),
     rpc("fs/info", Access::Require(Grant::Folders), Control::r_files),
@@ -314,15 +349,15 @@ pub(super) static ROUTES: &[Route] = &[
         Access::Require(Grant::Hosting),
         Control::r_config_advanced_set,
     ),
-    rpc(
+    typed_no_params!(
         "looks/list",
         Access::Require(Grant::ConfigRead),
-        Control::r_config_view,
+        |c: &Control, _: &Caller| Ok(super::looks::list(&c.loaded_config()?))
     ),
-    rpc(
+    typed_no_params!(
         "profile_items/list",
         Access::Require(Grant::ConfigRead),
-        Control::r_config_view,
+        |c: &Control, _: &Caller| Ok(super::profile_items::list(&c.loaded_config()?))
     ),
     rpc(
         "settings/sections",
@@ -344,135 +379,155 @@ pub(super) static ROUTES: &[Route] = &[
         Access::Require(Grant::ServicesSetup),
         Control::r_section_input,
     ),
-    rpc(
+    typed_no_params!(
         "panel_tabs/list",
         Access::Require(Grant::ConfigRead),
-        Control::r_config_view,
+        |c: &Control, _: &Caller| Ok(super::panel_tabs::list(&crate::panel_tabs::TabCatalog::of(
+            &c.loaded_config()?
+        )))
     ),
-    rpc(
+    typed!(
         "panel_tabs/tail",
         Access::Require(Grant::Hosting),
-        Control::r_panel_tabs_tail,
+        |c: &Control, _: &Caller, asked| super::panel_tabs::tail(
+            &crate::panel_tabs::TabCatalog::of(&c.loaded_config()?),
+            asked
+        )
     ),
-    rpc(
+    typed!(
         "panel_tabs/render",
         Access::Require(Grant::Hosting),
-        Control::r_panel_tabs_surface,
+        |c: &Control, _: &Caller, asked| super::panel_tabs::render(
+            &crate::panel_tabs::TabCatalog::of(&c.loaded_config()?),
+            asked
+        )
     ),
-    rpc(
+    typed!(
         "panel_tabs/act",
         Access::Require(Grant::Hosting),
-        Control::r_panel_tabs_surface,
+        |c: &Control, _: &Caller, asked| super::panel_tabs::act(
+            &crate::panel_tabs::TabCatalog::of(&c.loaded_config()?),
+            asked
+        )
     ),
-    rpc(
+    typed_no_params!(
         "file_viewers/list",
         Access::Require(Grant::ConfigRead),
-        Control::r_config_view,
+        |c: &Control, _: &Caller| Ok(super::file_viewers::list(
+            &crate::file_viewers::ViewerCatalog::of(&c.loaded_config()?)
+        ))
     ),
-    rpc(
+    typed!(
         "file_viewers/render",
         Access::Require(Grant::Files),
-        Control::r_file_viewers_render,
+        |c: &Control, _: &Caller, asked| super::file_viewers::render(
+            &crate::file_viewers::ViewerCatalog::of(&c.loaded_config()?),
+            &c.files,
+            asked
+        )
     ),
-    rpc(
+    typed_no_params!(
         "providers/list",
         Access::Require(Grant::ConfigRead),
-        Control::r_config_view,
+        |c: &Control, _: &Caller| Ok(super::providers::list(&c.loaded_config()?))
     ),
-    rpc(
+    typed_no_params!(
         "providers/registered",
         Access::Require(Grant::ConfigRead),
-        Control::r_config_view,
+        |c: &Control, _: &Caller| Ok(super::providers::registered(&c.loaded_config()?))
     ),
-    rpc(
+    typed!(
         "providers/switch",
         Access::Require(Grant::Hosting),
-        Control::r_providers_switch,
+        |c: &Control, _: &Caller, asked| c.providers_switch(asked)
     ),
     rpc(
         "providers/source_settings",
         Access::Require(Grant::Hosting),
         Control::r_providers_source_settings,
     ),
-    rpc(
+    typed_no_params!(
         "host/keys",
         Access::Require(Grant::Hosting),
-        Control::r_hosting,
+        |c: &Control, _: &Caller| c.host_keys()
     ),
-    rpc(
+    typed!(
         "host/accept",
         Access::Require(Grant::Hosting),
-        Control::r_hosting,
+        |c: &Control, caller: &Caller, asked| c.host_accept(caller, asked)
     ),
-    rpc(
+    typed!(
         "host/own",
         Access::Owner(OWNER_KEYS_MSG),
-        Control::r_hosting,
+        |c: &Control, _: &Caller, asked| c.host_own(asked)
     ),
-    rpc(
+    typed!(
         "host/revoke",
         Access::Require(Grant::Hosting),
-        Control::r_hosting,
+        |c: &Control, _: &Caller, asked| c.host_revoke(asked)
     ),
-    rpc(
+    typed!(
         "host/which",
         Access::Require(Grant::StoreRead),
-        Control::r_which,
+        |_: &Control, _: &Caller, asked| super::registry::which(
+            asked,
+            &crate::sources::program_dirs()
+        )
     ),
-    rpc(
+    typed_no_params!(
         "host/restart",
         Access::Require(Grant::HostRestart),
-        Control::r_restart,
+        |c: &Control, _: &Caller| c.restart_now()
     ),
     rpc(
         "extension/catalogs",
         Access::Dynamic(&[Grant::OverlayRead, Grant::OverlayWrite]),
         Control::r_extension_catalogs,
     ),
-    rpc(
+    typed!(
         "content/stat",
         Access::Require(Grant::Hosting),
-        Control::r_content_stat,
+        |c: &Control, _: &Caller, asked| c.content_stat(&asked)
     ),
-    rpc(
+    typed!(
         "content/list",
         Access::Require(Grant::Hosting),
-        Control::r_content_list,
+        |c: &Control, _: &Caller, asked| c.content_list(asked)
     ),
-    rpc(
+    typed!(
         "content/read",
         Access::Require(Grant::Hosting),
-        Control::r_content_read,
+        |c: &Control, _: &Caller, asked| c.content_read(&asked)
     ),
-    rpc(
+    typed!(
         "content/resolve",
         Access::Require(Grant::Hosting),
-        Control::r_content_resolve,
+        |c: &Control, _: &Caller, asked| c.content_resolve(&asked)
     ),
-    rpc(
+    typed!(
         "content/cache",
         Access::Require(Grant::Hosting),
-        Control::r_content_cache,
+        |c: &Control, _: &Caller, asked| c.content_cache(&asked)
     ),
-    rpc(
+    typed_no_params!(
         "content/schemes",
         Access::Require(Grant::ConfigRead),
-        Control::r_content_schemes,
+        |c: &Control, _: &Caller| Ok(c.content_schemes())
     ),
-    rpc(
+    typed!(
         "store/catalogs",
         Access::Dynamic(&[Grant::OverlayRead]),
-        Control::r_store_catalogs,
+        |c: &Control, caller: &Caller, asked| c.store_catalogs(caller, asked)
     ),
     rpc(
         "store/catalog",
         Access::Require(Grant::OverlayWrite),
         Control::r_store_catalog,
     ),
-    rpc(
+    typed!(
         "store/catalog_set",
         Access::Require(Grant::ConfigWrite),
-        Control::r_store_catalog_set,
+        |c: &Control, caller: &Caller, asked| c.store_catalog_set(caller, asked)
     ),
     rpc(
         "extension/plan",
@@ -499,135 +554,177 @@ pub(super) static ROUTES: &[Route] = &[
         Access::Require(Grant::Upload),
         Control::r_upload,
     ),
-    rpc(
+    typed!(
         "overlay/installed",
         Access::Require(Grant::OverlayRead),
-        Control::r_overlays,
+        |c: &Control, _: &Caller, asked: super::overlays::rows::InstalledParams| c
+            .overlays
+            .installed(asked.name.as_deref())
     ),
-    rpc(
+    typed!(
         "overlay/updates",
         Access::Require(Grant::OverlayRead),
-        Control::r_overlays,
+        |c: &Control, caller: &Caller, asked| c.overlay_updates(caller, &asked)
     ),
-    rpc(
+    typed!(
         "overlay/needs",
         Access::All(&[Grant::OverlayRead, Grant::StorePrograms]),
-        Control::r_overlays,
+        |c: &Control, _: &Caller, asked: super::overlays::rows::NameParams| c
+            .overlays
+            .needs(&asked.name)
     ),
-    rpc(
+    typed!(
         "overlay/prepare",
         Access::All(&[Grant::OverlayWrite, Grant::StorePrograms]),
-        Control::r_overlays,
+        |c: &Control, _: &Caller, asked: super::overlays::rows::NameParams| c
+            .overlays
+            .prepare(&asked.name)
     ),
-    rpc(
+    typed!(
         "overlay/read",
         Access::Require(Grant::OverlayRead),
-        Control::r_overlays,
+        |c: &Control, caller: &Caller, asked: super::overlays::rows::TokenParams| c
+            .overlays
+            .read(caller, &asked.token)
     ),
-    rpc(
+    typed!(
         "catalog/read",
         Access::Require(Grant::OverlayRead),
-        Control::r_overlays,
+        |c: &Control, _: &Caller, asked: super::overlays::rows::CatalogReadParams| c
+            .overlays
+            .catalog_read(&asked)
     ),
-    rpc(
+    typed_no_params!(
         "skill/list",
         Access::Require(Grant::OverlayRead),
-        Control::r_overlays,
+        |c: &Control, _: &Caller| c.overlays.skill_list()
     ),
-    rpc(
+    typed!(
         "skill/read",
         Access::Require(Grant::OverlayRead),
-        Control::r_overlays,
+        |c: &Control, _: &Caller, asked: super::overlays::rows::SkillNameParams| c
+            .overlays
+            .skill_read(&asked.name)
     ),
-    rpc(
+    typed!(
         "store/contents",
         Access::Require(Grant::OverlayRead),
-        Control::r_overlays,
+        |c: &Control, caller: &Caller, asked| c.registry.contents(caller, asked)
     ),
-    rpc(
+    typed!(
         "store/contents_put",
         Access::Require(Grant::OverlayRead),
-        Control::r_overlays,
+        |c: &Control, caller: &Caller, asked| c.registry.put_contents(caller, asked)
     ),
-    rpc(
+    typed!(
         "overlay/check",
         Access::Require(Grant::OverlayWrite),
-        Control::r_overlays,
+        |c: &Control, caller: &Caller, asked: super::overlays::rows::CheckParams| c
+            .overlays
+            .check_in(&c.tree_content(), caller, &asked, &|repo| {
+                c.may_read_source(caller, repo)
+            })
     ),
-    rpc(
+    typed!(
         "overlay/apply",
         Access::Require(Grant::OverlayWrite),
-        Control::r_overlays,
+        |c: &Control, caller: &Caller, asked: super::overlays::rows::ApplyParams| c.overlays.apply(
+            caller,
+            &asked.token,
+            asked.catalog.as_deref()
+        )
     ),
-    rpc(
+    typed!(
         "overlay/remove",
         Access::Require(Grant::OverlayWrite),
-        Control::r_overlays,
+        |c: &Control, _: &Caller, asked: super::overlays::rows::NameParams| c
+            .overlays
+            .remove(&asked.name)
     ),
-    rpc(
+    typed!(
         "overlay/discard",
         Access::Require(Grant::OverlayWrite),
-        Control::r_overlays,
+        |c: &Control, _: &Caller, asked: super::overlays::rows::NameParams| c
+            .overlays
+            .discard(&asked.name)
     ),
-    rpc(
+    typed!(
         "catalog/fetch",
         Access::Require(Grant::OverlayWrite),
-        Control::r_overlays,
+        |c: &Control, caller: &Caller, asked: super::overlays::rows::FetchParams| c
+            .overlays
+            .catalog_fetch(&asked, &|repo| c.may_read_source(caller, repo))
     ),
-    rpc(
+    typed!(
         "catalog/remove",
         Access::Require(Grant::OverlayWrite),
-        Control::r_overlays,
+        |c: &Control, _: &Caller, asked: super::overlays::rows::CatalogRemoveParams| c
+            .overlays
+            .catalog_remove(&asked)
     ),
-    rpc(
+    typed!(
         "skill/fetch",
         Access::Require(Grant::OverlayWrite),
-        Control::r_overlays,
+        |c: &Control, caller: &Caller, asked: super::overlays::rows::SkillSourceParams| c
+            .overlays
+            .skill_fetch_in(&c.tree_content(), &asked, &|repo| {
+                c.may_read_source(caller, repo)
+            })
     ),
-    rpc(
+    typed!(
         "skill/scan",
         Access::Require(Grant::OverlayWrite),
-        Control::r_overlays,
+        |c: &Control, caller: &Caller, asked: super::overlays::rows::SkillSourceParams| c
+            .overlays
+            .skill_scan_in(&c.tree_content(), &asked, &|repo| {
+                c.may_read_source(caller, repo)
+            })
     ),
-    rpc(
+    typed!(
         "skill/save",
         Access::Require(Grant::OverlayWrite),
-        Control::r_overlays,
+        |c: &Control, _: &Caller, asked: super::overlays::rows::SaveParams| c
+            .overlays
+            .skill_save(&asked)
     ),
-    rpc(
+    typed!(
         "skill/remove",
         Access::Require(Grant::OverlayWrite),
-        Control::r_overlays,
+        |c: &Control, _: &Caller, asked: super::overlays::rows::SkillNameParams| c
+            .overlays
+            .skill_remove(&asked.name)
     ),
-    rpc(
+    typed!(
         "registry/fetch",
         Access::Require(Grant::OverlayWrite),
-        Control::r_overlays,
+        |c: &Control, caller: &Caller, asked| c.registry_fetch(caller, asked)
     ),
-    rpc(
+    typed!(
         "skill/search",
         Access::Require(Grant::OverlayWrite),
-        Control::r_overlays,
+        |c: &Control, _: &Caller, asked| c.skill_search(asked)
     ),
-    rpc(
+    typed!(
         "store/read_ahead",
         Access::Require(Grant::OverlayWrite),
-        Control::r_overlays,
+        |c: &Control, caller: &Caller, asked| c
+            .overlays
+            .read_ahead(caller, asked, &|repo| { c.may_read_source(caller, repo) })
     ),
-    rpc(
+    typed!(
         "network/fetch",
         Access::Owner(OWNER_NETWORK_MSG),
-        Control::r_network,
+        |c: &Control, _: &Caller, asked| c.fetch.run(asked)
     ),
-    rpc(
+    typed!(
         "network/tunnel",
         Access::Owner(OWNER_NETWORK_MSG),
-        Control::r_network,
+        |c: &Control, _: &Caller, asked| c.tunnel.run(asked)
     ),
-    rpc(
+    typed_no_params!(
         "network/client_certificates",
         Access::Require(Grant::ConfigWrite),
-        Control::r_network,
+        |c: &Control, _: &Caller| Ok(c.client_certificates.list())
     ),
     raw(
         "worktree/new",
@@ -744,14 +841,18 @@ pub(super) static ROUTES: &[Route] = &[
         Access::Require(Grant::StorePrograms),
         Control::r_stores_jobs,
     ),
-    rpc(
+    typed!(
         "store/index",
         Access::Dynamic(&[
             Grant::OverlayRead,
             Grant::StorePrograms,
             Grant::OverlayWrite,
         ]),
-        Control::r_store_index,
+        |c: &Control, caller: &Caller, asked| c.store_index_spaced(
+            caller,
+            &asked,
+            std::time::Duration::ZERO
+        )
     ),
     rpc(
         "telemetry/catalog",
@@ -838,15 +939,15 @@ pub(super) static ROUTES: &[Route] = &[
         Access::Owner(OWNER_HISTORY_MSG),
         Control::r_history,
     ),
-    rpc(
+    typed_no_params!(
         "assistant/info",
         Access::Owner(OWNER_ASSISTANT_MSG),
-        Control::r_assistant,
+        |c: &Control, _: &Caller| c.assistant_info()
     ),
-    rpc(
+    typed_no_params!(
         "assistant/open",
         Access::Owner(OWNER_ASSISTANT_MSG),
-        Control::r_assistant,
+        |c: &Control, _: &Caller| c.assistant_open()
     ),
     rpc(
         "schedules/list",
@@ -918,50 +1019,50 @@ pub(super) static ROUTES: &[Route] = &[
         Access::Require(Grant::ConfigWrite),
         Control::r_accounts,
     ),
-    rpc(
+    typed_no_params!(
         "environments/list",
         Access::Require(Grant::ConfigRead),
-        Control::r_environments,
+        |c: &Control, _: &Caller| c.environments_list()
     ),
-    rpc(
+    typed_no_params!(
         "environments/offers",
         Access::Require(Grant::ConfigRead),
-        Control::r_environments,
+        |c: &Control, _: &Caller| c.environments_offers()
     ),
-    rpc(
+    typed!(
         "environments/set",
         Access::Require(Grant::ConfigWrite),
-        Control::r_environments,
+        |c: &Control, caller: &Caller, asked| c.environments_set(caller, asked)
     ),
-    rpc(
+    typed!(
         "environments/remove",
         Access::Require(Grant::ConfigWrite),
-        Control::r_environments,
+        |c: &Control, _: &Caller, asked| c.environments_remove(asked)
     ),
-    rpc(
+    typed_no_params!(
         "routes/list",
         Access::Require(Grant::ConfigRead),
-        Control::r_route_unlock,
+        |c: &Control, caller: &Caller| c.routes_list(caller)
     ),
-    rpc(
+    typed!(
         "routes/unlock",
         Access::Require(Grant::ConfigRead),
-        Control::r_route_unlock,
+        |c: &Control, caller: &Caller, asked| c.routes_unlock(caller, asked)
     ),
-    rpc(
+    typed!(
         "routes/lock",
         Access::Require(Grant::ConfigRead),
-        Control::r_route_unlock,
+        |_: &Control, caller: &Caller, asked| super::route_unlock::lock(caller, asked)
     ),
     rpc(
         "routes/offers",
         Access::Require(Grant::ConfigRead),
         Control::r_accounts,
     ),
-    rpc(
+    typed!(
         "routes/test",
         Access::Require(Grant::ConfigRead),
-        Control::r_route_unlock,
+        |c: &Control, caller: &Caller, asked| c.routes_test(caller, asked)
     ),
     rpc(
         "routes/set",
@@ -1033,34 +1134,64 @@ pub(super) static ROUTES: &[Route] = &[
         Access::Require(Grant::Accounts),
         Control::r_roles,
     ),
-    rpc(
+    typed!(
         "usage/summary",
         Access::Require(Grant::Usage),
-        Control::r_usage,
+        |c: &Control, _: &Caller, asked| c.usage_summary(&asked)
     ),
     rpc(
         "usage/limits",
         Access::Require(Grant::Usage),
-        Control::r_usage,
+        Control::r_usage_limits,
     ),
-    rpc(
+    typed!(
         "usage/read",
         Access::Require(Grant::Usage),
-        Control::r_usage,
+        |c: &Control, _: &Caller, asked| super::usage_read::call(
+            c.accounts()?,
+            c.usage.as_deref(),
+            c.seats.as_deref(),
+            &c.usage_cache,
+            asked
+        )
     ),
-    rpc(
+    typed_no_params!(
         "limits/state",
         Access::Require(Grant::Usage),
-        Control::r_limits,
+        |c: &Control, _: &Caller| c.limits_state()
     ),
-    rpc(
+    typed!(
         "limits/allow",
         Access::Owner(OWNER_LIMITS_MSG),
-        Control::r_limits,
+        |c: &Control, _: &Caller, asked| c.limits_allow(asked)
     ),
-    rpc("options/choices", Access::Open, Control::r_options_choices),
-    rpc("kb/offers", Access::Require(Grant::Accounts), Control::r_kb),
-    rpc("kb/test", Access::Require(Grant::Accounts), Control::r_kb),
+    typed!(
+        "options/choices",
+        Access::Open,
+        |c: &Control, caller: &Caller, asked| super::choices::call(c.accounts()?, caller, asked)
+    ),
+    typed!(
+        "kb/offers",
+        Access::Require(Grant::Accounts),
+        |c: &Control, caller: &Caller, asked| super::kb_offers::call_offers(
+            c.accounts.as_ref(),
+            c.assist.as_ref(),
+            c.stores().ok().as_deref(),
+            caller,
+            &asked
+        )
+    ),
+    typed!(
+        "kb/test",
+        Access::Require(Grant::Accounts),
+        |c: &Control, caller: &Caller, asked| super::kb_offers::call_test(
+            c.accounts.as_ref(),
+            c.assist.as_ref(),
+            c.stores().ok().as_deref(),
+            caller,
+            &asked
+        )
+    ),
     rpc(
         "assist/transcribe",
         Access::Require(Grant::Voice),
@@ -1081,20 +1212,29 @@ pub(super) static ROUTES: &[Route] = &[
         Access::Require(Grant::Voice),
         Control::r_assist_voice,
     ),
-    rpc(
+    typed!(
         "discover/nearby",
         Access::Require(Grant::Discover),
-        Control::r_discover,
+        |_: &Control, _: &Caller, asked| Ok(super::discover::nearby(&asked))
     ),
-    rpc(
+    typed_no_params!(
         "speech/offers",
         Access::Require(Grant::Voice),
-        Control::r_speech_offers,
+        |c: &Control, caller: &Caller| super::speech_offers::call_offers(
+            caller,
+            &c.files,
+            &super::speech_offers::Lend::new(c.accounts.as_ref(), c.stores().ok().as_deref()),
+        )
     ),
-    rpc(
+    typed!(
         "speech/enable",
         Access::Require(Grant::VoiceSetup),
-        Control::r_speech_offers,
+        |c: &Control, caller: &Caller, asked| super::speech_offers::call_enable(
+            caller,
+            &c.files,
+            &super::speech_offers::Lend::new(c.accounts.as_ref(), c.stores().ok().as_deref()),
+            &asked
+        )
     ),
     rpc(
         "speech/voices",
@@ -1148,30 +1288,30 @@ pub(super) static ROUTES: &[Route] = &[
         Access::Any(&[Grant::StoreRead, Grant::Terminal]),
         Control::r_shell_list,
     ),
-    rpc(
+    typed_no_params!(
         "terminal/open",
         Access::Require(Grant::Terminal),
-        Control::r_needs_output_link,
+        |_: &Control, _: &Caller| Control::needs_output_link()
     ),
-    rpc(
+    typed_no_params!(
         "terminal/write",
         Access::Require(Grant::Terminal),
-        Control::r_needs_output_link,
+        |_: &Control, _: &Caller| Control::needs_output_link()
     ),
-    rpc(
+    typed_no_params!(
         "terminal/resize",
         Access::Require(Grant::Terminal),
-        Control::r_needs_output_link,
+        |_: &Control, _: &Caller| Control::needs_output_link()
     ),
-    rpc(
+    typed_no_params!(
         "terminal/scrollback",
         Access::Require(Grant::Terminal),
-        Control::r_needs_output_link,
+        |_: &Control, _: &Caller| Control::needs_output_link()
     ),
-    rpc(
+    typed_no_params!(
         "terminal/close",
         Access::Require(Grant::Terminal),
-        Control::r_needs_output_link,
+        |_: &Control, _: &Caller| Control::needs_output_link()
     ),
     rpc(
         "portal/instances",
@@ -1209,20 +1349,20 @@ pub(super) static ROUTES: &[Route] = &[
         Access::Require(Grant::ServicesSetup),
         Control::r_setup,
     ),
-    rpc(
+    typed_no_params!(
         "asks/watch",
         Access::Any(&[Grant::Asks, Grant::ServicesSetup]),
-        Control::r_needs_output_link,
+        |_: &Control, _: &Caller| Control::needs_output_link()
     ),
-    rpc(
+    typed_no_params!(
         "notify/subscribe",
         Access::Require(Grant::Notify),
-        Control::r_needs_output_link,
+        |_: &Control, _: &Caller| Control::needs_output_link()
     ),
-    rpc(
+    typed_no_params!(
         "notify/attended",
         Access::Require(Grant::Notify),
-        Control::r_needs_output_link,
+        |_: &Control, _: &Caller| Control::needs_output_link()
     ),
     rpc(
         "notify/notifiers",
@@ -1244,10 +1384,10 @@ pub(super) static ROUTES: &[Route] = &[
         Access::Require(Grant::Notify),
         Control::r_notify,
     ),
-    rpc(
+    typed_no_params!(
         "store/apply",
         Access::Require(Grant::StorePrograms),
-        Control::r_needs_progress_link,
+        |_: &Control, _: &Caller| Control::needs_progress_link()
     ),
     rpc(
         "accounts/add",
@@ -1274,10 +1414,10 @@ pub(super) static ROUTES: &[Route] = &[
         Access::Require(Grant::Accounts),
         Control::r_accounts,
     ),
-    rpc(
+    typed_no_params!(
         "host/pair",
         Access::Require(Grant::Hosting),
-        Control::r_needs_progress_link,
+        |_: &Control, _: &Caller| Control::needs_progress_link()
     ),
 ];
 

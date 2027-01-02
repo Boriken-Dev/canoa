@@ -3,16 +3,47 @@
 //! register: off or on in `[host.disabled]`). Each is one read and one write of canoa.cfg under the lock every write takes, so it
 //! never takes another writer's change out; nothing here changes what a page could not write with `config/set`.
 
+use coqui_acp_api::guatiao::{FromValue, Value as Given};
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use super::{Caller, Control, DENIED, Grant, REFUSED, bad, text_param};
+use super::{Caller, Control, DENIED, Grant, REFUSED, bad};
 use crate::store::catalogs;
 
-type Outcome = Result<Value, (i32, String)>;
+type Refused = (i32, String);
+
+/// What `store/catalog_set` takes.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(super) struct CatalogSetParams {
+    #[map(rename = "type")]
+    kind: Option<String>,
+    label: Option<String>,
+    entry: Option<Given>,
+}
+
+/// What `store/catalog_set` answers.
+#[derive(Serialize)]
+pub(super) struct CatalogSetReply {
+    ok: bool,
+    #[serde(rename = "type")]
+    kind: String,
+    label: String,
+    catalogs: Vec<Value>,
+}
+
+/// What `providers/switch` takes.
+#[derive(FromValue, Debug)]
+#[map(crate = ::coqui_acp_api::guatiao)]
+pub(super) struct ProvidersSwitchParams {
+    kind: Option<String>,
+    id: Option<String>,
+    off: Option<bool>,
+}
 
 /// What `providers/switch` answers.
-#[derive(serde::Serialize)]
-struct Switched {
+#[derive(Serialize)]
+pub(super) struct Switched {
     ok: bool,
     kind: String,
     id: String,
@@ -39,10 +70,21 @@ impl Control {
     /// a string or a table (`{generator?, ...fields, pin?, ttl?, keys?, endpoints?}`) replaces the default of that label or adds one,
     /// and null takes the entry out of canoa.cfg (a default of that label is on again). A catalog made by a generator (a program the
     /// person names, or an extension's) takes the `hosting` grant, as writing it with `config/set` does. Needs `config.write`.
-    pub(super) fn store_catalog_set(&self, caller: &Caller, params: &Value) -> Outcome {
-        let kind = text_param(params, "type")?.ok_or_else(|| bad("type is needed"))?;
-        let label = text_param(params, "label")?.ok_or_else(|| bad("label is needed"))?;
-        let entry = params.get("entry").cloned().unwrap_or(Value::Null);
+    pub(super) fn store_catalog_set(
+        &self,
+        caller: &Caller,
+        asked: CatalogSetParams,
+    ) -> Result<CatalogSetReply, Refused> {
+        let kind = asked.kind.as_deref().ok_or_else(|| bad("type is needed"))?;
+        let label = asked
+            .label
+            .as_deref()
+            .ok_or_else(|| bad("label is needed"))?;
+        let entry = match asked.entry {
+            None => Value::Null,
+            Some(entry) => serde_json::to_value(guatiao_serde::Serializable::from(&entry))
+                .map_err(|_| bad("entry cannot be read"))?,
+        };
         if !matches!(
             entry,
             Value::Null | Value::Bool(false) | Value::String(_) | Value::Object(_)
@@ -143,12 +185,12 @@ impl Control {
         let store = self.store_section();
         let mut rows = catalogs::rows_of(scope, catalogs::table_of(&store, kind));
         crate::store::layers::annotate(&mut rows, kind, &self.store_layers());
-        Ok(json!({
-            "ok": true,
-            "type": kind,
-            "label": label,
-            "catalogs": rows,
-        }))
+        Ok(CatalogSetReply {
+            ok: true,
+            kind: kind.to_owned(),
+            label: label.to_owned(),
+            catalogs: rows,
+        })
     }
 
     /// `providers/switch` `{"kind", "id", "off"}` -> `{"ok": true, "kind", "id", "off", "restart", "generation"?, "disabled": {...}}`:
@@ -157,13 +199,13 @@ impl Control {
     /// `extensions/changed`). Turning one off is in force after the host next starts (`restart: true`). A provider no loaded
     /// library offers cannot be turned off, since there is nothing to turn off (an entry the file already holds for one can be turned
     /// on). Needs `hosting`.
-    pub(super) fn providers_switch(&self, params: &Value) -> Outcome {
-        let kind = text_param(params, "kind")?.ok_or_else(|| bad("kind is needed"))?;
-        let id = text_param(params, "id")?.ok_or_else(|| bad("id is needed"))?;
-        let off = match params.get("off") {
-            Some(Value::Bool(off)) => *off,
-            _ => return Err(bad("off is true or false")),
-        };
+    pub(super) fn providers_switch(
+        &self,
+        asked: ProvidersSwitchParams,
+    ) -> Result<Switched, Refused> {
+        let kind = asked.kind.as_deref().ok_or_else(|| bad("kind is needed"))?;
+        let id = asked.id.as_deref().ok_or_else(|| bad("id is needed"))?;
+        let off = asked.off.ok_or_else(|| bad("off is true or false"))?;
         if off {
             let config = self.loaded_config()?;
             let known = super::providers::pairs(&config);
@@ -225,7 +267,7 @@ impl Control {
         } else {
             self.publish_extensions().and_then(Result::ok)
         };
-        Ok(super::params::reply(&Switched {
+        Ok(Switched {
             ok: true,
             kind: kind.to_owned(),
             id: id.to_owned(),
@@ -233,6 +275,6 @@ impl Control {
             restart: published.is_none(),
             generation: published.map(|published| published.epoch),
             disabled: now,
-        }))
+        })
     }
 }
