@@ -71,7 +71,6 @@ final class CanoaConfig {
     this.pasteAsFile = defaultPasteAsFile,
     this.embedLimit = defaultEmbedLimit,
     this.warnPermille = defaultWarnPermille,
-    this.limitPhrases,
     this.source = const ConfigSource(),
   });
 
@@ -86,10 +85,6 @@ final class CanoaConfig {
 
   /// `[usage] warn_permille`: from this many thousandths used, the usage control shows a status (800 is 80%).
   final int warnPermille;
-
-  /// `[usage] limit_phrases`, which only `canoa` reads (the phrases it takes as a usage limit in a failed turn of an agent that
-  /// reports none): kept as written so saving settings never loses it. `null` is unset.
-  final List<String>? limitPhrases;
 
   /// `[attachments] paste_as_file`: the most characters a paste puts in the message; a longer one goes as an attachment.
   final int pasteAsFile;
@@ -241,7 +236,6 @@ final class CanoaConfig {
         pasteAsFile: pasteAsFile,
         embedLimit: embedLimit,
         warnPermille: warnPermille ?? this.warnPermille,
-        limitPhrases: limitPhrases,
         source: source,
       );
 
@@ -283,7 +277,6 @@ final class CanoaConfig {
     pasteAsFile: pasteAsFile,
     embedLimit: embedLimit,
     warnPermille: warnPermille,
-    limitPhrases: limitPhrases,
     source: source ?? this.source,
   );
 
@@ -1498,7 +1491,6 @@ final class CanoaConfig {
     pasteAsFile: pasteAsFile,
     embedLimit: embedLimit,
     warnPermille: warnPermille,
-    limitPhrases: limitPhrases,
     source: source,
   );
 
@@ -1526,7 +1518,7 @@ final class CanoaConfig {
     'permissions': {'default_mode', 'full_access', 'allow_once_only', 'protected', 'approvers'},
     'sources': {'hidden'},
     'attachments': {'paste_as_file', 'embed_limit'},
-    'usage': {'warn_permille', 'limit_phrases'},
+    'usage': {'warn_permille'},
     'voice': {
       'backend', 'model', 'language', 'device', 'mode', 'accent', 'voice', 'vocabulary', 'acknowledged',
       'output', 'output_voice', 'output_model', 'output_style', 'output_speed', 'read_replies',
@@ -1643,10 +1635,6 @@ final class CanoaConfig {
     final warn = usage['warn_permille'] ?? defaultWarnPermille;
     if (warn is! int || warn < 0 || warn > 1000) {
       throw const FormatException('${Brand.configFile}: usage.warn_permille must be a whole number from 0 to 1000');
-    }
-    final phrases = usage['limit_phrases'];
-    if (phrases != null && (phrases is! List || phrases.any((phrase) => phrase is! String))) {
-      throw const FormatException('${Brand.configFile}: usage.limit_phrases must be a list of text');
     }
     final hidden = sources['hidden'] ?? const <Object>[];
     if (hidden is! List || hidden.any((name) => name is! String || name.trim().isEmpty)) {
@@ -1878,7 +1866,6 @@ final class CanoaConfig {
       pasteAsFile: limit('paste_as_file', defaultPasteAsFile),
       embedLimit: limit('embed_limit', defaultEmbedLimit),
       warnPermille: warn,
-      limitPhrases: phrases == null ? null : [for (final phrase in phrases as List) phrase as String],
       voice: VoiceSettings(
         backend: voiceText('backend') ?? defaultVoiceBackend,
         model: voiceText('model'),
@@ -1956,7 +1943,7 @@ ${sessions.workspace == defaultWorkspace ? '' : 'workspace = ${jsonEncode(sessio
 [attachments]
 paste_as_file = $pasteAsFile
 embed_limit = $embedLimit
-${_voiceToml()}${warnPermille == defaultWarnPermille && limitPhrases == null ? '' : '\n[usage]\n${warnPermille == defaultWarnPermille ? '' : 'warn_permille = $warnPermille\n'}${limitPhrases == null ? '' : 'limit_phrases = ${jsonEncode(limitPhrases)}\n'}'}${defaultMode == null && !allowOnceOnly && protectedPaths == null ? '' : '\n[permissions]\n${defaultMode == null ? '' : 'default_mode = ${jsonEncode(defaultMode)}\n'}${allowOnceOnly ? 'allow_once_only = true\n' : ''}${protectedPaths == null ? '' : 'protected = [\n${protectedPaths!.map((line) => '  ${jsonEncode(line)},\n').join()}]\n'}'}${approvers.toToml()}${hiddenSources.isEmpty ? '' : '\n[sources]\nhidden = ${jsonEncode(hiddenSources.toList())}\n'}${shortcuts.isEmpty ? '' : '\n[shortcuts]\n${shortcuts.entries.map((e) => '${jsonEncode(e.key)} = ${jsonEncode(e.value)}\n').join()}'}${sessions.harnesses.isEmpty ? '' : '\n[harnesses]\n${sessions.harnesses.entries.map((name) => '${jsonEncode(name.key)} = ${jsonEncode(name.value)}\n').join()}'}${agents.map((agent) => '''
+${_voiceToml()}${warnPermille == defaultWarnPermille ? '' : '\n[usage]\nwarn_permille = $warnPermille\n'}${defaultMode == null && !allowOnceOnly && protectedPaths == null ? '' : '\n[permissions]\n${defaultMode == null ? '' : 'default_mode = ${jsonEncode(defaultMode)}\n'}${allowOnceOnly ? 'allow_once_only = true\n' : ''}${protectedPaths == null ? '' : 'protected = [\n${protectedPaths!.map((line) => '  ${jsonEncode(line)},\n').join()}]\n'}'}${approvers.toToml()}${hiddenSources.isEmpty ? '' : '\n[sources]\nhidden = ${jsonEncode(hiddenSources.toList())}\n'}${shortcuts.isEmpty ? '' : '\n[shortcuts]\n${shortcuts.entries.map((e) => '${jsonEncode(e.key)} = ${jsonEncode(e.value)}\n').join()}'}${sessions.harnesses.isEmpty ? '' : '\n[harnesses]\n${sessions.harnesses.entries.map((name) => '${jsonEncode(name.key)} = ${jsonEncode(name.value)}\n').join()}'}${agents.map((agent) => '''
 [agents.${jsonEncode(agent.label)}]
 program = ${jsonEncode(agent.program)}
 args = ${jsonEncode(agent.args)}

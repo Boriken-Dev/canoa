@@ -695,7 +695,6 @@ void main() {
       final h = await openSettings(tester, config: every, section: 'usage');
       await choose(tester, 'settings-warn', '90%');
       expect(h.last.warnPermille, 900);
-      expect(h.last.limitPhrases, ['rate limit']);
       expect(changedTables(every, h.last), {'usage'});
       expect(tomlOf(h.last)['usage'], {'warn_permille': 900, 'limit_phrases': ['rate limit']});
     });

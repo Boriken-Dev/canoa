@@ -218,7 +218,7 @@ void main() {
         expect(read.closeToTray, isTrue);
         expect(read.mode, 'dark');
         expect(read.sessions.keep, 200);
-        expect(read.limitPhrases, ['RESOURCE_EXHAUSTED', 'Error 429']);
+        expect((read.documentToWrite['usage'] as Map)['limit_phrases'], ['RESOURCE_EXHAUSTED', 'Error 429']);
         expect(read.hostEntries.map((entry) => entry.name), ['claude']);
         expect(read.host!['origins'], ['https://app.example']);
       }
