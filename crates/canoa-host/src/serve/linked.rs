@@ -1,5 +1,5 @@
 //! The links of `canoa link`: one cabuya multiplexer carrying a stream for each link, the stream's protocol the link's name
-//! (`@control`, `@tools` or an entry's). A second `canoa` of this user reaches a running host's over a pipe or Unix socket of the
+//! (`@hello`, `@control`, `@tools` or an entry's). A second `canoa` of this user reaches a running host over a pipe or Unix socket of the
 //! home. The operating system's access control stands first (this user alone); then the caller proves the home's link key, which
 //! the host takes and no other, and the host proves the home's own Noise key, which the caller takes and no other. The host
 //! then says whether it takes the link: a program an agent started is told why not ([`super::caller`]).
@@ -24,6 +24,11 @@ use super::{LINK_CLOSE_LIMIT, Local, LocalError, Shared, caller};
 use crate::home::Home;
 use crate::local::{Link, LinkError};
 use crate::pipe::{self, PipeChannel, PipeName};
+
+#[derive(serde::Serialize)]
+struct Hello<'a> {
+    web_app: Option<&'a super::WebAppAddress>,
+}
 
 /// The file of the key a `canoa link` proves, in the home.
 pub(crate) const KEY_FILE: &str = "links.key";
@@ -205,6 +210,15 @@ fn serve<C: Channel + Sync>(channel: &C, local: &Local) {
                     Ok(None) | Err(_) => break,
                 };
                 let stream = incoming.stream;
+                if incoming.protocol == crate::native::HELLO {
+                    let hello = Hello {
+                        web_app: shared.web_app.get(),
+                    };
+                    if let Ok(message) = serde_json::to_vec(&hello) {
+                        let _ = stream.send_within(&message, POLL);
+                    }
+                    continue;
+                }
                 let number = shared.linked.fetch_add(1, Ordering::Relaxed);
                 match local.open_linked(&incoming.protocol, number) {
                     Ok(link) => {

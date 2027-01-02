@@ -1004,14 +1004,15 @@ A program on your computer, such as a terminal client, reaches the host through 
 
 A host started this way ends by itself once nothing has used it for `[host] link_idle_seconds` (600; 0 never): no program linked and no client connected, no session kept, no turn running or waiting for an answer, no terminal, program, task or service call. A session of an entry with `shared = true` counts for as long as the host keeps it, with nobody attached and no turn running, so work an agent left running is not ended this way: it is kept until you or the agent end it, or its `shared_idle_seconds` pass with nobody attached, and the time unused starts when the last one is over. The assistant's session is kept for good, so a host in which it has been opened goes on until you stop it. What the host holds for itself does not count: a daemon, `keep_awake`. A schedule does not keep it up either, except while it runs. A host you start yourself, with `{{ program }} serve` or in the app, is never ended this way.
 
-**The desktop app** runs a host of its own and cannot use one it did not start. While a host that `{{ program }} link` started holds your home, the app says another host runs there, as it does beside `{{ program }} serve`; once that host has ended, **Try again** starts the app's.
+**The desktop app** normally runs a host of its own. When opened for a conversation by `{{ program }} ui --conversation KEY`, it can use `{{ program }} link` to join the host already running on your home. An ordinary start while another host holds the home reports which host is running. Once that host has ended, **Try again** starts the app's.
 
 ### The wire
 
 Each direction is a run of frames: a little-endian `u32` length, then that many bytes, at most 66560. Each frame is one frame of [cabuya's multiplexer](https://github.com/Boriken-Dev/cabuya), which the `cabuya` packages for Rust and Dart speak. Your program is the side that dialed.
 
-- Open a stream for each link. The stream's protocol is the link's name: `@control`, `@tools` or an entry's name.
-- Each message of a stream is one JSON-RPC message, as on any other connection to that entry. A message may hold line breaks and be as long as `max_message_bytes`; the multiplexer splits it.
+- Open a stream for each link. The stream's protocol is `@hello`, `@control`, `@tools` or an entry's name.
+- `@hello` sends one JSON message and closes. Its `web_app` is null when the host serves no page, or has the local browser's `url` and the flags `office` and `office_local`.
+- The other streams carry JSON-RPC messages, as on any other connection to that entry. A message may hold line breaks and be as long as `max_message_bytes`; the multiplexer splits it.
 - A stream you read slowly holds up no other stream.
 - Close the stream to end the link. A link the host ends says why: `refused` for a name it does not have, `revoked` with `the host is stopping`, `done` when the connection ended of itself. A host that stops first goes on sending, for about a second, what was on its way to a link you are reading.
 - Close standard input to end the command. The host goes on, and so does a turn that is running.

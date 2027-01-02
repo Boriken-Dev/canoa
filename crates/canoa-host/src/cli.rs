@@ -218,11 +218,11 @@ pub fn run(cli: Cli, front: &dyn Front) -> Result<(), Failed> {
         .command
         .ok_or_else(|| Failed::usage("a command is required"))?;
     // Ends what the command's routes started as it returns. `serve` ends its own as its host stops. `ui` opens no routes.
-    let _running = (!matches!(command, Command::Serve(_) | Command::Ui))
+    let _running = (!matches!(command, Command::Serve(_) | Command::Ui(_)))
         .then(crate::network::routes::CommandRun::begin);
     end_route_programs_when_asked(&command, front)?;
     match command {
-        Command::Ui => start::desktop(front),
+        Command::Ui(args) => start::desktop(&args, front),
         #[cfg(all(unix, feature = "portal"))]
         Command::Portal(args) => portal::portal(&args, front),
         Command::Serve(args) => commands::serve(&args, front),

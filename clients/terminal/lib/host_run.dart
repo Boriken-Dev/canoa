@@ -9,11 +9,13 @@ import 'package:canoa_client/asks/asks_host.dart';
 import 'package:canoa_client/asks/asks_model.dart';
 import 'package:canoa_client/control/control_client.dart';
 import 'package:canoa_client/control/program_link.dart';
+import 'package:canoa_client/ledger/host_conversation.dart';
 import 'package:caney_tui/caney_tui.dart';
 import 'package:coqui_acp_chat/coqui_acp_chat.dart' hide Choice;
 
 import 'args.dart';
 import 'chat.dart';
+import 'conversation_handoff.dart';
 import 'conversation_picker.dart';
 import 'files.dart';
 import 'for_you.dart';
@@ -106,6 +108,8 @@ Future<int> runHost(
   Map<String, String>? environment,
   bool includeParentEnvironment = true,
   List<String> arguments = const ['link'],
+  Future<ProcessResult> Function(String, List<String>)? runProgram,
+  Future<void> Function(Uri)? openBrowser,
 }) async {
   final cwd = workingDirectory ?? Directory.current.absolute.path;
   final program = hostProgram(named: args.host);
@@ -118,6 +122,15 @@ Future<int> runHost(
   );
   if (opened == null) return 1;
   final link = opened.link;
+  final run =
+      runProgram ??
+      (String path, List<String> args) => Process.run(
+        path,
+        args,
+        workingDirectory: cwd,
+        environment: environment,
+        includeParentEnvironment: includeParentEnvironment,
+      );
   try {
     final agents = await readAgents(opened.control);
     if (agents.isEmpty) {
@@ -185,6 +198,36 @@ Future<int> runHost(
       entry: entry,
       resumeId: earlier?.sessionId,
       title: earlier?.title ?? '',
+      handoff: (chat) => ConversationHandoff.load(
+        HostConversation(chat.session.agent, chat.session.sessionId!),
+        link: link,
+        control: opened.control,
+        shared: chat.hub.shared,
+        locate: () async {
+          final result = await run(program, ['ui', '--locate']);
+          if (result.exitCode == 0) return null;
+          return tr(
+            Platform.isLinux &&
+                    (environment?['DISPLAY'] ??
+                            Platform.environment['DISPLAY'] ??
+                            '')
+                        .isEmpty &&
+                    (environment?['WAYLAND_DISPLAY'] ??
+                            Platform.environment['WAYLAND_DISPLAY'] ??
+                            '')
+                        .isEmpty
+                ? 'open_no_display'
+                : 'open_no_desktop',
+          );
+        },
+        desktop: (key) async {
+          final result = await run(program, ['ui', HostConversation.flag, key]);
+          if (result.exitCode != 0) {
+            throw StateError(result.stderr.toString().trim());
+          }
+        },
+        browser: openBrowser ?? openHandoffBrowser,
+      ),
       open: ({String? resumeId, required String entry, String title = ''}) =>
           openEntry(
             link: link,
@@ -274,6 +317,7 @@ Future<int> _conversation({
   required TerminalKeys keys,
   required Map<String, String> agentTitles,
   required String entry,
+  required Future<ConversationHandoff> Function(LinkedChat) handoff,
   required Future<LinkedChat> Function({
     String? resumeId,
     required String entry,
@@ -605,6 +649,7 @@ Future<int> _conversation({
     shown.onNew = () => swap(entry: opened.session.agent);
     shown.onSessions = listOpen;
     shown.onClose = () => closeSession(opened.session);
+    shown.handoff = () => handoff(opened);
     shown.onResume = (id) async {
       final sessions = await readSessions(control, cwd);
       final found = sessions.where((session) => session.named(id)).firstOrNull;

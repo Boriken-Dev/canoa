@@ -15,6 +15,8 @@ The terminal chat prints plain lines when you pass `--plain`, when TERM is dumb,
 
 ### Added
 
+- **Open a terminal conversation on another screen.** Use `/open` to open the same shared conversation in the desktop app or on the web, or copy its link for your phone.
+
 - **Follow subagents in terminal chat.** Task rows update as they work, permissions identify the child that asks, and `/subagents` opens the tree to read or stop tasks.
 - **Keep several conversations open in terminal chat.** `/sessions` puts conversations that need you first, and switching keeps each turn, draft and queue in place.
 - **For you in terminal chat.** `/foryou` lists what agents left for you. Read and answer questions, ask back, or put items off, with a live waiting count under the prompt.

@@ -99,6 +99,7 @@ void main() {
     expect(help, contains('/new  ${tr('cmd_new')}'));
     expect(help, contains('/sessions  ${tr('cmd_sessions')}'));
     expect(help, contains('/close  ${tr('cmd_close')}'));
+    expect(help, contains('/open  ${tr('cmd_open')}'));
     await chat.press(const Stroke.typed('/new'));
     await chat.press(_enter);
     draw();

@@ -1680,6 +1680,7 @@ impl Serving {
         .with_seats(seats.clone());
         let mut serving = Self {
             shared: Arc::new(Shared {
+                web_app: std::sync::OnceLock::new(),
                 daemons,
                 route_opening,
                 setup,

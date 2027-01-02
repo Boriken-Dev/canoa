@@ -137,6 +137,8 @@ Future<List<CanoaConfig>> pumpApp(
   DesktopShell? shell,
   // The later starts of the app, as a desktop's first start hears them.
   Stream<SecondStart>? starts,
+  List<String> arguments = const [],
+  Uri? address,
   HostSupervisor? host,
   String? documents,
   ChoicesLoader? askChoices,
@@ -201,6 +203,8 @@ Future<List<CanoaConfig>> pumpApp(
     worktrees: () => worktrees ?? CountedWorktrees(),
     shell: shell,
     starts: starts,
+    arguments: arguments,
+    address: address,
     // The host's own sources are listed, and a session on one runs over a link that is the test's.
     host: host ??
         linkedHost(linked ?? (name) => throw StateError('nothing starts in this test: $name'),

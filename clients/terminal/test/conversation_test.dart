@@ -34,8 +34,15 @@ void main() {
     'title': title,
   });
   Future<void> key(Stroke stroke) => chat.press(stroke);
-  void ask() {
-    session.askPermission(
+
+  Future<void> permit(AcpPermissionRequest request) async {
+    session.askPermission(request);
+    await Future<void>.delayed(Duration.zero);
+    draw();
+  }
+
+  Future<void> ask() {
+    return permit(
       visibleRequest(
         const AcpPermissionRequest(
           sessionId: 's',
@@ -50,7 +57,6 @@ void main() {
         ),
       ),
     );
-    draw();
   }
 
   setUp(() {
@@ -89,29 +95,32 @@ void main() {
     update('state_update', {'state': 'idle'});
     expect(screen.lines.where((s) => s == 'after'), hasLength(10));
   });
-  test('question keeps its full context once and marks invisible text', () {
-    ask();
-    draw();
-    expect(
-      screen.lines.join(),
-      contains('test<U+0009>/bin<U+200F> a<U+0000>b<U+FEFF>'),
-    );
-    expect(screen.lines.join(), contains('Run<U+200B>now'));
-    expect(
-      screen.lines,
-      containsAllInOrder([
-        '│ first',
-        '│ second',
-        '│ third',
-        '│ fourth',
-        '│ last<U+202E><U+0007><U+E0010>',
-      ]),
-    );
-  });
-  test('the diff in the question', () {
+  test(
+    'question keeps its full context once and marks invisible text',
+    () async {
+      await ask();
+      draw();
+      expect(
+        screen.lines.join(),
+        contains('test<U+0009>/bin<U+200F> a<U+0000>b<U+FEFF>'),
+      );
+      expect(screen.lines.join(), contains('Run<U+200B>now'));
+      expect(
+        screen.lines,
+        containsAllInOrder([
+          '│ first',
+          '│ second',
+          '│ third',
+          '│ fourth',
+          '│ last<U+202E><U+0007><U+E0010>',
+        ]),
+      );
+    },
+  );
+  test('the diff in the question', () async {
     final before = [for (var i = 0; i < 20; i++) 'line $i'];
     final after = [...before]..[10] = 'line 10 changed\u200b';
-    session.askPermission(
+    await permit(
       visibleRequest(
         AcpPermissionRequest(
           sessionId: 's',
@@ -159,7 +168,7 @@ void main() {
     expect(styles, contains('7'));
     expect(styles.difference({'0', '1', '2', '7'}), isEmpty);
     session.withdraw(session.pendingPermissions.first, Withdrawal.elsewhere);
-    session.askPermission(
+    await permit(
       visibleRequest(
         AcpPermissionRequest(
           sessionId: 's',
@@ -186,7 +195,7 @@ void main() {
   });
   test('F4 expands a truncated permission diff', () async {
     final added = '${'x' * 800}end';
-    session.askPermission(
+    await permit(
       visibleRequest(
         AcpPermissionRequest(
           sessionId: 's',
@@ -211,8 +220,8 @@ void main() {
     expect(session.pendingPermissions, hasLength(1));
   });
 
-  test('a break the agent did not write as one is spelled out', () {
-    session.askPermission(
+  test('a break the agent did not write as one is spelled out', () async {
+    await permit(
       visibleRequest(
         const AcpPermissionRequest(
           sessionId: 's',
@@ -233,9 +242,9 @@ void main() {
   });
   test(
     'every file of an edit is named in the request, and how many are not',
-    () {
+    () async {
       final many = const ChatLimits().toolBlocks + 2;
-      session.askPermission(
+      await permit(
         visibleRequest(
           AcpPermissionRequest(
             sessionId: 's',
@@ -268,7 +277,7 @@ void main() {
     },
   );
   test('typing through a question preserves the draft', () async {
-    ask();
+    await ask();
     await key(const Stroke.typed('1'));
     await key(_enter);
     expect(session.pendingPermissions, isNotEmpty);
@@ -282,7 +291,7 @@ void main() {
     expect(chat.input.text, '1\n');
   });
   test('a paste never answers a question', () async {
-    ask();
+    await ask();
     await Future<void>.delayed(const Duration(milliseconds: 720));
     await key(const Stroke.pasted('1\n'));
     expect(session.pendingPermissions, isNotEmpty);
@@ -312,7 +321,7 @@ void main() {
   test('small windows refuse even a confirmed choice', () async {
     renderer.size = (columns: 60, rows: 2);
     screen.resize(renderer.size);
-    ask();
+    await ask();
     await Future<void>.delayed(const Duration(milliseconds: 710));
     await key(const Stroke.typed('1'));
     await key(_enter);
@@ -320,7 +329,7 @@ void main() {
     expect(screen.lines.join(), contains('too small'));
   });
   test('selection has a sign', () async {
-    ask();
+    await ask();
     await Future<void>.delayed(const Duration(milliseconds: 710));
     await key(const Stroke.typed('1'));
     draw();

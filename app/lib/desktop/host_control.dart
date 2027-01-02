@@ -12,11 +12,12 @@ HostControl supervisedHostControl(HostSupervisor host, {Duration wait = const Du
 }
 
 Future<HostLink> _whenUp(HostSupervisor host, bool wait, bool Function() closed, Duration within) async {
-  if (!wait && host.phase != HostPhase.running && host.phase != HostPhase.idle) {
+  bool up() => host.phase == HostPhase.running || host.phase == HostPhase.idle || host.linksToRunningHost;
+  if (!wait && !up()) {
     throw StateError(host.problem ?? 'the host is not running');
   }
   final deadline = DateTime.now().add(within);
-  while (host.phase != HostPhase.running && host.phase != HostPhase.idle) {
+  while (!up()) {
     if (closed()) throw StateError('the host is closed');
     if (DateTime.now().isAfter(deadline) || host.phase == HostPhase.failed || host.phase == HostPhase.held) {
       throw StateError(host.problem ?? 'the host is not running');
@@ -24,5 +25,5 @@ Future<HostLink> _whenUp(HostSupervisor host, bool wait, bool Function() closed,
     await Future<void>.delayed(const Duration(milliseconds: 25));
   }
   if (closed()) throw StateError('the host is closed');
-  return host.openLink('@control');
+  return host.openAppLink('@control');
 }

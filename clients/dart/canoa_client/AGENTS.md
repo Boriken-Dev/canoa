@@ -87,6 +87,7 @@ SessionLedger(LedgerBackend backend, {LedgerSettings settings, DateTime Function
   LedgerEntry? record({...});  LedgerEntry? find(String peerId, String sessionId);  void touch(...);  void remove(LedgerEntry);
   SourceMemory? source(String label);  void rememberChoice(String label, OptionRole role, String value);
 // client/relation.dart: Relation, originRelation.  workspace/site.dart: siteFqdn, siteName, punycodeEncode.
+// ledger/host_conversation.dart: HostConversation(entry, session), a handoff key resolved on the current host; at(address) makes its link.
 ```
 
 ## Asks: what agents left for the person

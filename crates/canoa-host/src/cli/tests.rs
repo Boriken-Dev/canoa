@@ -140,9 +140,16 @@ fn chat_start_options_cannot_be_combined_with_a_command() {
 
 #[test]
 fn chat_start_keeps_subcommands() {
-    let cli = Cli::try_parse_from(["canoa", "ui"]).expect("parses");
-    assert!(matches!(cli.command, Some(Command::Ui)));
+    let cli =
+        Cli::try_parse_from(["canoa", "ui", "--conversation", "session:agent/s1"]).expect("parses");
     assert!(cli.terminal_chat().is_none());
+    let Some(Command::Ui(args)) = cli.command else {
+        panic!("expected the desktop command");
+    };
+    assert_eq!(args.conversation.as_deref(), Some("session:agent/s1"));
+    assert!(!args.locate);
+    let cli = Cli::try_parse_from(["canoa", "ui", "--locate"]).expect("parses");
+    assert!(matches!(cli.command, Some(Command::Ui(args)) if args.locate));
     let cli = Cli::try_parse_from(["canoa", "native-host", "chrome-extension://example/"])
         .expect("native messaging invocation parses");
     assert!(matches!(cli.command, Some(Command::NativeHost { .. })));

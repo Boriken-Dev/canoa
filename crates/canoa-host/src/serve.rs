@@ -248,8 +248,16 @@ impl Served {
     }
 }
 
+#[derive(serde::Serialize)]
+struct WebAppAddress {
+    url: String,
+    office: bool,
+    office_local: bool,
+}
+
 /// What every connection shares.
 struct Shared {
+    web_app: std::sync::OnceLock<WebAppAddress>,
     /// The processes extensions have the host keep, ended with it.
     daemons: Arc<crate::daemons::Supervisor>,
     /// The opening of the default route this host installed, which a stop ends.
@@ -944,20 +952,23 @@ impl Serving {
         self.shared.office_dir.clone()
     }
 
-    /// Tells the native door's `hello` where this host's web app is, so a program on this computer that reached the door finds the
-    /// page with no address configured: `{"web_app": {"url", "office", "office_local"}}`. Nothing is added with no door. `url` is what
-    /// [`crate::web::WebServer::url`] says; a program decides for itself whether it will open it.
+    /// Tells local clients where this host's web app is: `{"web_app": {"url", "office", "office_local"}}`.
+    /// The address is the one a browser on this computer can open.
     pub fn note_web(&self, url: &str, office: bool, office_local: bool) {
+        let web_app = self.shared.web_app.get_or_init(|| WebAppAddress {
+            url: url.to_owned(),
+            office,
+            office_local,
+        });
         let Some(door) = &self.door else { return };
         let hello = door.hello();
         let mut hello = hello
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(claim) = hello.as_object_mut() {
-            claim.insert(
-                "web_app".to_owned(),
-                serde_json::json!({ "url": url, "office": office, "office_local": office_local }),
-            );
+        if let Some(claim) = hello.as_object_mut()
+            && let Ok(address) = serde_json::to_value(web_app)
+        {
+            claim.insert("web_app".to_owned(), address);
         }
     }
 

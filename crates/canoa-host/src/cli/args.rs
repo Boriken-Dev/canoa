@@ -193,13 +193,24 @@ pub struct TerminalArgs {
     pub(super) plain: bool,
 }
 
+/// Options for starting the installed desktop app.
+#[derive(Debug, Args)]
+pub(super) struct DesktopArgs {
+    /// Open a conversation in the app.
+    #[arg(long, value_name = "KEY")]
+    pub(super) conversation: Option<String>,
+    /// Report the installed app's path without starting it.
+    #[arg(long, conflicts_with = "conversation")]
+    pub(super) locate: bool,
+}
+
 /// How `canoa run` and `canoa task` end: the run's one table.
 const EXIT_CODES: &str = crate::run::EXIT_CODES;
 
 #[derive(Debug, Subcommand)]
 pub(super) enum Command {
     /// Open the desktop app and return immediately.
-    Ui,
+    Ui(DesktopArgs),
     /// Sign people in with their accounts on this machine and give each their own host, as them: the web app for a machine
     /// several people use. Binds loopback only, for a proxy that speaks TLS; prints {"portal": URL}.
     #[cfg(all(unix, feature = "portal"))]

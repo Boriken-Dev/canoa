@@ -1,5 +1,7 @@
 // How the page that hosts the app asks for it: the whole app, or the chat alone with the sessions of what the host page is
 // showing first. The extension's side panel and an Office task pane both ask for the second.
+import 'package:canoa_client/ledger/host_conversation.dart';
+
 import 'relation.dart';
 
 /// Which app a page shows, from its address.
@@ -54,8 +56,8 @@ final class ClientMode {
     );
   }
 
-  /// The address parameter that names the conversation a link to the whole app opens on: the peer and the session, as the ledger keys it.
-  static const conversationParameter = 'conversation';
+  /// The address parameter that names a conversation by ledger key or by its entry and session on the current host.
+  static const conversationParameter = HostConversation.parameter;
 
   /// The value of [conversationParameter] that names the assistant's conversation, whose session the host names (`assistant/open`):
   /// a ledger key always holds a line break, so no key is mistaken for it.
@@ -76,12 +78,19 @@ final class ClientMode {
     return id == null || id.isEmpty ? null : id;
   }
 
-  /// What a [conversationParameter] value asks for: the assistant, a conversation of the ledger by its key, or nothing.
+  /// What a [conversationParameter] value asks for: the assistant, a conversation, or nothing.
   static ConversationLink? parseConversation(String? value) => value == null || value.isEmpty
       ? null
       : value == assistantConversation
       ? const ConversationLink.assistant()
       : ConversationLink.ledger(value);
+
+  static String? argument(List<String> args, String flag) {
+    final at = args.indexOf(flag);
+    if (at < 0 || at + 1 == args.length) return null;
+    final value = args[at + 1];
+    return value.isEmpty || value.startsWith('--') ? null : value;
+  }
 
   /// [address] as a link to the whole app: its mode and relation dropped, `view=full` set, anything else it carries kept. With
   /// [conversation] (a ledger key) the whole app opens on that conversation.
@@ -102,10 +111,11 @@ final class ConversationLink {
   const ConversationLink.assistant() : key = null;
   const ConversationLink.ledger(String this.key);
 
-  /// The ledger key; null for the assistant.
+  /// The ledger key or the entry and session on the current host. Null for the assistant.
   final String? key;
 
   bool get isAssistant => key == null;
+  HostConversation? get hostSession => key == null ? null : HostConversation.parse(key!);
 
   @override
   bool operator ==(Object other) => other is ConversationLink && other.key == key;

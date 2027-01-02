@@ -41,6 +41,12 @@ When another conversation asks for an answer, {{ name }} shows how many need you
 
 Use `/close` to end the conversation you are viewing, or choose **Close a conversation** from the list to end one by number. When you quit the terminal, shared conversations stay open on the host until its idle limit, the agent exits or the host stops. The others end with their links. A line says what happens to the conversations you were away from.
 
+### Open the same conversation in {{ name }}
+
+Type `/open` to see **Desktop app** and **Web page**. The list explains any unavailable choice. Choose **Desktop app** to launch it or bring its window forward on this conversation. Choose **Web page** to open your browser, or copy the address printed in the terminal. If ask notices have a separate address for your phone, {{ name }} shows that too. The browser needs its usual access to the host.
+
+The conversation stays open here while you use the other screen. Both clients see the turn and the first permission answer settles it for both. Messages queued here stay in this terminal. Type here to continue, or use `/resume` later to pick a conversation in this folder, including one started on another screen. In plain mode, enter the number of the choice you want.
+
 ## Subagents
 
 When an agent hands off work, {{ name }} shows a row with the task's title, agent or model when known, state, and elapsed time. The row updates while the task runs. A failed task shows the reason when one is available. The status line counts working subagents.

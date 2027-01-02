@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:canoa_client/acp/local_agent.dart';
 import 'package:canoa_client/chat/attachments.dart';
 
+import 'conversation_handoff.dart';
 import 'editor.dart';
 import 'for_you.dart';
 import 'keys.dart';
@@ -312,6 +313,8 @@ class Conversation {
   void Function()? onSessions;
   Future<void> Function()? onClose;
 
+  Future<ConversationHandoff> Function()? handoff;
+
   /// The earlier conversations the host can open, newest first.
   Future<List<({String id, String label})>> Function()? listSessions;
 
@@ -585,6 +588,8 @@ class Conversation {
   final _offers = CompletionList<String>();
   final _numberedOffers = NumberedList<String>(const [], again: '');
   PickList<String>? _picking;
+  bool _pickingHandoff = false;
+  InputLine? _handoffPrompt;
   NumberedList<String>? _numberedPick;
   Future<void> Function(String value)? _picked;
   String _pickTitle = '';
@@ -896,7 +901,11 @@ class Conversation {
         }
       }
     }
-    if (pending != null) {
+    if (_pickingHandoff) {
+      _addPick(fixed, live);
+    } else if (_handoffPrompt case final command?) {
+      live.addAll(command.lines());
+    } else if (pending != null) {
       final preview = _permissionChanges?.preview(size.columns);
       final rows = [
         ..._prompt(pending),
@@ -1052,6 +1061,7 @@ class Conversation {
       ..add(const _Own('resume', 'cmd_resume'))
       ..add(const _Own('sessions', 'cmd_sessions'))
       ..add(const _Own('close', 'cmd_close'))
+      ..add(const _Own('open', 'cmd_open'))
       ..add(const _Own('subagents', 'children.title'))
       ..add(const _Own('foryou', 'asks.title'));
     return owns;
@@ -1070,18 +1080,21 @@ class Conversation {
   void _openPick(
     String title,
     List<PickItem<String>> items,
-    Future<void> Function(String value) onPick,
-  ) {
+    Future<void> Function(String value) onPick, {
+    bool handoff = false,
+  }) {
     _pickTitle = title;
     _picking = PickList(items);
     _numberedPick = NumberedList(items, again: tr('pick_again'));
     if (plain) note(title);
     _picked = onPick;
-    input.clear();
+    _pickingHandoff = handoff;
+    if (!handoff) input.clear();
     _clearOffers();
   }
 
   void _closePick() {
+    _pickingHandoff = false;
     _picking = null;
     _numberedPick = null;
     _picked = null;
@@ -1158,6 +1171,8 @@ class Conversation {
           return;
         }
         await close();
+      case 'open':
+        await _openElsewhere();
       case 'subagents':
         final now = DateTime.now();
         if (plain && rest.isNotEmpty) {
@@ -1212,6 +1227,64 @@ class Conversation {
         PickItem(session.id, label: disclose(session.label)),
     ], open);
   }
+
+  Future<void> _openElsewhere() async {
+    final load = handoff;
+    if (load == null) {
+      note(tr('host_only'));
+      return;
+    }
+    try {
+      final targets = await load();
+      final sharedProblem = targets.shared ? null : tr('open_unshared');
+      final desktopProblem = targets.desktopProblem ?? sharedProblem;
+      final webProblem = targets.web == null
+          ? tr('open_no_web')
+          : sharedProblem;
+      if (session.queue.isNotEmpty) note(tr('open_queue'));
+      if (targets.shared) {
+        if (targets.web case final web?) {
+          note(tr('open_address', {'url': web}));
+        }
+        for (final phone in targets.phone) {
+          note(tr('open_phone', {'url': phone}));
+        }
+      }
+      _openPick(
+        tr('cmd_open'),
+        [
+          PickItem(
+            'desktop',
+            label: tr('open_desktop'),
+            detail: desktopProblem ?? '',
+          ),
+          PickItem('web', label: tr('open_web'), detail: webProblem ?? ''),
+        ],
+        (choice) async {
+          final problem = choice == 'desktop' ? desktopProblem : webProblem;
+          if (problem != null) {
+            note(problem);
+            return;
+          }
+          try {
+            if (choice == 'desktop') {
+              await targets.startDesktop();
+            } else {
+              await targets.startBrowser(targets.web!);
+            }
+          } on Object catch (error) {
+            _handoffError(error);
+          }
+        },
+        handoff: true,
+      );
+    } on Object catch (error) {
+      _handoffError(error);
+    }
+  }
+
+  void _handoffError(Object error) =>
+      note(tr('open_failed', {'why': oneRow(error.toString(), 240)}));
 
   void _listKeys() {
     if (plain) note(tr('keys_plain'));
@@ -1592,6 +1665,29 @@ class Conversation {
     }
     final id = keys.idOf(stroke, plain: plain);
     final pieceStroke = keys.forPiece(stroke, id);
+    if (_handoffPrompt != null ||
+        (session.needsYou &&
+            handoff != null &&
+            !_agentOwns('open') &&
+            stroke.chord == null &&
+            !stroke.pasted &&
+            stroke.text.isNotEmpty &&
+            '/open'.startsWith(stroke.text))) {
+      if (id == 'interrupt' || id == 'stop_turn_esc') {
+        _handoffPrompt = null;
+      } else if (pieceStroke != null) {
+        final command = _handoffPrompt ??= InputLine(prompt: '› ');
+        final submitted = command.press(pieceStroke);
+        if (submitted != null) {
+          _handoffPrompt = null;
+          if (submitted.trim() == '/open') await _openElsewhere();
+        } else if (command.text.isEmpty || !'/open'.startsWith(command.text)) {
+          _handoffPrompt = null;
+        }
+      }
+      _repaint();
+      return;
+    }
     if (_showingChildren) {
       if (id == 'stop_turn_esc' ||
           id == 'interrupt' ||
@@ -1634,7 +1730,7 @@ class Conversation {
       }
     }
     if (id == 'show_changes' && _showChanges()) return;
-    if (_picking != null && !session.needsYou) {
+    if (_picking != null && (_pickingHandoff || !session.needsYou)) {
       if (id == 'stop_turn_esc' || id == 'interrupt') {
         _closePick();
         _repaint();

@@ -305,7 +305,6 @@ crates/canoa-host/src/secrets/vault.rs json_macro 1
 crates/canoa-host/src/secrets/vault.rs value_sig 2
 crates/canoa-host/src/secrets/vault/unlock.rs json_macro 1
 crates/canoa-host/src/secrets/vault/unlock.rs value_sig 1
-crates/canoa-host/src/serve.rs json_macro 1
 crates/canoa-host/src/serve/bind.rs json_macro 1
 crates/canoa-host/src/serve/door.rs json_macro 3
 crates/canoa-host/src/serve/kept.rs json_macro 1

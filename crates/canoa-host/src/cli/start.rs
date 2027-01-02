@@ -7,6 +7,7 @@ use std::process::{Command, ExitStatus, Stdio};
 
 use canoa::brand::{DESKTOP_COMMAND, EXECUTABLE, INSTALLED_DIR, TERMINAL_EXECUTABLE};
 
+use super::args::DesktopArgs;
 use super::{Failed, Front, TerminalArgs, commands};
 
 impl TerminalArgs {
@@ -62,7 +63,7 @@ fn run_terminal(command: &mut Command) -> io::Result<ExitStatus> {
     command.status()
 }
 
-pub(super) fn desktop(front: &dyn Front) -> Result<(), Failed> {
+pub(super) fn desktop(args: &DesktopArgs, front: &dyn Front) -> Result<(), Failed> {
     if cfg!(target_os = "linux")
         && ["DISPLAY", "WAYLAND_DISPLAY"]
             .into_iter()
@@ -94,7 +95,15 @@ pub(super) fn desktop(front: &dyn Front) -> Result<(), Failed> {
                 names[0], names[1]
             ))
         })?;
+    if args.locate {
+        return commands::print(front, &program.display().to_string());
+    }
     let mut command = Command::new(&program);
+    if let Some(key) = &args.conversation {
+        command
+            .args(["--conversation", key, "--link-host"])
+            .arg(own.path);
+    }
     command
         .stdin(Stdio::null())
         .stdout(Stdio::null())

@@ -90,6 +90,9 @@ bell, unless quiet, and counts under the prompt. The host keeps shared conversat
 the terminal leaves. Its other conversations end when their links close.
 `lib/open_conversations.dart` holds the order and tracks attention without drawing.
 `lib/conversation_picker.dart` draws and handles the numbered list in both modes.
+`/open` offers the desktop app and the host's web page for the shared session on screen.
+The terminal stays attached and keeps its own queue. `lib/conversation_handoff.dart` reads
+the running host's web address from `@hello` and the phone address from the ask notifier.
 `/foryou` opens the host's For you list. Its waiting count and new-item notices follow the
 host's pushes. `lib/for_you.dart` draws the list, the item and its actions using the shared
 asks model. The picker and answer text have their own input, with numbered lines in plain mode.

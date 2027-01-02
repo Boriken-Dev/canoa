@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:canoa_client/control/program_link.dart';
 
 import '../brand.dart';
 import '../config/canoa_config_file.dart' show hostConfigArgs;
@@ -157,6 +158,47 @@ class HostSupervisor extends ChangeNotifier {
   /// itself as the extension's native messaging host, once, when it first applies canoa.cfg. Null registers nothing.
   final String? browserLaunch;
   bool _registered = false;
+  String? _linkProgram;
+  Future<ProgramLink>? _linked;
+
+  /// The standalone program that opened this app can link us to a host already holding this home.
+  void useLinkProgram(String? program) => _linkProgram ??= program;
+
+  bool get linksToRunningHost => _phase == HostPhase.held && _linkProgram != null;
+
+  Future<HostLink> openAppLink(String name) async {
+    if (!linksToRunningHost) return openLink(name);
+    final pending = _linked ??= _startLink();
+    return (await pending).open(name, another: true);
+  }
+
+  Future<ProgramLink> _startLink() {
+    late final Future<ProgramLink> pending;
+    void forget() {
+      if (identical(_linked, pending)) _linked = null;
+    }
+    pending = ProgramLink.start(
+      _linkProgram!,
+      arguments: ['link', ...hostConfigArgs(_configPath!)],
+    ).then((link) {
+      unawaited(link.ended.then((_) => forget()));
+      return link;
+    }, onError: (Object error, StackTrace trace) {
+      forget();
+      Error.throwWithStackTrace(error, trace);
+    });
+    return pending;
+  }
+
+  Future<void> _endLink() async {
+    final pending = _linked;
+    _linked = null;
+    try {
+      await (await pending)?.close();
+    } on Object {
+      // A link that failed to start has no process left to close.
+    }
+  }
 
   /// The pause after the first unplanned end, doubled for each one after, up to [longestPause].
   final Duration firstPause, longestPause;
@@ -382,6 +424,7 @@ class HostSupervisor extends ChangeNotifier {
     _listening.clear();
     final child = _child;
     _child = null;
+    if (_linked != null) await _endLink();
     if (child != null) await _close(child);
   }
 
@@ -479,6 +522,7 @@ class HostSupervisor extends ChangeNotifier {
     _retry?.cancel();
     final child = _child;
     _child = null;
+    unawaited(_endLink());
     if (child != null) unawaited(_close(child));
     super.dispose();
   }

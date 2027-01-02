@@ -47,6 +47,7 @@ import 'extension/composer_extension.dart';
 import 'extension/local_host.dart';
 import 'extension/local_host_control.dart';
 import 'client/client_mode.dart';
+import 'package:canoa_client/ledger/host_conversation.dart';
 import 'client/full_app.dart' as full_app;
 import 'client/hand_over.dart';
 import 'client/hand_over_platform.dart';
@@ -278,7 +279,7 @@ HostSupervisor _desktopSupervisor(CanoaConfig config, List<String> args) {
     tool,
     off: !config.localHost || args.contains('--no-local-host'),
     browserLaunch: browserLaunch(tool),
-  );
+  )..useLinkProgram(ClientMode.argument(args, '--link-host'));
 }
 
 /// The app of a page a portal serves to a browser that has not signed in: caney's sign-in screen over the portal's own form.
@@ -421,7 +422,7 @@ Future<void> main(List<String> args) async {
     CanoaApp(
       config: config, shell: shell, settingsSignal: settingsSignal,
       host: host, hostingSignal: hostingSignal, ledger: ledger, rules: rules, notifier: platformNotifier(appIcon: noticeIcon), drafts: drafts, served: served, layout: layout,
-      localHost: localHost, starts: starts,
+      localHost: localHost, starts: starts, arguments: args,
     ),
     mainWindow: shell.mainWindow(config, background: background),
   );
@@ -442,10 +443,13 @@ class CanoaApp extends StatefulWidget {
     this.worktrees, this.askChoices, this.renderers = chat.ChatRenderers.none, this.popoutWindows,
     this.tabBridge, this.localHost, this.browserProvider, this.gitReader, this.accountsHost, this.rolesHost, this.agentMoves, this.served, this.layout, this.surfaces, this.probe, this.connectEndpoint, this.openRemote, this.terminalOnConnection, this.speechCapture, this.voiceOutputs, this.pcmPlayer,
     this.mode, this.relations, this.openPage, this.paneLink, this.handOver, this.ask, this.starts,
+    this.arguments = const [], this.address,
   });
 
   /// The later starts of the app on this desktop, each taken and its window brought forward.
   final Stream<SecondStart>? starts;
+  final List<String> arguments;
+  final Uri? address;
 
   /// The ask to bring up once the host's asks are read; by default the one the page's address names (`ask=`).
   final String? ask;
@@ -1270,7 +1274,8 @@ class _CanoaAppState extends State<CanoaApp> {
 
   /// Whether the host answers: the one that served this page, or this app's own once it runs.
   bool get _hostUp =>
-      widget.served != null || (widget.host != null && (widget.host!.phase == HostPhase.running || widget.host!.phase == HostPhase.idle));
+      widget.served != null || (widget.host != null &&
+          (widget.host!.phase == HostPhase.running || widget.host!.phase == HostPhase.idle || widget.host!.linksToRunningHost));
 
   /// Shows the Store: agents, overlays, skills and MCP servers, installed and to discover.
   Future<void> _showLoadout() async {
@@ -1481,7 +1486,16 @@ class _CanoaAppState extends State<CanoaApp> {
   /// none, as sign-in's does.
   Future<void> _secondStart(SecondStart start) async {
     if (!await start.take() || !mounted) return;
+    widget.host?.useLinkProgram(ClientMode.argument(start.args, '--link-host'));
     if (!start.args.contains(backgroundFlag)) await widget.shell?.open();
+    final link = ClientMode.parseConversation(ClientMode.argument(start.args, HostConversation.flag));
+    if (link == null) return;
+    await _opened.future;
+    final previous = _linkedOpen;
+    await (_linkedOpen = () async {
+      await previous;
+      if (mounted) await _showLinked(link);
+    }());
   }
 
   bool _claimingContext = false;
@@ -1707,8 +1721,17 @@ class _CanoaAppState extends State<CanoaApp> {
     }
   }
 
-  /// Opens the conversation a link from the chat-only app names: the assistant's, asked of the host and shown in the centre, or one
-  /// the ledger holds. One the ledger no longer holds opens nothing.
+  Future<void> _showLinked(ConversationLink link) async {
+    try {
+      await _openLinked(link);
+    } on Object catch (error) {
+      if (mounted) {
+        _shellNotices.show(AppText.current('start.link_failed', {'why': reasonOf(error)}), kind: NoticeKind.error);
+      }
+    }
+  }
+
+  /// Opens the assistant, a shared host session, or a conversation the ledger names.
   Future<void> _openLinked(ConversationLink link) async {
     if (link.isAssistant) {
       final assistant = _services.assistant;
@@ -1717,8 +1740,25 @@ class _CanoaAppState extends State<CanoaApp> {
       await assistant.openInCentre();
       return;
     }
-    final entry = store.ledger?.entries.where((each) => each.key == link.key).firstOrNull;
-    if (entry != null) await _resumeRelated(entry);
+    final target = link.hostSession;
+    if (target != null && _running != null) {
+      await _control?.ready(wait: true);
+      await _running!.refresh();
+      if (!mounted) return;
+      final running = _running!.sessions.where((each) => each.entry == target.entry && each.sessionId == target.session).firstOrNull;
+      if (running != null) {
+        await _attachRunning(running);
+        if (mounted) _layout.select(CanoaLayout.conversations);
+        return;
+      }
+    }
+    final entry = store.ledger?.entries.where((each) => target == null
+        ? each.key == link.key
+        : (each.place == SessionPlace.local || each.place == SessionPlace.host) &&
+          each.entry == target.entry && each.sessionId == target.session).firstOrNull;
+    if (entry == null) throw StateError(AppText.current('start.session_unknown'));
+    await _resumeRelated(entry);
+    if (mounted) _layout.select(CanoaLayout.conversations);
   }
 
   /// Shows the section [id]; the chat-only app has no other than Conversations, so it opens the whole app there instead.
@@ -3628,7 +3668,7 @@ class _CanoaAppState extends State<CanoaApp> {
     if (host == null) throw StateError('This build has no host of its own to start $name');
     final HostLink link;
     try {
-      link = host.openLink(name);
+      link = await host.openAppLink(name);
     } on HostCommandFailed catch (error) {
       throw StateError('$error');
     }
@@ -3782,6 +3822,7 @@ class _CanoaAppState extends State<CanoaApp> {
       overlays: entry.overlays,
       account: entry.account,
       environment: entry.environment,
+      attachLocal: attach,
     );
     try {
       // A host this app saved shows under the name it was saved with, not its address.
@@ -3810,6 +3851,7 @@ class _CanoaAppState extends State<CanoaApp> {
     String? account,
     String? environment,
     String? hostProfile,
+    bool attachLocal = false,
   }) async {
     final VerifiedAgent client;
     if (widget.served != null && place == SessionPlace.local) {
@@ -3829,7 +3871,7 @@ class _CanoaAppState extends State<CanoaApp> {
       );
     }
     switch (place) {
-      case SessionPlace.local when _hostedSources.any((source) => source.local && source.label == entryName) ||
+      case SessionPlace.local when attachLocal || _hostedSources.any((source) => source.local && source.label == entryName) ||
           account != null ||
           environment != null ||
           (_accounts?.offeredBy(entryName).isNotEmpty ?? false):
@@ -4115,15 +4157,15 @@ class _CanoaAppState extends State<CanoaApp> {
     unawaited(store.restoreDrafts((label) =>
         _sources.where((source) => source.label == label).firstOrNull).whenComplete(() {
       _restored = true;
-      final link = _mode.chatOnly ? null : ClientMode.parseConversation(ClientMode.conversationOf(Uri.base));
+      final link = _mode.chatOnly ? null : ClientMode.parseConversation(
+        ClientMode.argument(widget.arguments, HostConversation.flag) ?? ClientMode.conversationOf(widget.address ?? Uri.base),
+      );
       if (link == null) {
         if (!_opened.isCompleted) _opened.complete();
         return _land();
       }
       // A link from the chat-only app names the conversation it was in; the window then lands on a new session only if that fails.
-      _linkedOpen = _openLinked(link).catchError((Object error) {
-        _shellNotices.show(AppText.current('start.link_failed', {'why': error.toString().replaceFirst(RegExp(r'^(Bad state|Exception): '), '')}), kind: NoticeKind.error);
-      }).whenComplete(() {
+      _linkedOpen = _showLinked(link).whenComplete(() {
         if (!_opened.isCompleted) _opened.complete();
         if (mounted) _land();
       });

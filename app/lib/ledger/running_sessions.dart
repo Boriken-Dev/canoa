@@ -88,16 +88,16 @@ final class RunningSessions extends ChangeNotifier {
 
   List<RunningSession> _sessions = const [];
   Timer? _every;
-  bool _refreshing = false;
+  Future<void>? _refreshing;
   bool _disposed = false;
 
   /// What the host last listed, newest activity first; empty when it lists none or could not be asked.
   List<RunningSession> get sessions => _sessions;
 
   /// Asks the host now. A host that cannot be asked, or does not list sessions to this key, shows none.
-  Future<void> refresh() async {
-    if (_refreshing || _disposed) return;
-    _refreshing = true;
+  Future<void> refresh() => _disposed ? Future.value() : _refreshing ??= _refresh();
+
+  Future<void> _refresh() async {
     try {
       final listed = await _fetch();
       if (_disposed) return;
@@ -111,7 +111,7 @@ final class RunningSessions extends ChangeNotifier {
         notifyListeners();
       }
     } finally {
-      _refreshing = false;
+      _refreshing = null;
     }
   }
 

@@ -11,8 +11,10 @@ import 'package:canoa_client/brand.dart';
 import 'package:canoa_client/acp/delegate.dart';
 import 'package:canoa_client/control/control_client.dart';
 import 'package:canoa_client/control/program_link.dart';
+import 'package:canoa_client/ledger/host_conversation.dart';
 import 'package:canoa_terminal/args.dart';
 import 'package:canoa_terminal/chat.dart';
+import 'package:canoa_terminal/conversation_handoff.dart';
 import 'package:canoa_terminal/host_run.dart';
 import 'package:canoa_terminal/host_session.dart';
 import 'package:caney_core/chords.dart';
@@ -114,6 +116,7 @@ void main() {
         final input = StreamController<List<int>>();
         final screen = Screen((columns: 100, rows: 24));
         final printed = StringBuffer();
+        final programs = <List<String>>[];
         var bells = 0;
         final drive = TerminalDrive(
           bytes: input.stream,
@@ -136,6 +139,12 @@ void main() {
           environment: env,
           includeParentEnvironment: false,
           arguments: ['link', '--config', config.path],
+          runProgram: (path, arguments) async {
+            expect(path, binary);
+            programs.add(arguments);
+            return ProcessResult(0, 0, '', '');
+          },
+          openBrowser: (_) async => fail('The browser must not start'),
         );
         String output() => plain ? printed.toString() : screen.lines.join('\n');
         String viewport() =>
@@ -159,6 +168,16 @@ void main() {
             await see('Working');
             line('Say queued while waiting');
             await see('1  Say queued while waiting');
+            line('/open');
+            await see(tr('open_queue'));
+            await see(tr('open_no_web'));
+            expect(programs, [
+              ['ui', '--locate'],
+            ]);
+            type('\r');
+            await _until(() => programs.length == 2);
+            expect(programs.last.take(2), ['ui', '--conversation']);
+            expect(HostConversation.parse(programs.last.last)?.entry, 'echo');
           }
           line('/new');
           await _until(() => occurrences(tr('opened')) == 2);
@@ -339,60 +358,144 @@ typo = "F10"
     });
   }, skip: skip);
 
-  test('the first answer settles', () async {
-    await _withHost(host!, (env, work, binary, config) async {
-      final first = await _open(binary, work, env, config);
-      final second = await _open(binary, work, env, config);
-      try {
-        final asked = await openEntry(
-          link: first.link,
-          control: first.control,
-          entry: 'echo',
-          cwd: work.absolute.path,
-        );
-        final id = asked.session.sessionId;
-        expect(id, isNotNull);
-        final other = await openEntry(
-          link: second.link,
-          control: second.control,
-          entry: 'echo',
-          cwd: work.absolute.path,
-          resumeId: id,
-        );
-        final lines = <String>[];
-        final watch = watchAnswers(other, lines.add);
-        final sent = asked.session.send('Permission');
-        await _until(
-          () =>
-              asked.session.pendingPermissions.isNotEmpty &&
-              other.session.pendingPermissions.isNotEmpty,
-        );
-        expect(
-          asked.session.choosePermission(
-            asked.session.pendingPermissions.first.options.first,
-          ),
-          isTrue,
-        );
-        await _until(
-          () => lines.isNotEmpty && other.session.pendingPermissions.isEmpty,
-        );
-        expect(lines, [tr('elsewhere')]);
-        expect(other.session.pendingPermissions, isEmpty);
-        await sent;
-        await _until(
-          () => asked.session.messages.any(
-            (message) => message.text == 'allowed',
-          ),
-        );
-        await watch.cancel();
-        await asked.close();
-        await other.close();
-      } finally {
-        await second.link.close();
-        await first.link.close();
-      }
-    });
-  }, skip: skip);
+  test(
+    'another client can send and answer while the terminal stays attached',
+    () async {
+      await _withHost(host!, (env, work, binary, config) async {
+        final first = await _open(binary, work, env, config);
+        final second = await _open(binary, work, env, config);
+        try {
+          final asked = await openEntry(
+            link: first.link,
+            control: first.control,
+            entry: 'echo',
+            cwd: work.absolute.path,
+          );
+          final id = asked.session.sessionId;
+          expect(id, isNotNull);
+          final other = await openEntry(
+            link: second.link,
+            control: second.control,
+            entry: 'echo',
+            cwd: work.absolute.path,
+            resumeId: id,
+          );
+          final lines = <String>[];
+          final watch = watchAnswers(asked, lines.add);
+          await other.session.send('Say message from the second client');
+          await _until(
+            () => asked.session.messages.any(
+              (message) => message.text == 'message from the second client',
+            ),
+          );
+          expect(
+            asked.session.messages.where(
+              (message) => message.text == 'Say message from the second client',
+            ),
+            hasLength(1),
+          );
+          final sent = asked.session.send('Permission');
+          await _until(
+            () =>
+                asked.session.pendingPermissions.isNotEmpty &&
+                other.session.pendingPermissions.isNotEmpty,
+          );
+          expect(
+            other.session.choosePermission(
+              other.session.pendingPermissions.first.options.first,
+            ),
+            isTrue,
+          );
+          await _until(
+            () => lines.isNotEmpty && asked.session.pendingPermissions.isEmpty,
+          );
+          expect(lines, [tr('elsewhere')]);
+          expect(asked.session.pendingPermissions, isEmpty);
+          await sent;
+          await _until(
+            () => asked.session.messages.any(
+              (message) => message.text == 'allowed',
+            ),
+          );
+          await asked.session.send('Say back in the terminal');
+          await _until(
+            () => other.session.messages.any(
+              (message) => message.text == 'back in the terminal',
+            ),
+          );
+          final madeElsewhere = await openEntry(
+            link: second.link,
+            control: second.control,
+            entry: 'echo',
+            cwd: work.absolute.path,
+          );
+          await madeElsewhere.session.send('Say new from another client');
+          final listed = await _untilSessions(
+            first.control,
+            work.absolute.path,
+            madeElsewhere.session.sessionId!,
+          );
+          expect(
+            listed.any(
+              (row) => row.sessionId == madeElsewhere.session.sessionId,
+            ),
+            isTrue,
+          );
+          await madeElsewhere.close();
+          await watch.cancel();
+          await asked.close();
+          await other.close();
+        } finally {
+          await second.link.close();
+          await first.link.close();
+        }
+      });
+    },
+    skip: skip,
+  );
+
+  test(
+    'a link reports the bound web address and the ask notice page',
+    () async {
+      await _withHost(host!, (env, work, binary, config) async {
+        final site = File(binary).parent.parent.parent.uri
+            .resolve('crates/canoa-host/tests/site/')
+            .toFilePath();
+        await config.writeAsString('''
+
+[host.web]
+dir = ${jsonEncode(site)}
+listen = "127.0.0.1:0"
+
+[notifications]
+ask = ["phone"]
+
+[notifications.notifiers.phone]
+provider = "ntfy"
+settings = { topic = "example", page = "https://phone.test/chat/" }
+''', mode: FileMode.append);
+        final opened = await _open(binary, work, env, config);
+        try {
+          const target = HostConversation('echo', 's1');
+          final handoff = await ConversationHandoff.load(
+            target,
+            link: opened.link,
+            control: opened.control,
+            locate: () async => null,
+            desktop: (_) async => fail('The desktop must not start'),
+            browser: (_) async => fail('The browser must not start'),
+          );
+          expect(handoff.web?.host, 'localhost');
+          expect(handoff.web?.port, isPositive);
+          expect(handoff.web?.queryParameters, {'conversation': target.key});
+          expect(handoff.phone, [target.at('https://phone.test/chat/')]);
+        } finally {
+          await opened.link.close();
+        }
+      });
+    },
+    skip: skip,
+  );
 
   test('resume shows the earlier conversation', () async {
     await _withHost(host!, (env, work, binary, config) async {

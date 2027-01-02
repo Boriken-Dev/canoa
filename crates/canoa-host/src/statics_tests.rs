@@ -79,6 +79,8 @@ const ALLOWED: &[(&str, &str)] = &[
     ("delegate.rs", "task_tools: OnceLock::new(),"),
     // One connection's account catalog, read the first time a session's models are scoped
     ("model_scope.rs", "asked: OnceLock::new(),"),
+    // Where this run of the host serves its web page, set once its listener is bound; one per run.
+    ("serve/bind.rs", "web_app: std::sync::OnceLock::new(),"),
     // The numbers of an offered agent's sequences, given once and kept when the offer is made again
     ("kind.rs", "sources: Arc::new(OnceLock::new()),"),
     // Generated canoa-kinds temp descriptor file & anycfg format registry
