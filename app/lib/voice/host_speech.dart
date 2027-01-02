@@ -265,9 +265,8 @@ final class HostSpeechCatalog extends ChangeNotifier {
       final offers = KbOffers.parse(await call('kb/offers', const {}, within: wait));
       if (offers != null) noteAssistOffers(offers);
     } on SpeechFailure {
-      // A host without `kb/offers` or a key without `accounts` leaves both off.
+      // A host without `kb/offers` or a key without `accounts` leaves both off; a host that was down is asked again next time.
     }
-    _assistLoaded = true;
   }
 
   List<SpeechKind> get types => _types;
