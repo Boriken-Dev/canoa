@@ -821,6 +821,7 @@ The terminal chat prints plain lines when you pass `--plain`, when TERM is dumb,
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- **Pasting an image with Ctrl+V in the web app attaches it to the message.** The message box no longer consumes the paste key before the browser fires its paste event, in the page and in a conversation's own window, and unnamed clipboard images get numbered `Pasted image` names as on the desktop.
 - **The Office add-in loads on a computer without Visual C++'s runtime library.** The DLL carries it, and needs only what Windows has.
 - **More than a few chats with one agent can be open at once.** An entry serves 64 connections where it served 4 when `max_peers` is not set, a question about worktrees no longer uses one of them, and past the limit the chat says so instead of losing its connection.
 - A secret that could not be kept names the vault that refused it, and the reason is said in your language.

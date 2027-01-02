@@ -9,6 +9,8 @@ import 'package:caney/shell.dart' show ShellNotices, ShellNoticesScope;
 import 'package:canoa/acp/local_agent.dart' show localFileSize;
 import 'package:canoa/session_store.dart';
 import 'package:canoa/theme/look.dart';
+import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart' show ClipboardReader;
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -123,4 +125,80 @@ void main() {
     await tester.pump();
     expect(session.attachments.map((file) => file.name), ['shot.png']);
   });
+
+  testWidgets('in a browser Ctrl+V is left to the browser so its paste event reaches FilePasteArea', (tester) async {
+    for (final callerFocus in [null, FocusNode()]) {
+      if (callerFocus != null) addTearDown(callerFocus.dispose);
+      final store = SessionStore();
+      final session = await _draft(tester, store);
+      final input = TextEditingController();
+      addTearDown(input.dispose);
+      final clipboard = _CountingClipboard();
+      await tester.pumpWidget(_around(Align(
+        alignment: Alignment.bottomCenter,
+        child: SessionComposer(
+          store: store,
+          session: session,
+          controller: input,
+          focusNode: callerFocus,
+          kit: ComposerKit(clipboard: clipboard),
+          onSend: () {},
+          desktop: false,
+        ),
+      )));
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      final handled = await tester.sendKeyDownEvent(LogicalKeyboardKey.keyV);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyV);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(handled, isFalse, reason: 'handling Ctrl+V in Flutter prevents the browser from firing its paste event');
+      expect(clipboard.reads, 0, reason: 'the composer does not read the clipboard on Ctrl+V in a browser');
+      expect(input.text, isEmpty);
+    }
+  });
+
+  testWidgets('in a browser an unnamed pasted image gets the next Pasted image name while a named file keeps its name', (tester) async {
+    final store = SessionStore();
+    final session = await _draft(tester, store);
+    final input = TextEditingController();
+    addTearDown(input.dispose);
+    final png = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpt1wAAAABJRU5ErkJggg==');
+    await tester.pumpWidget(_around(Align(
+      alignment: Alignment.bottomCenter,
+      child: SessionComposer(store: store, session: session, controller: input, kit: const ComposerKit(), onSend: () {}, desktop: false),
+    )));
+    final area = tester.widget<FilePasteArea>(find.byType(FilePasteArea));
+    area.onFiles([
+      TextWindowFile.bytes('image.png', png, mimeType: 'image/png'),
+      TextWindowFile.bytes('image.png', png, mimeType: 'image/png'),
+      TextWindowFile.bytes('shot.png', png, mimeType: 'image/png'),
+    ]);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+    expect(session.attachments.map((file) => file.name), ['Pasted image 1.png', 'Pasted image 2.png', 'shot.png']);
+  });
+}
+
+final class _CountingClipboard implements ClipboardReader {
+  int reads = 0;
+
+  @override
+  Future<Uint8List?> image() async {
+    reads++;
+    return null;
+  }
+
+  @override
+  Future<List<String>> files() async {
+    reads++;
+    return const [];
+  }
+
+  @override
+  Future<String?> text() async {
+    reads++;
+    return 'from-kit';
+  }
 }

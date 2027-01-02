@@ -4,7 +4,7 @@ import 'package:caney/pictures.dart' show PictureLimits, PictureUnfit, picturesA
 import 'package:caney/shell.dart' show NoticeKind, ShellNotices;
 import 'package:caney/window_files.dart' show FilePasteArea, PickAnswer, PickedFiles, WindowFile, clipboardFiles;
 import 'package:coqui_acp_chat_ui/coqui_acp_chat_ui.dart';
-import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform, kIsWeb, visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -402,9 +402,19 @@ final class SessionAttachments implements ComposerAttachments {
 
   /// What a drop or a paste key gave ([pasted] says which). On a desktop a file or folder comes with its path and is added by
   /// it, with the checks a path has; a picture with no path is one from the clipboard. A browser's files are read when sent
-  /// ([addFiles]).
+  /// ([addFiles]), with an unnamed clipboard picture given the next pasted-image name so pasting more than one keeps each.
   Future<List<String>> addGiven(List<WindowFile> files, {bool desktop = !kIsWeb, bool pasted = false}) async {
-    if (!desktop) return _addFiles([for (final file in files) pickedFile(file)], pasted ? _pastedEdge : _fileEdge);
+    if (!desktop) {
+      final problems = <String>[];
+      for (final file in files) {
+        final picked = pickedFile(file);
+        final renamed = pasted && _isUnnamedPicture(file)
+            ? (name: _pastedName(), path: picked.path, mimeType: picked.mimeType, read: picked.read)
+            : picked;
+        problems.addAll(await _addFiles([renamed], pasted ? _pastedEdge : _fileEdge));
+      }
+      return problems;
+    }
     final problems = await addPaths([
       for (final file in files)
         if (file.path case final path? when path.isNotEmpty) path,
@@ -428,6 +438,13 @@ final class SessionAttachments implements ComposerAttachments {
     }
     return problems;
   }
+
+  /// Whether a browser's pasted [file] is an unnamed clipboard picture (empty name or the browser's `image.<ext>`), rather than
+  /// a named file copied from a folder.
+  static bool _isUnnamedPicture(WindowFile file) =>
+      imageTypeOf(file.name, file.mimeType) != null && (file.name.isEmpty || _browserPictureName.hasMatch(file.name));
+
+  static final _browserPictureName = RegExp(r'^image\.[a-z0-9]+$', caseSensitive: false);
 
   /// The next free name of a pasted picture, whatever its ending.
   String _pastedName() {
@@ -513,7 +530,7 @@ PickedFile pickedFile(WindowFile file) =>
 /// microphone while it is empty and Send once it is not. Under the box a quiet line holds the model and effort, the mode, the
 /// account and, for a draft, the source and the rest of what it starts with. The package's [Composer] draws it; what is Canoa's
 /// (the controls, the session's attachments, the extension's header) goes in its slots.
-class SessionComposer extends StatelessWidget {
+class SessionComposer extends StatefulWidget {
   const SessionComposer({
     super.key,
     required this.store,
@@ -567,20 +584,86 @@ class SessionComposer extends StatelessWidget {
   final bool centred;
 
   @override
+  State<SessionComposer> createState() => _SessionComposerState();
+}
+
+class _SessionComposerState extends State<SessionComposer> {
+  FocusNode? _ownedFocus;
+  FocusNode? _boundFocus;
+  FocusOnKeyEventCallback? _priorOnKeyEvent;
+
+  FocusNode get _webFocus => widget.focusNode ?? (_ownedFocus ??= FocusNode(debugLabel: 'SessionComposer'));
+
+  @override
+  void initState() {
+    super.initState();
+    _bindFocus();
+  }
+
+  @override
+  void didUpdateWidget(SessionComposer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _bindFocus();
+    if ((widget.desktop || widget.focusNode != null) && _ownedFocus != null) {
+      _ownedFocus!.dispose();
+      _ownedFocus = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _unbindFocus();
+    _ownedFocus?.dispose();
+    super.dispose();
+  }
+
+  void _bindFocus() {
+    final target = widget.desktop ? null : _webFocus;
+    if (identical(target, _boundFocus)) return;
+    _unbindFocus();
+    if (target == null) return;
+    _boundFocus = target;
+    _priorOnKeyEvent = target.onKeyEvent;
+    target.onKeyEvent = _onWebKey;
+  }
+
+  void _unbindFocus() {
+    final bound = _boundFocus;
+    if (bound == null) return;
+    if (identical(bound.onKeyEvent, _onWebKey)) bound.onKeyEvent = _priorOnKeyEvent;
+    _boundFocus = null;
+    _priorOnKeyEvent = null;
+  }
+
+  // In a browser, leave Ctrl+V (Cmd+V on Apple) to the browser so it fires its own `paste` event: caney's FilePasteArea takes
+  // pasted pictures and files from that event, and the browser pastes text into the field without asking for clipboard permission.
+  // Handling the key in Composer calls preventDefault on keydown and stops the browser from firing `paste`.
+  KeyEventResult _onWebKey(FocusNode node, KeyEvent event) {
+    if (widget.enabled && (event is KeyDownEvent || event is KeyRepeatEvent) && event.logicalKey == LogicalKeyboardKey.keyV) {
+      final keys = HardwareKeyboard.instance;
+      final mac = defaultTargetPlatform == TargetPlatform.macOS || defaultTargetPlatform == TargetPlatform.iOS;
+      if ((mac ? keys.isMetaPressed : keys.isControlPressed) && !keys.isAltPressed && !keys.isShiftPressed) {
+        return KeyEventResult.skipRemainingHandlers;
+      }
+    }
+    return _priorOnKeyEvent?.call(node, event) ?? KeyEventResult.ignored;
+  }
+
+  @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) => Actions(
       actions: _fieldOwnsVerticalMoves,
       // A dictation that is under way keeps its microphone in view, though text has been typed beside it.
       child: ListenableBuilder(
-        listenable: kit.dictation ?? _nothing,
+        listenable: widget.kit.dictation ?? _nothing,
         // A file or picture pasted comes to the area: in a browser as the paste itself, on a desktop through the paste key, which
         // caney hears before the field in the window the composer is drawn in. What was copied with text (cells with a picture of
         // themselves, a file with its name) comes with the text, which the field takes as its own paste: the Paste button has
         // always taken the picture beside text, and a paste key does not give it up.
         builder: (context, _) {
-          final clipboard = _BoxClipboard(context: context, words: kit.clipboard, give: (files) => _pasted(context, files));
+          final clipboard = _BoxClipboard(context: context, words: widget.kit.clipboard, give: (files) => _pasted(context, files));
           return FilePasteArea(
-            enabled: store.canAttach(session),
+            enabled: widget.store.canAttach(widget.session),
             alsoWithText: true,
             onFiles: (files) {
               clipboard.takenByKey();
@@ -597,7 +680,8 @@ class SessionComposer extends StatelessWidget {
 
   Future<void> _pasted(BuildContext context, List<WindowFile> files) async {
     final notices = ShellNotices.maybeOf(context);
-    final problems = await SessionAttachments(store, session, kit, unfit: pictureRefusal(context)).addGiven(files, desktop: desktop, pasted: true);
+    final problems = await SessionAttachments(widget.store, widget.session, widget.kit, unfit: pictureRefusal(context))
+        .addGiven(files, desktop: widget.desktop, pasted: true);
     if (problems.isNotEmpty) notices?.show(problems.join('\n'), kind: NoticeKind.error);
   }
 
@@ -611,6 +695,21 @@ class SessionComposer extends StatelessWidget {
 
   /// [narrow] is a phone's width, where the placeholder is one line and so takes its short forms.
   Widget _composer(BuildContext context, ClipboardReader clipboard, {required bool narrow}) {
+    final store = widget.store;
+    final session = widget.session;
+    final controller = widget.controller;
+    final focusNode = widget.desktop ? widget.focusNode : _webFocus;
+    final kit = widget.kit;
+    final enabled = widget.enabled;
+    final onSend = widget.onSend;
+    final working = widget.working;
+    final onStop = widget.onStop;
+    final onSteer = widget.onSteer;
+    final commands = widget.commands;
+    final centred = widget.centred;
+    final assistant = widget.assistant;
+    final simple = widget.simple;
+    final speaker = widget.speaker;
     final draft = session.status == SessionStatus.draft;
     // The chat alone leaves the mode to the preset, save in the browser's extension, where the person reads and changes it.
     final modeShown = simple && kit.extension is TabsComposerExtension;
@@ -760,32 +859,32 @@ class SessionComposer extends StatelessWidget {
 
   /// What the message field says while it is empty: who it goes to and the keys that send it.
   String _hint({required bool narrow}) {
-    if (!enabled) return store.isStarting(session) ? 'Starting ${session.agent}…' : 'Connect to a host to chat';
-    if (session.pendingPermissions.isNotEmpty) return narrow ? narrowWaitingHint : waitingHint;
-    final name = session.isDraft ? (session.source?.displayName ?? 'an agent') : (shortLine(session.agent) ?? 'the agent');
+    if (!widget.enabled) return widget.store.isStarting(widget.session) ? 'Starting ${widget.session.agent}…' : 'Connect to a host to chat';
+    if (widget.session.pendingPermissions.isNotEmpty) return narrow ? narrowWaitingHint : waitingHint;
+    final name = widget.session.isDraft ? (widget.session.source?.displayName ?? 'an agent') : (shortLine(widget.session.agent) ?? 'the agent');
     if (narrow) return 'Message $name';
-    final keys = !working
+    final keys = !widget.working
         ? 'Enter to send'
-        : onSteer == null
+        : widget.onSteer == null
         ? 'Enter to queue'
-        : kit.enterSteers
+        : widget.kit.enterSteers
         ? 'Enter to steer, Alt+Enter to queue'
         : 'Enter to queue, Alt+Enter to steer';
     return 'Message $name \u00b7 $keys';
   }
 
   /// Canoa's own entries in the `/` list: what the person could do from the controls, by name.
-  List<ComposerAction> _actions(ChatSession session) => assistant || simple ? _givenActions(session) : [
+  List<ComposerAction> _actions(ChatSession session) => widget.assistant || widget.simple ? _givenActions(session) : [
     ..._givenActions(session),
     if (session.status != SessionStatus.preview)
-      ComposerAction(name: 'mode', description: 'Switch to the next mode', run: () => unawaited(store.cycleMode(session))),
-    if (kit.onSettings != null) ComposerAction(name: 'settings', description: 'Open Settings', run: kit.onSettings!),
-    if (kit.onSourceSettings != null) ComposerAction(name: 'sources', description: 'Open the source settings', run: kit.onSourceSettings!),
-    if (kit.onLoadout != null) ComposerAction(name: 'loadout', description: 'Open Loadouts', run: kit.onLoadout!),
-    if (kit.onDelegate != null && store.canDelegate(session))
-      ComposerAction(name: 'delegate', description: 'Hand a task to another agent', run: () => kit.onDelegate!(session)),
-    if (kit.onProfile != null && session.profile != null)
-      ComposerAction(name: 'profile', description: 'Show what this session was given', run: () => kit.onProfile!(session)),
+      ComposerAction(name: 'mode', description: 'Switch to the next mode', run: () => unawaited(widget.store.cycleMode(session))),
+    if (widget.kit.onSettings != null) ComposerAction(name: 'settings', description: 'Open Settings', run: widget.kit.onSettings!),
+    if (widget.kit.onSourceSettings != null) ComposerAction(name: 'sources', description: 'Open the source settings', run: widget.kit.onSourceSettings!),
+    if (widget.kit.onLoadout != null) ComposerAction(name: 'loadout', description: 'Open Loadouts', run: widget.kit.onLoadout!),
+    if (widget.kit.onDelegate != null && widget.store.canDelegate(session))
+      ComposerAction(name: 'delegate', description: 'Hand a task to another agent', run: () => widget.kit.onDelegate!(session)),
+    if (widget.kit.onProfile != null && session.profile != null)
+      ComposerAction(name: 'profile', description: 'Show what this session was given', run: () => widget.kit.onProfile!(session)),
   ];
 
   /// The skills, MCP servers, and attached MCP server tools given to [session]. A pick writes a request for the agent to finish
@@ -795,15 +894,15 @@ class SessionComposer extends StatelessWidget {
     final mcpTools = session.mcpInventory?.tools ?? const <McpTool>[];
     if (given == null && mcpTools.isEmpty) return const [];
     final listed = {
-      for (final command in commands) ...[command.name, command.name.substring(command.name.lastIndexOf(':') + 1)],
+      for (final command in widget.commands) ...[command.name, command.name.substring(command.name.lastIndexOf(':') + 1)],
     };
     ComposerAction offer(String name, String group, String description, String request) => ComposerAction(
       name: name,
       description: description,
       group: group,
       run: () {
-        controller.value = TextEditingValue(text: request, selection: TextSelection.collapsed(offset: request.length));
-        focusNode?.requestFocus();
+        widget.controller.value = TextEditingValue(text: request, selection: TextSelection.collapsed(offset: request.length));
+        (_boundFocus ?? widget.focusNode)?.requestFocus();
       },
     );
     final byServer = <String, List<McpTool>>{};
@@ -834,7 +933,7 @@ class SessionComposer extends StatelessWidget {
 
   /// The last message the person sent here, which Up in an empty message brings back.
   String? _lastSent() {
-    for (final message in session.messages.reversed) {
+    for (final message in widget.session.messages.reversed) {
       if (message.role == MessageRole.user) return message.text;
     }
     return null;
