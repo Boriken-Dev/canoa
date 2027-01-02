@@ -634,12 +634,12 @@ fn check_connections(value: &Value) -> Result<(), (i32, String)> {
             }
         }
         if let Some(address) = keys.get("address").and_then(Value::as_str) {
-            let url = url::Url::parse(address.trim())
+            let trimmed = address.trim();
+            let url = url::Url::parse(trimmed)
                 .map_err(|_| refused(&format!("connections.{name}: address is a URL")))?;
-            let authority = address.split_once("://").map_or("", |(_, rest)| {
-                rest.split(['/', '?', '#']).next().unwrap_or("")
-            });
-            if canoa::address::holds_login(&url) || authority.contains('@') {
+            let has_user = guamo::ConnectionString::parse(trimmed, &guamo::Standard)
+                .is_ok_and(|parsed| parsed.user().is_some());
+            if canoa::address::holds_login(&url) || has_user {
                 let said = canoa::policy::current().judge(
                     canoa::policy::Fact::AddressLogin,
                     true,

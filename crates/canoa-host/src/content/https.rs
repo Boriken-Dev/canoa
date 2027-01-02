@@ -18,9 +18,14 @@ pub(super) struct HttpsSource;
 
 /// `scheme://authority` of `url`.
 pub(super) fn origin_of(url: &str) -> Option<String> {
-    let (scheme, rest) = url.split_once("://")?;
-    let authority = rest.split(['/', '?', '#']).next()?;
-    (!authority.is_empty()).then(|| format!("{}://{authority}", scheme.to_ascii_lowercase()))
+    let parsed = guamo::Uri::parse(url).ok()?;
+    let authority = parsed
+        .authority()
+        .filter(|authority| !authority.is_empty())?;
+    Some(format!(
+        "{}://{authority}",
+        parsed.scheme().to_ascii_lowercase()
+    ))
 }
 
 /// What a failed fetch means of the place, from the words the fetch gives.

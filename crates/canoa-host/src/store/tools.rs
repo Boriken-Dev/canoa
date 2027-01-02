@@ -953,10 +953,9 @@ impl LocalTools {
         } else {
             split_origin(url)
         };
-        let (scheme, host_port) = parsed
+        let (scheme, host_port, host) = parsed
             .ok_or_else(|| refused(Status::GUATIAO_ERR_BAD_VALUE, "a URL this host cannot read"))?;
         let origin = format!("{scheme}://{host_port}");
-        let host = host_of(&host_port);
         let loopback = matches!(host.as_str(), "localhost" | "127.0.0.1" | "[::1]");
         if scheme != "https"
             && !(scheme == "http" && ((self.loopback_http && loopback) || self.anywhere))
@@ -979,7 +978,7 @@ impl LocalTools {
                 .endpoints
                 .iter()
                 .chain(places)
-                .any(|endpoint| endpoint_reaches(endpoint, url, &origin))
+                .any(|endpoint| endpoint_reaches(endpoint, url))
         {
             return Err(self.outside(&origin));
         }
@@ -1007,7 +1006,7 @@ impl LocalTools {
         }) {
             return self.allowed(uri, &[]);
         }
-        let (scheme, authority) = split_origin_any(uri)
+        let (scheme, authority, _) = split_origin_any(uri)
             .ok_or_else(|| refused(Status::GUATIAO_ERR_BAD_VALUE, "a URI this host cannot read"))?;
         let origin = format!("{scheme}://{authority}");
         if has_dot_segment(uri) {
@@ -1022,7 +1021,7 @@ impl LocalTools {
             && !self
                 .endpoints
                 .iter()
-                .any(|endpoint| endpoint_reaches(endpoint, uri, &origin))
+                .any(|endpoint| endpoint_reaches(endpoint, uri))
         {
             return Err(self.outside(&origin));
         }
@@ -1241,15 +1240,13 @@ fn check_of(given: &Check, stat: &Stat) -> Check {
         .unwrap_or_else(|| given.clone())
 }
 
-/// Whether `url`, whose origin is `origin`, is at the endpoint `endpoint`: an origin allows every path of its host, and an endpoint
+/// Whether `url` is at the endpoint `endpoint`: an origin allows every path of its host, and an endpoint
 /// with a path is a prefix, the bucket and not the whole host.
-pub(crate) fn endpoint_reaches(endpoint: &str, url: &str, origin: &str) -> bool {
-    let after_scheme = endpoint.split_once("://").map_or("", |(_, rest)| rest);
-    if after_scheme.contains('/') {
-        url.starts_with(endpoint) && !url[endpoint.len()..].contains("..")
-    } else {
-        endpoint.eq_ignore_ascii_case(origin)
-    }
+pub(crate) fn endpoint_reaches(endpoint: &str, url: &str) -> bool {
+    let (Ok(base), Ok(candidate)) = (guamo::Uri::parse(endpoint), guamo::Uri::parse(url)) else {
+        return false;
+    };
+    candidate.is_under(&base)
 }
 
 fn refused(status: Status, message: &str) -> ProviderError {
@@ -1295,37 +1292,40 @@ const fn hex_value(byte: u8) -> Option<u8> {
     }
 }
 
-/// `(scheme, host[:port])` of an absolute URL.
-fn split_origin(url: &str) -> Option<(String, String)> {
-    let (scheme, rest) = url.split_once("://")?;
-    let authority = rest.split(['/', '?', '#']).next()?;
-    if authority.is_empty() || authority.contains('@') {
+/// `(scheme, host[:port], host)` of an absolute URL with no user information.
+fn split_origin(url: &str) -> Option<(String, String, String)> {
+    let parsed = guamo::ConnectionString::parse(url, &guamo::Standard).ok()?;
+    if parsed.user().is_some() || parsed.password().is_some() {
         return None;
     }
-    Some((scheme.to_ascii_lowercase(), authority.to_ascii_lowercase()))
+    let host = parsed.host()?;
+    let name = if host.is_ip_literal() {
+        format!("[{}]", host.name())
+    } else {
+        host.name().into_owned()
+    };
+    Some((
+        parsed.scheme().to_ascii_lowercase(),
+        host.as_written().to_ascii_lowercase(),
+        name.to_ascii_lowercase(),
+    ))
 }
 
 /// As [`split_origin`], for a fetch that may reach any origin: user information is dropped from the origin rather than refused,
 /// since no endpoint is compared with it.
-fn split_origin_any(url: &str) -> Option<(String, String)> {
-    let (scheme, rest) = url.split_once("://")?;
-    let authority = rest.split(['/', '?', '#']).next()?;
-    let host = authority
-        .rsplit_once('@')
-        .map_or(authority, |(_, host)| host);
-    if host.is_empty() {
-        return None;
-    }
-    Some((scheme.to_ascii_lowercase(), host.to_ascii_lowercase()))
-}
-
-fn host_of(authority: &str) -> String {
-    if authority.starts_with('[') {
-        return authority
-            .find(']')
-            .map_or_else(|| authority.to_owned(), |end| authority[..=end].to_owned());
-    }
-    authority.split(':').next().unwrap_or(authority).to_owned()
+fn split_origin_any(url: &str) -> Option<(String, String, String)> {
+    let parsed = guamo::ConnectionString::parse(url, &guamo::Standard).ok()?;
+    let host = parsed.host()?;
+    let name = if host.is_ip_literal() {
+        format!("[{}]", host.name())
+    } else {
+        host.name().into_owned()
+    };
+    Some((
+        parsed.scheme().to_ascii_lowercase(),
+        host.as_written().to_ascii_lowercase(),
+        name.to_ascii_lowercase(),
+    ))
 }
 
 /// A redirect's target against the URL it came from.
@@ -1333,7 +1333,7 @@ fn join_url(base: &str, location: &str) -> String {
     if location.contains("://") {
         return location.to_owned();
     }
-    let Some((scheme, authority)) = split_origin(base) else {
+    let Some((scheme, authority, _)) = split_origin(base) else {
         return location.to_owned();
     };
     if location.starts_with('/') {

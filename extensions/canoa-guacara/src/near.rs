@@ -50,15 +50,21 @@ impl Nearby {
     #[must_use]
     pub fn is_at(&self, address: &str) -> bool {
         let address = address.trim();
-        let address = address.split_once("://").map_or(address, |(_, rest)| rest);
-        let address = address.split(['/', '?']).next().unwrap_or_default();
-        let Some((host, port)) = address.rsplit_once(':') else {
+        let candidate = if guamo::scheme_of(address).is_some() {
+            std::borrow::Cow::Borrowed(address)
+        } else {
+            std::borrow::Cow::Owned(format!("tcp://{address}"))
+        };
+        let Ok(parsed) = guamo::ConnectionString::parse(&candidate, &guamo::Standard) else {
             return false;
         };
-        let Ok(port) = port.parse::<u16>() else {
+        let Some(host) = parsed.host() else {
             return false;
         };
-        let host = host.trim_start_matches('[').trim_end_matches(']');
+        let Some(port) = host.port() else {
+            return false;
+        };
+        let host = host.name();
         let mut here = self.at.iter().filter(|at| at.port() == port);
         match host.parse::<IpAddr>() {
             Ok(ip) => here.any(|at| at.ip() == ip),

@@ -705,11 +705,7 @@ impl<V: Clone> Drop for Forget<'_, V> {
 
 /// Whether `url` is at one of `own` (the places the type downloads from) or `extra` (the ones a catalog's entry adds).
 fn is_reached(own: &[String], extra: &[String], url: &str) -> bool {
-    let origin = url
-        .split_once("://")
-        .map(|(scheme, rest)| format!("{scheme}://{}", rest.split('/').next().unwrap_or_default()))
-        .unwrap_or_default();
     own.iter()
         .chain(extra)
-        .any(|endpoint| crate::store::tools::endpoint_reaches(endpoint, url, &origin))
+        .any(|endpoint| crate::store::tools::endpoint_reaches(endpoint, url))
 }

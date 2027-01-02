@@ -283,18 +283,23 @@ impl ContentSourceProvider for GitSource {
                 .content_commit(trust, &place.repo, place.reference.as_deref())
                 .map_err(|failure| refusal_of(&target.uri, &failure))?;
             // The same place with the revision fixed: the `ref` becomes the commit.
-            let (head, query) = target
-                .uri
-                .split_once('?')
-                .map_or((target.uri.as_str(), ""), |(head, query)| (head, query));
-            let mut query: Vec<String> = query
+            let parsed = guamo::Uri::parse(&target.uri).map_err(|why| {
+                Refusal::new(
+                    RefusalKind::RefusedPlace,
+                    format!("{}: {why}", shown(&target.uri)),
+                )
+            })?;
+            let head = parsed.without_query();
+            let mut query: Vec<String> = parsed
+                .query()
+                .unwrap_or_default()
                 .split('&')
                 .filter(|pair| !pair.is_empty() && !pair.starts_with("ref="))
                 .map(str::to_owned)
                 .collect();
             query.push(format!("ref={commit}"));
             Ok::<_, Refusal>(Resolved::new(
-                format!("{head}?{}", query.join("&")),
+                format!("{}?{}", head.as_str(), query.join("&")),
                 commit,
                 true,
             ))

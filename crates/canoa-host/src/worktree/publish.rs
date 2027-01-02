@@ -323,25 +323,25 @@ pub(super) fn web_address(address: &str, branch: &str, base: Option<&str>) -> Op
 /// and `user@host:path` as `https` with no port.
 fn split_remote(address: &str) -> Option<(&'static str, String, String)> {
     let address = address.trim();
-    if let Some((scheme, rest)) = address.split_once("://") {
-        let web = match scheme.to_ascii_lowercase().as_str() {
+    if address.contains("://") {
+        let parsed = guamo::ConnectionString::parse(address, &guamo::Standard).ok()?;
+        let web = match parsed.scheme().to_ascii_lowercase().as_str() {
             "https" => "https",
             "http" => "http",
             "ssh" | "git" | "git+ssh" | "ssh+git" => "ssh",
             _ => return None,
         };
-        let (authority, path) = rest.split_once('/')?;
-        let host = authority
-            .rsplit_once('@')
-            .map_or(authority, |(_, host)| host);
-        if host.is_empty() {
-            return None;
-        }
+        let host = parsed.host()?;
+        let path = parsed.path_as_written().strip_prefix('/')?;
         return Some(if web == "ssh" {
-            let bare = host.rsplit_once(':').map_or(host, |(name, _)| name);
-            ("https", bare.to_owned(), path.to_owned())
+            let name = if host.is_ip_literal() {
+                format!("[{}]", host.name())
+            } else {
+                host.name().into_owned()
+            };
+            ("https", name, path.to_owned())
         } else {
-            (web, host.to_owned(), path.to_owned())
+            (web, host.as_written().to_owned(), path.to_owned())
         });
     }
     let (authority, path) = address.split_once(':')?;

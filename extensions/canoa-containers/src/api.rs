@@ -56,6 +56,12 @@ impl Endpoint {
     ///
     /// Why the text is not an address of one of these forms.
     pub fn parse(text: &str) -> Result<Self, String> {
+        struct Opaque;
+        impl guamo::Dialect for Opaque {
+            fn owns_rest(&self, _rest: &str) -> bool {
+                true
+            }
+        }
         let text = text.trim();
         if text.is_empty() {
             return Err(String::from("the address is empty"));
@@ -63,58 +69,67 @@ impl Endpoint {
         if text.starts_with('/') {
             return Ok(Self::Unix(PathBuf::from(text)));
         }
-        if let Some(path) = text.strip_prefix("unix://") {
-            return if path.starts_with('/') {
-                Ok(Self::Unix(PathBuf::from(path)))
-            } else {
-                Err(String::from("a unix address names an absolute path"))
-            };
+        let dialects: [(&str, &dyn guamo::Dialect); 5] = [
+            ("unix", &Opaque),
+            ("npipe", &Opaque),
+            ("tcp", &guamo::Standard),
+            ("http", &guamo::Standard),
+            ("https", &guamo::Standard),
+        ];
+        let parsed =
+            guamo::ConnectionString::parse_with(text, &dialects[..]).map_err(
+                |error| match error {
+                    guamo::Error::NoScheme { .. } | guamo::Error::UnknownScheme { .. } => {
+                        format!("`{text}` is not a unix, npipe, tcp, http or https address")
+                    }
+                    _ => format!("`{text}` is not an address"),
+                },
+            )?;
+        let scheme = parsed.scheme().to_ascii_lowercase();
+        if scheme == "unix" {
+            let path = parsed
+                .rest()
+                .strip_prefix("//")
+                .filter(|path| path.starts_with('/'))
+                .ok_or_else(|| String::from("a unix address names an absolute path"))?;
+            return Ok(Self::Unix(PathBuf::from(path)));
         }
-        if let Some(name) = text.strip_prefix("npipe://") {
-            let name = name.replace('/', "\\");
-            return if name.starts_with("\\\\") && name.len() > 2 {
-                Ok(Self::Pipe(name))
-            } else {
-                Err(String::from(
-                    "a named pipe address looks like npipe:////./pipe/docker_engine",
-                ))
-            };
+        if scheme == "npipe" {
+            let name = parsed
+                .rest()
+                .strip_prefix("//")
+                .map(|rest| rest.replace('/', "\\"))
+                .filter(|name| name.starts_with("\\\\") && name.len() > 2)
+                .ok_or_else(|| {
+                    String::from("a named pipe address looks like npipe:////./pipe/docker_engine")
+                })?;
+            return Ok(Self::Pipe(name));
         }
-        let (secure, rest) = if let Some(rest) = text.strip_prefix("https://") {
-            (true, rest)
-        } else if let Some(rest) = text
-            .strip_prefix("http://")
-            .or_else(|| text.strip_prefix("tcp://"))
-        {
-            (false, rest)
-        } else {
-            return Err(format!(
-                "`{text}` is not a unix, npipe, tcp, http or https address"
-            ));
-        };
-        let url = url::Url::parse(&format!("http://{rest}"))
-            .map_err(|_| format!("`{text}` is not an address"))?;
-        if url.host_str().is_none()
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.query().is_some()
-            || url.fragment().is_some()
-            || url.path() != "/" && !url.path().is_empty()
+        let path = parsed.path_as_written();
+        if !parsed.has_authority()
+            || parsed.user().is_some()
+            || parsed.password().is_some()
+            || parsed.query().is_some()
+            || parsed.fragment().is_some()
+            || (!path.is_empty() && path != "/")
         {
             return Err(format!(
                 "`{text}` is not a host and port: no login, path, query or fragment"
             ));
         }
-        let port = url.port().ok_or_else(|| {
-            format!("`{text}` names no port (engines listen on 2375, or 2376 over TLS)")
-        })?;
-        let host = url.host_str().unwrap_or_default();
-        let hostport = if host.contains(':') {
-            format!("[{host}]:{port}")
-        } else {
-            format!("{host}:{port}")
-        };
-        Ok(if secure {
+        let host = parsed
+            .host()
+            .filter(|host| !host.name().is_empty())
+            .ok_or_else(|| {
+                format!("`{text}` is not a host and port: no login, path, query or fragment")
+            })?;
+        if host.port().is_none() {
+            return Err(format!(
+                "`{text}` names no port (engines listen on 2375, or 2376 over TLS)"
+            ));
+        }
+        let hostport = host.as_written().to_ascii_lowercase();
+        Ok(if scheme == "https" {
             Self::Https(hostport)
         } else {
             Self::Http(hostport)

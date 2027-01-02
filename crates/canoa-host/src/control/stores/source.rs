@@ -119,11 +119,8 @@ fn declared(info: &StoreInfo) -> Vec<String> {
 
 /// The host and port of `uri`, which is all of it that is said: a path or a query may hold what is nobody's business.
 fn place_of(uri: &str) -> Option<String> {
-    let (_, rest) = uri.split_once("://")?;
-    let authority = rest.split(['/', '?', '#']).next()?;
-    let host = authority
-        .rsplit_once('@')
-        .map_or(authority, |(_, host)| host);
+    let parsed = guamo::ConnectionString::parse(uri, &guamo::Standard).ok()?;
+    let host = parsed.host()?.as_written();
     (!host.is_empty()).then(|| host.to_owned())
 }
 

@@ -226,19 +226,22 @@ fn too_large(max: u64, uri: &str) -> Refusal {
 
 /// `uri` as it is shown in a refusal: no userinfo, no query token.
 pub(crate) fn shown(uri: &str) -> String {
-    let bare = uri.split(['?', '#']).next().unwrap_or(uri);
-    let Some((scheme, rest)) = bare.split_once("://") else {
-        return bare.to_owned();
-    };
-    let (authority, tail) = rest
-        .split_once('/')
-        .map_or((rest, None), |(authority, tail)| (authority, Some(tail)));
-    let host = authority
-        .rsplit_once('@')
-        .map_or(authority, |(_, host)| host);
-    match tail {
-        Some(tail) => format!("{scheme}://{host}/{tail}"),
-        None => format!("{scheme}://{host}"),
+    struct AnyHost;
+    impl guamo::Dialect for AnyHost {
+        fn host(&self) -> guamo::dialect::HostRule {
+            guamo::dialect::HostRule::Optional
+        }
+    }
+    match guamo::ConnectionString::parse(uri, &AnyHost) {
+        Ok(parsed) if parsed.has_authority() => {
+            let host = parsed.host().map_or("", |host| host.as_written());
+            format!("{}://{host}{}", parsed.scheme(), parsed.path_as_written())
+        }
+        Ok(parsed) => format!("{}:{}", parsed.scheme(), parsed.path_as_written()),
+        Err(_) => match guamo::scheme_of(uri) {
+            Some(scheme) => format!("{scheme} address"),
+            None => uri.split(['?', '#']).next().unwrap_or(uri).to_owned(),
+        },
     }
 }
 

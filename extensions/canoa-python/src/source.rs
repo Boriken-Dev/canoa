@@ -189,18 +189,19 @@ fn generate(
     host: &Object<dyn ContentHost>,
 ) -> Result<String, ProviderError> {
     let source = source.trim_end_matches('/');
-    let (repo, requested_tag) = source
-        .rsplit_once('/')
-        .filter(|(repo, _)| {
-            guamo::scheme_of(repo)
-                .is_some_and(|scheme| scheme.eq_ignore_ascii_case("github-release"))
-                && repo
-                    .split_once("://")
-                    .is_some_and(|(_, path)| path.contains('/'))
+    let parsed = guamo::Uri::parse(source).ok();
+    let (repo_uri, requested_tag) = parsed
+        .as_ref()
+        .filter(|uri| {
+            uri.scheme().eq_ignore_ascii_case("github-release")
+                && uri.authority().is_some_and(|a| !a.is_empty())
+                && uri.components().count() >= 2
         })
+        .and_then(|uri| Some((uri.parent()?, uri.name()?.as_str())))
         .ok_or_else(|| {
             canoa::status::bad_value("name a GitHub repository's release or latest tag")
         })?;
+    let repo = repo_uri.as_str();
     let pin = request
         .pin
         .as_deref()

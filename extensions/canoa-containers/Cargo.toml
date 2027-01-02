@@ -23,6 +23,7 @@ batey-net = { workspace = true, features = ["client"] }
 canoa = { workspace = true, features = ["instance-controller", "network", "policy"] }
 coqui-acp-api.workspace = true
 data-encoding.workspace = true
+guamo.workspace = true
 guatiao.workspace = true
 httparse.workspace = true
 rcgen = { workspace = true, optional = true }

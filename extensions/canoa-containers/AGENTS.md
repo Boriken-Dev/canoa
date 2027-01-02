@@ -2,7 +2,7 @@
 
 Header-file-style reference for `canoa-containers`: Canoa's container controllers, the `docker` and `kubernetes` providers of the `instance_controller` kind, which run each person's host in a container of a Docker or Podman engine, or in a pod of a Kubernetes cluster, through its HTTP API, so they can be used without reading the source. It ships inside the package and is self-contained. Development documentation lives with the source at <https://github.com/Boriken-Dev/canoa>.
 
-MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published (`publish = false`). `#![forbid(unsafe_code)]`. Depends on `canoa` (features `instance-controller`, `network`), `coqui-acp-api`, `data-encoding`, `guatiao`, `httparse`, `serde_json`, `tar`, `tracing`, `ureq` and `url`; the `standin` feature adds `rcgen` and `rustls` (certificates for the stand-in cluster's TLS).
+MSRV Rust 1.89. Version `0.0.0-alpha.0`, not published (`publish = false`). `#![forbid(unsafe_code)]`. Depends on `canoa` (features `instance-controller`, `network`), `coqui-acp-api`, `data-encoding`, `guamo`, `guatiao`, `httparse`, `serde_json`, `tar`, `tracing`, `ureq` and `url`; the `standin` feature adds `rcgen` and `rustls` (certificates for the stand-in cluster's TLS).
 
 What a host loads is `library` (below). A provider keeps no state about people: the container or pod, the volume or claim that holds a home and the key a host is reached with are in the engine or cluster, found again by name and label, so a portal that starts again loses nothing.
 

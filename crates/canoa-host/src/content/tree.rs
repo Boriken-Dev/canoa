@@ -207,13 +207,6 @@ fn address_of(repo: &str) -> Result<String, String> {
     }
 }
 
-/// `path` on this computer as a `file:` URI.
-pub(crate) fn file_uri(path: &str) -> String {
-    to_file_uri(path)
-        .map(|uri| uri.as_str().to_owned())
-        .unwrap_or_else(|_| path.to_owned())
-}
-
 /// The path a `file:` URI names, or none for anything else and for a URI that names no path on this computer.
 pub(crate) fn file_path(uri: &str) -> Option<PathBuf> {
     guamo::scheme_of(uri)

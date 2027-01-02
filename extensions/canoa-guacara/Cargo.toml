@@ -17,6 +17,7 @@ publish = false
 batey-net = { workspace = true, features = ["client"] }
 canoa = { workspace = true, features = ["network", "secret"] }
 coqui-acp-api.workspace = true
+guamo.workspace = true
 guatiao.workspace = true
 guacara.workspace = true
 guacara-link.workspace = true

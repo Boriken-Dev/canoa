@@ -423,21 +423,14 @@ fn names_commit(uri: &str) -> bool {
 /// `hf://owner`), with no query.
 #[must_use]
 pub fn is_place(text: &str) -> bool {
-    has_scheme(text)
-        && text.split_once("://").is_some_and(|(_, rest)| {
-            !rest.is_empty() && !rest.starts_with('/') && !rest.contains(['\\', ' ', '?', '#'])
-        })
-}
-
-/// Whether `uri` names a scheme, as `https://host/x` and `hf://owner/name` do. A plain path or a drive letter names none.
-fn has_scheme(uri: &str) -> bool {
-    uri.split_once(':').is_some_and(|(scheme, rest)| {
-        scheme.len() >= 2
-            && scheme.starts_with(|c: char| c.is_ascii_lowercase())
-            && scheme.bytes().all(|b| {
-                b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'+' | b'.' | b'-')
-            })
-            && !rest.is_empty()
+    guamo::Uri::parse(text).is_ok_and(|uri| {
+        !uri.scheme().bytes().any(|b| b.is_ascii_uppercase())
+            && uri
+                .authority()
+                .is_some_and(|authority| !authority.is_empty())
+            && uri.query().is_none()
+            && uri.fragment().is_none()
+            && !text.contains(['\\', ' '])
     })
 }
 
@@ -527,20 +520,25 @@ fn check_of(file: &FileDoc, uri: &str, what: &str) -> Result<(Option<FileCheck>,
 
 fn file_of(doc: &FileDoc, default_name: Option<&str>, what: &str) -> Result<CatalogFile, String> {
     let uri = named(&doc.uri, "uri", what)?;
-    if !has_scheme(uri) {
-        return Err(format!(
-            "{what}: {uri:?} names no scheme (a file is named by an address such as https://host/file)"
-        ));
-    }
+    let parsed = guamo::Uri::parse(uri)
+        .ok()
+        .filter(|parsed| {
+            !parsed.scheme().bytes().any(|b| b.is_ascii_uppercase())
+                && uri.len() > parsed.scheme().len() + 1
+        })
+        .ok_or_else(|| {
+            format!(
+                "{what}: {uri:?} names no scheme (a file is named by an address such as https://host/file)"
+            )
+        })?;
     let name = match &doc.file {
         Some(name) if !name.is_empty() => name.clone(),
         _ => default_name
             .map(str::to_owned)
             .or_else(|| {
-                uri.split(['?', '#'])
-                    .next()
-                    .and_then(|bare| bare.rsplit('/').next())
-                    .map(str::to_owned)
+                (!parsed.path().ends_with('/'))
+                    .then(|| parsed.name().map(|part| part.as_str().to_owned()))
+                    .flatten()
             })
             .filter(|name| !name.is_empty())
             .ok_or_else(|| format!("{what} has no file name"))?,

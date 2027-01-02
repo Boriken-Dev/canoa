@@ -1342,7 +1342,7 @@ fn read_ahead_refuses_a_parameter_of_the_wrong_type_naming_it() {
 }
 
 fn local_source(dir: &Path) -> Value {
-    json!({"uri": crate::content::tree::file_uri(&dir.to_string_lossy())})
+    json!({"uri": guamo::Uri::from_path(dir).expect("file URI").as_str()})
 }
 
 #[test]

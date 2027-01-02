@@ -420,7 +420,10 @@ fn a_registry_list_on_this_computer_is_read_by_address_or_path_for_a_key_that_ma
     let list = lists.join("servers.json");
     std::fs::write(&list, PAGE).expect("written");
     let path = list.display().to_string().replace('\\', "/");
-    let uri = crate::content::tree::file_uri(&path);
+    let uri = guamo::Uri::from_path(&list)
+        .expect("file URI")
+        .as_str()
+        .to_owned();
     assert!(uri.contains("my%20lists"), "{uri}");
     let control = rig.control(&format!(
         "[store.mcps.catalogs]\nuri = \"{uri}\"\npath = \"{path}\"\n"

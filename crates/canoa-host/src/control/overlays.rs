@@ -869,10 +869,10 @@ fn tree_place(
 
 /// Whether a repository is a place on this computer, which only a key allowed to browse it may name.
 pub(crate) fn is_local(repo: &str) -> bool {
-    if let Some((scheme, _)) = repo.split_once("://") {
-        return scheme == "file";
+    if let Some(scheme) = guamo::scheme_of(repo) {
+        return scheme.eq_ignore_ascii_case("file");
     }
-    // An scp-like `host:path` goes to another computer; a drive letter or a path does not.
+    // An scp-like `user@host:path` goes to another computer; a drive letter or a path does not.
     let drive =
         repo.len() >= 2 && repo.as_bytes()[0].is_ascii_alphabetic() && repo.as_bytes()[1] == b':';
     drive || repo.starts_with('/') || repo.starts_with('.') || !repo.contains(':')
