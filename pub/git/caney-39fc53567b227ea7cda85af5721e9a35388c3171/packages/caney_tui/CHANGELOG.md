@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- A finished line wider than the window is written whole and the terminal wraps it: a copy has no line end of ours in it, and a new width
+  wraps it anew. One with a hanging indent is still broken by the renderer.
 - `TerminalProgram(inputEnded:)`: called once no stroke can come any more, so that a question nobody can answer is refused.
 - `diffLines` and `DiffWords`: two texts compared, or a unified diff, as lines to say yes to. `Style.added`, `addedPart`, `removed` and
   `removedPart`.

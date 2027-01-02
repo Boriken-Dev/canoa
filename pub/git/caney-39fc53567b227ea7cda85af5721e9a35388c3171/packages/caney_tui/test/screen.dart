@@ -11,6 +11,16 @@ class Screen {
   final _escape = RegExp(r'\x1b\[(\??[\d;]*)([A-Za-z])');
 
   final _soft = <int>{};
+
+  /// The rows with each one the terminal wrapped joined to the one before it, as a copy has them.
+  List<String> get copied {
+    final text = <String>[];
+    for (final (i, line) in lines.indexed) {
+      _soft.contains(i) ? text.last += line : text.add(line);
+    }
+    return text;
+  }
+
   bool wrap = true;
   int wrappedPaints = 0;
 
@@ -117,7 +127,15 @@ class Screen {
       if (c.codeUnitAt(0) < 32 || !synced) {
         throw StateError('unexpected output');
       }
-      if (wrap) wrappedPaints++;
+      if (wrap) {
+        wrappedPaints++;
+        if (column + cells(c) > size.columns) {
+          row++;
+          column = 0;
+          if (row == lines.length) lines.add('');
+          _soft.add(row);
+        }
+      }
       column += cells(c);
       if (column > size.columns) throw StateError('overflow');
       lines[row] += c;

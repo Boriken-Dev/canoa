@@ -106,7 +106,9 @@ final class Span {
 
 typedef Line = List<Span>;
 
-/// How many rows [lines] take on a screen of [columns], wrapped as [Renderer.draw] wraps them.
+/// How many rows [lines] take on a screen of [columns], wrapped as [Renderer.draw] wraps live lines.
+///
+/// A finished line may take fewer: the terminal wraps it, and fills each row.
 int rowsOf(Iterable<Line> lines, int columns) {
   var rows = 0;
   for (final line in lines) {
@@ -118,6 +120,14 @@ int rowsOf(Iterable<Line> lines, int columns) {
 typedef _Row = ({String text, int width});
 
 const _csi = '\x1b[';
+
+final _mark = RegExp(r'^( *)(?:│ (?:[+-] |@@ |  )|[•│>+-] |\d+[.)] )');
+
+RegExpMatch? _markOf(Line line) =>
+    _mark.firstMatch(line.firstOrNull?.text ?? '');
+
+/// Wider than any line, so that [_rows] breaks only at a line feed.
+const _unbroken = 1 << 30;
 
 Iterable<_Row> _rows(Line line, int columns, {required bool color}) sync* {
   final row = StringBuffer();
@@ -139,9 +149,7 @@ Iterable<_Row> _rows(Line line, int columns, {required bool color}) sync* {
     return result;
   }
 
-  final prefix = RegExp(
-    r'^( *)(?:│ (?:[+-] |@@ |  )|[•│>+-] |\d+[.)] )',
-  ).firstMatch(line.firstOrNull?.text ?? '');
+  final prefix = _markOf(line);
   final indent = (prefix?.end ?? 0) + 2 <= columns ? prefix?.end ?? 0 : 0;
   final bar = prefix != null && prefix[0]!.startsWith('│', prefix[1]!.length);
   // What a wrapped line goes on behind: a bar is drawn on every row, so that none looks like a line of its own.
@@ -315,6 +323,10 @@ final class Renderer {
     });
   }
 
+  /// A finished line wider than the screen is written whole and the terminal wraps it, so that a copy has
+  /// no line end in it and a new width wraps it anew. One that begins with a mark (`• `, `> `, `1. `, `│ `)
+  /// is broken here, for its indent.
+  ///
   /// Between frames the cursor rests at column zero of the last live row.
   void draw(Iterable<Line> finished, Iterable<Line> live) {
     if (plain) {
@@ -346,8 +358,16 @@ final class Renderer {
       out.write('${_csi}0J');
     }
     var index = 0;
+    var erased = resized;
     void paint(_Row row) {
-      if (resized || index >= _live.length || row != _live[index]) {
+      if (row.width > size.columns) {
+        // It covers an unknown number of the old rows, so none is left under it. Every move after it is
+        // counted from its last row: how many it took does not matter.
+        move(index);
+        if (!erased) out.write('${_csi}0J');
+        erased = true;
+        out.write('$_csi?7h${row.text}$_csi?7l\r');
+      } else if (erased || index >= _live.length || row != _live[index]) {
         move(index);
         out.write('${_csi}2K${row.text}\r');
       }
@@ -355,7 +375,8 @@ final class Renderer {
     }
 
     for (final line in finished) {
-      for (final row in _rows(line, size.columns, color: color)) {
+      final columns = _markOf(line) == null ? _unbroken : size.columns;
+      for (final row in _rows(line, columns, color: color)) {
         paint(row);
       }
     }
@@ -364,7 +385,7 @@ final class Renderer {
       paint(row);
     }
     final bottom = index == 0 ? 0 : index - 1;
-    if (!resized && index < _live.length) {
+    if (!erased && index < _live.length) {
       move(index);
       out.write('${_csi}0J');
     }

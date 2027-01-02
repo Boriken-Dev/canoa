@@ -4,6 +4,9 @@ import 'package:material_ui/material_ui.dart';
 
 /// Where Tab or an arrow brings the focus into [child] from outside, it goes on to the control with the [Chosen] that
 /// is chosen. Within [child] the keys go where they say, and a focus that the app gives stays where it was put.
+///
+/// [child] is one piece for Tab: in two, with another control between, coming into the second would lead back to the
+/// first for ever.
 class EntersChosen extends StatelessWidget {
   const EntersChosen({super.key, required this.child});
 
@@ -47,14 +50,18 @@ class EntersChosen extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => Focus(
-    canRequestFocus: false,
-    skipTraversal: true,
-    includeSemantics: false,
-    onFocusChange: (has) {
-      if (has) _enter(context);
-    },
-    child: child,
+  Widget build(BuildContext context) => FocusTraversalGroup(
+    // The one around it: a policy of its own would forget where an arrow came from.
+    policy: FocusTraversalGroup.maybeOf(context),
+    child: Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      includeSemantics: false,
+      onFocusChange: (has) {
+        if (has) _enter(context);
+      },
+      child: child,
+    ),
   );
 }
 

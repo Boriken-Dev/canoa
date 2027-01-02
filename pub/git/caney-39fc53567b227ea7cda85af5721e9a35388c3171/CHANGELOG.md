@@ -721,6 +721,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Tab could go round for ever between a `SegmentedChoice`, or the looks of `AppearanceSettings`, and a control beside it, where a
+  control as high as the page stood next to them. The choice is now one piece for Tab.
 - With a remote, Down from an app bar's Back over a column in the middle of the page passed by its first text field. It
   now comes to the top of the page.
 - What is selected stays on its words as the text around it grows or scrolls, in a list that follows its end too; it could

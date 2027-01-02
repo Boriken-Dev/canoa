@@ -170,6 +170,87 @@ void main() {
     expect(model.lines, ['界abcd', 'ef', '']);
   });
 
+  for (final core in [false, true]) {
+    test('the terminal wraps a long finished line, core=$core', () {
+      const long = 'one two three four five six seven eight';
+      const exact = '0123456789';
+      const wide = '漢字漢字漢字 and more';
+      final model = Screen((columns: 10, rows: 8));
+      final terminal = vt.Terminal()..resize(10, 8);
+      final renderer = Renderer(
+        core ? terminal.write : model.write,
+        model.size,
+      );
+      List<String> copied() {
+        if (!core) return model.copied.where((s) => s.isNotEmpty).toList();
+        final text = <String>[];
+        for (var i = 0; i < terminal.lines.length; i++) {
+          final row = terminal.lines[i];
+          row.isWrapped ? text.last += row.getText() : text.add(row.getText());
+        }
+        return [
+          for (final s in text)
+            if (s.trimRight().isNotEmpty) s.trimRight(),
+        ];
+      }
+
+      final past = <String>[];
+      void draw(List<String> finished, List<String> live) {
+        past.addAll(finished.expand((text) => text.split('\n')));
+        renderer.draw(finished.map(line), live.map(line));
+        expect(copied(), [...past, ...live]);
+      }
+
+      // Old live rows lie under it, more and fewer than it takes.
+      draw([], ['a', 'b', 'c', 'd', 'e', 'f']);
+      draw([long], ['draft']);
+      draw(['short', exact, '$exact$exact', 'end'], ['g', 'draft']);
+      draw([], ['h', 'draft']);
+      draw([wide, '$long\nafter'], ['draft', 'i', 'j']);
+      // More rows than the screen has.
+      draw([List.filled(12, long).join(' ')], ['draft']);
+      for (final width in [7, 30, 12]) {
+        renderer.size = (columns: width, rows: 8);
+        core ? terminal.resize(width, 8) : model.resize(renderer.size);
+        draw([], ['at $width', 'draft']);
+        draw([long], ['draft']);
+      }
+      draw([long], []);
+      draw(['last'], []);
+    });
+  }
+
+  test('a finished line with a mark keeps its indent', () {
+    final model = Screen((columns: 10, rows: 12));
+    Renderer(model.write, model.size).draw([
+      line('• one two three'),
+      line('> one two three'),
+      line('│ + one two'),
+    ], []);
+    expect(model.copied, [
+      '• one two',
+      '  three',
+      '> one two',
+      '  three',
+      '│ + one',
+      '│   two',
+      '',
+    ]);
+  });
+
+  test('a style goes on over the rows of a finished line', () {
+    final data = StringBuffer();
+    Renderer(data.write, (columns: 6, rows: 4)).draw([
+      [const Span('a\tb '), const Span('bold words', Style.bold)],
+    ], []);
+    expect(
+      data.toString(),
+      contains(
+        '\x1b[?7ha   b \x1b[1mbold\x1b[0m \x1b[1mwords\x1b[0m\x1b[?7l\r\r\n',
+      ),
+    );
+  });
+
   test('a wider glyph cannot start a live row', () {
     final model = Screen((columns: 10, rows: 4));
     final renderer = Renderer(model.write, model.size);
