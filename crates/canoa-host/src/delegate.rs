@@ -44,7 +44,8 @@ use coqui_a2a::tasks::TaskStore;
 use coqui_a2a::wire::ServiceParameters;
 use coqui_a2a::{Caller, Server, Watch};
 use coqui_peer_webcrypto::PeerId;
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
 pub(crate) use channel::{Delegating, Peek};
@@ -600,10 +601,14 @@ impl Engine {
                 std::thread::scope(|scope| {
                     for id in &tasks {
                         scope.spawn(move || {
+                            let request = coqui_a2a::model::CancelTaskRequest {
+                                id: id.clone(),
+                                ..coqui_a2a::model::CancelTaskRequest::default()
+                            };
                             let _ = engine.a2a.call(
                                 &who.caller(),
                                 coqui_a2a::wire::Method::CancelTask,
-                                json!({"id": id}),
+                                serde_json::to_value(request).unwrap_or_default(),
                             );
                         });
                     }
@@ -730,6 +735,7 @@ impl Session {
             child
                 .history()
                 .iter()
+                // typed-boundary: free-form stored ACP session/update notifications passed through unread
                 .filter_map(|update| serde_json::from_str(update).ok())
                 .collect(),
         )
@@ -988,14 +994,15 @@ impl Conn {
         if !contains(message, b"initialize") || !contains(message, META.as_bytes()) {
             return;
         }
-        let Ok(value) = serde_json::from_slice::<Value>(message) else {
+        let Ok(peek) = serde_json::from_slice::<InitializePeek>(message) else {
             return;
         };
-        if value.get("method") == Some(&json!("initialize")) {
-            let asked = value
-                .pointer("/params/_meta")
-                .and_then(|meta| meta.get(META))
-                == Some(&json!(true));
+        if peek.method.as_deref() == Some("initialize") {
+            let asked = peek
+                .params
+                .and_then(|params| params.meta)
+                .and_then(|meta| meta.get(META).and_then(Value::as_bool))
+                == Some(true);
             lock(&self.state).asked = asked;
         }
     }
@@ -1030,7 +1037,11 @@ impl Conn {
         if update && outbox.len() >= MAX_QUEUED_UPDATES {
             return;
         }
-        let message = json!({"jsonrpc": "2.0", "method": DELEGATE_EVENT, "params": params});
+        let message = RpcNotification {
+            jsonrpc: "2.0",
+            method: DELEGATE_EVENT,
+            params,
+        };
         if let Ok(bytes) = serde_json::to_vec(&message) {
             outbox.push_back(bytes);
         }
@@ -1038,13 +1049,12 @@ impl Conn {
 
     /// Answers the client's `history` and `stop`; a notification gets no answer.
     fn client_request(self: &Arc<Self>, method: &str, id: Option<Value>, params: &Value) {
-        let session = params
-            .get("sessionId")
-            .and_then(Value::as_str)
-            .and_then(|id| self.session(id));
-        let task = params.get("taskId").and_then(Value::as_str);
+        let asked =
+            serde_json::from_value::<ClientRequestParams>(params.clone()).unwrap_or_default();
+        let session = asked.session_id.as_deref().and_then(|id| self.session(id));
+        let task = asked.task_id.as_ref().and_then(Value::as_str);
         // A task id that is not text names no task, and must not read as "all of them".
-        let named = params.get("taskId").is_some_and(|id| !id.is_null());
+        let named = asked.task_id.as_ref().is_some_and(|id| !id.is_null());
         let answer = match (method, session) {
             (_, None) => Err("no such session"),
             (DELEGATE_STOP, Some(_)) if named && task.is_none() => Err("taskId must be text"),
@@ -1055,21 +1065,36 @@ impl Conn {
             }
             (DELEGATE_STOP, Some(session)) => {
                 self.engine.cancel_tasks(&session, task);
-                Ok(json!({}))
+                Ok(ClientReply::Empty(Empty {}))
             }
-            (_, Some(session)) => match task.and_then(|task| session.history_of(task)) {
-                Some(updates) => Ok(json!({"taskId": task, "updates": updates})),
+            (_, Some(session)) => match task.and_then(|task| {
+                session
+                    .history_of(task)
+                    .map(|updates| (task.to_owned(), updates))
+            }) {
+                Some((task_id, updates)) => {
+                    Ok(ClientReply::History(HistoryReply { task_id, updates }))
+                }
                 None => Err("no such task"),
             },
         };
         let Some(id) = id else { return };
-        let reply = match answer {
-            Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
-            Err(why) => {
-                json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32602, "message": why}})
-            }
+        let bytes = match answer {
+            Ok(result) => serde_json::to_vec(&RpcOk {
+                jsonrpc: "2.0",
+                id,
+                result,
+            }),
+            Err(why) => serde_json::to_vec(&RpcErr {
+                jsonrpc: "2.0",
+                id,
+                error: RpcError {
+                    code: -32602,
+                    message: why,
+                },
+            }),
         };
-        if let Ok(bytes) = serde_json::to_vec(&reply) {
+        if let Ok(bytes) = bytes {
             lock(&self.outbox).push_back(bytes);
         }
     }
@@ -1079,10 +1104,10 @@ impl Conn {
     fn person_request(self: &Arc<Self>, method: String, id: Option<Value>, params: Value) {
         let conn = Arc::clone(self);
         let work = move || {
-            let session = params
-                .get("sessionId")
-                .and_then(Value::as_str)
-                .and_then(|id| conn.session(id));
+            let session = serde_json::from_value::<SessionOnly>(params.clone())
+                .ok()
+                .and_then(|asked| asked.session_id)
+                .and_then(|id| conn.session(&id));
             let answer = match session {
                 None => Err("no such session".to_owned()),
                 Some(session) => match method.as_str() {
@@ -1093,13 +1118,22 @@ impl Conn {
                 },
             };
             let Some(id) = id else { return };
-            let reply = match answer {
-                Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
-                Err(why) => {
-                    json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32602, "message": why}})
-                }
+            let bytes = match answer {
+                Ok(result) => serde_json::to_vec(&RpcOk {
+                    jsonrpc: "2.0",
+                    id,
+                    result,
+                }),
+                Err(why) => serde_json::to_vec(&RpcErr {
+                    jsonrpc: "2.0",
+                    id,
+                    error: RpcError {
+                        code: -32602,
+                        message: &why,
+                    },
+                }),
             };
-            if let Ok(bytes) = serde_json::to_vec(&reply) {
+            if let Ok(bytes) = bytes {
                 lock(&conn.outbox).push_back(bytes);
             }
         };
@@ -1119,6 +1153,7 @@ impl Conn {
     }
 
     /// A message from the client, as the scope passed it. `None` when it was an answer to the host's own question.
+    // typed-boundary: free-form ACP JSON-RPC messages from the client inspected and passed through
     pub(crate) fn client_said(self: &Arc<Self>, message: Vec<u8>) -> Option<Vec<u8>> {
         let waiting = !lock(&self.answers).is_empty();
         if !(waiting
@@ -1275,10 +1310,13 @@ impl Conn {
         let Some(params) = value.get_mut("params").and_then(Value::as_object_mut) else {
             return false;
         };
-        let servers = params.entry("mcpServers").or_insert_with(|| json!([]));
+        let servers = params
+            .entry("mcpServers")
+            .or_insert_with(|| Value::Array(Vec::new()));
         let Some(servers) = servers.as_array_mut() else {
             return false;
         };
+        // typed-boundary: free-form ACP mcpServers array passed through with the delegation server added
         servers.retain(|server| server.get("name").and_then(Value::as_str) != Some(SERVER_NAME));
         servers.push(entry);
         // An agent the host leaves every server out of has no tools to be told of.
@@ -1320,6 +1358,7 @@ impl Conn {
     }
 
     /// A message from the agent, before it goes to the client.
+    // typed-boundary: free-form ACP JSON-RPC messages from the agent inspected in pass-through
     pub(crate) fn agent_said(&self, message: &[u8]) {
         let marked =
             contains(message, b"current_mode_update") || contains(message, b"config_option_update");
@@ -1334,7 +1373,7 @@ impl Conn {
             if marked {
                 self.mode_notice(&value);
             }
-            if recorded && value.get("method") == Some(&json!("session/update")) {
+            if recorded && value.get("method").and_then(Value::as_str) == Some("session/update") {
                 self.record_update(&value["params"]);
             }
             return;
@@ -1414,6 +1453,7 @@ impl Conn {
         }
     }
 
+    // typed-boundary: free-form ACP session/update mode notifications inspected in pass-through
     fn mode_notice(&self, value: &Value) {
         let Some(id) = value.pointer("/params/sessionId").and_then(Value::as_str) else {
             return;
@@ -1430,7 +1470,11 @@ impl Conn {
                 }
             }
             Some("config_option_update") => {
-                let fresh = privilege::modes_of(&json!({"configOptions": update["configOptions"]}));
+                let wrapped = serde_json::to_value(ConfigOptionsWrap {
+                    config_options: &update["configOptions"],
+                })
+                .unwrap_or_default();
+                let fresh = privilege::modes_of(&wrapped);
                 if fresh.option.is_some() && fresh.current.is_some() {
                     modes.current = fresh.current;
                 }
@@ -1462,7 +1506,7 @@ impl Conn {
         let hex: String = data_encoding::HEXLOWER.encode(&nonce);
         let request_id = format!("canoa-delegate-{number}-{hex}");
         let object = params.as_object_mut()?;
-        object.insert("sessionId".to_owned(), json!(session));
+        object.insert("sessionId".to_owned(), Value::String(session.to_owned()));
         // Version 1 puts the call at `toolCall`, version 2 under `subject`. The task's id keeps its calls apart from the
         // session's own.
         let call = if object.contains_key("toolCall") {
@@ -1478,10 +1522,13 @@ impl Conn {
                 .and_then(Value::as_str)
                 .unwrap_or("call")
                 .to_owned();
-            let task_id = task["taskId"].as_str().unwrap_or("");
+            let task_id = serde_json::from_value::<TaskIdOnly>(task.clone())
+                .ok()
+                .and_then(|task| task.task_id)
+                .unwrap_or_default();
             call.insert(
                 "toolCallId".to_owned(),
-                json!(format!("{task_id}:{original}")),
+                Value::String(format!("{task_id}:{original}")),
             );
         }
         let mut meta = match object.remove("_meta") {
@@ -1490,9 +1537,12 @@ impl Conn {
         };
         meta.insert(META.to_owned(), task.clone());
         object.insert("_meta".to_owned(), Value::Object(meta));
-        let request = json!({
-            "jsonrpc": "2.0", "id": request_id, "method": "session/request_permission", "params": params,
-        });
+        let request = PermissionRequest {
+            jsonrpc: "2.0",
+            id: &request_id,
+            method: "session/request_permission",
+            params,
+        };
         let waiting = Waiting::new();
         lock(&self.answers).insert(request_id.clone(), Arc::clone(&waiting));
         if self.is_closed() {
@@ -1813,6 +1863,96 @@ impl PeerStore for Grants {
             "the grants are {CONFIG_FILE}'s"
         )))
     }
+}
+
+#[derive(Deserialize)]
+struct InitializePeek {
+    method: Option<String>,
+    params: Option<InitializePeekParams>,
+}
+
+#[derive(Deserialize)]
+struct InitializePeekParams {
+    #[serde(rename = "_meta")]
+    meta: Option<std::collections::BTreeMap<String, Value>>,
+}
+
+#[derive(Default, Deserialize)]
+struct ClientRequestParams {
+    #[serde(default, rename = "sessionId")]
+    session_id: Option<String>,
+    #[serde(default, rename = "taskId")]
+    task_id: Option<Value>,
+}
+
+#[derive(Default, Deserialize)]
+struct SessionOnly {
+    #[serde(default, rename = "sessionId")]
+    session_id: Option<String>,
+}
+
+#[derive(Default, Deserialize)]
+struct TaskIdOnly {
+    #[serde(default, rename = "taskId")]
+    task_id: Option<String>,
+}
+
+#[derive(Serialize)]
+struct Empty {}
+
+#[derive(Serialize)]
+struct HistoryReply {
+    #[serde(rename = "taskId")]
+    task_id: String,
+    updates: Vec<Value>,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum ClientReply {
+    Empty(Empty),
+    History(HistoryReply),
+}
+
+#[derive(Serialize)]
+struct RpcNotification {
+    jsonrpc: &'static str,
+    method: &'static str,
+    params: Value,
+}
+
+#[derive(Serialize)]
+struct RpcOk<T> {
+    jsonrpc: &'static str,
+    id: Value,
+    result: T,
+}
+
+#[derive(Serialize)]
+struct RpcErr<'a> {
+    jsonrpc: &'static str,
+    id: Value,
+    error: RpcError<'a>,
+}
+
+#[derive(Serialize)]
+struct RpcError<'a> {
+    code: i32,
+    message: &'a str,
+}
+
+#[derive(Serialize)]
+struct ConfigOptionsWrap<'a> {
+    #[serde(rename = "configOptions")]
+    config_options: &'a Value,
+}
+
+#[derive(Serialize)]
+struct PermissionRequest<'a> {
+    jsonrpc: &'static str,
+    id: &'a str,
+    method: &'static str,
+    params: Value,
 }
 
 #[cfg(test)]

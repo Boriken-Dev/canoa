@@ -10,7 +10,8 @@
 use std::sync::Arc;
 
 use coqui_acp_api::jsonrpc::Carried;
-use serde_json::{Map, Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 use super::agent::DelegationAgent;
 use super::context::{self, Kind};
@@ -121,7 +122,13 @@ pub(crate) fn setup(session: &Session, params: &Value) -> Result<Value, String> 
         };
     }
     *held = next;
-    Ok(json!({}))
+    Ok(Value::Object(Map::new()))
+}
+
+#[derive(Default, Deserialize)]
+struct ContextParams {
+    #[serde(default)]
+    kind: Option<String>,
 }
 
 /// `_canoa/delegate/context {sessionId, kind}`: what handing `kind` on would give a task now, as the text it would be given and
@@ -131,15 +138,15 @@ pub(crate) fn context(
     session: &Arc<Session>,
     params: &Value,
 ) -> Result<Value, String> {
-    let kind = params
-        .get("kind")
-        .and_then(Value::as_str)
-        .and_then(Kind::parse)
+    let kind = serde_json::from_value::<ContextParams>(params.clone())
+        .ok()
+        .and_then(|asked| asked.kind)
+        .and_then(|name| Kind::parse(&name))
         .ok_or("kind is messages or files")?;
     let bundle = context::build(session, kind, engine.config.context_bytes)?;
     let id = coqui_access_kit::secret::identifier()?;
     let mut shown = bundle.describe(true);
-    shown["contextId"] = json!(id);
+    shown["contextId"] = Value::String(id.clone());
     let mut held = lock(&session.prepared);
     held.push((id, bundle));
     if held.len() > PREPARED {
@@ -150,6 +157,12 @@ pub(crate) fn context(
 
 /// Previews a session keeps for a start to name.
 const PREPARED: usize = 8;
+
+#[derive(Default, Deserialize)]
+struct StartedTask {
+    #[serde(default, rename = "taskId")]
+    task_id: Option<String>,
+}
 
 /// `_canoa/delegate/start {sessionId, source?, task, requestId?, folder?, workspace?, title?, model?, effort?, account?,
 /// profile?, loadout?, context?}`: `{taskId, state}`. A request sent again with the `requestId` of one that was made finds that
@@ -171,7 +184,7 @@ pub(crate) fn start(
         .and_then(|id| lock(&session.submitted).get(id).cloned())
     {
         let mut said = tools::task_of(engine, session, &task)?;
-        said["repeated"] = json!(true);
+        said["repeated"] = Value::Bool(true);
         return Ok(said);
     }
     let mut args = params.clone();
@@ -184,8 +197,11 @@ pub(crate) fn start(
         .read::<tools::Delegate>()
         .map_err(|why| format!("the start's parameters: {why}"))?;
     let made = tools::delegate(engine, session, &args)?;
-    if let (Some(request), Some(task)) = (request, made.get("taskId").and_then(Value::as_str)) {
-        lock(&session.submitted).insert(request, task.to_owned());
+    let task = serde_json::from_value::<StartedTask>(made.clone())
+        .ok()
+        .and_then(|started| started.task_id);
+    if let (Some(request), Some(task)) = (request, task) {
+        lock(&session.submitted).insert(request, task);
     }
     Ok(made)
 }
@@ -208,6 +224,111 @@ pub(crate) fn targets(
         Some(_) => return Err("account is a name, as text".to_owned()),
     };
     listing(engine, session, (only, account))
+}
+
+#[derive(Serialize)]
+struct ProfileRow {
+    name: String,
+    loadouts: Vec<String>,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum WorkspaceRow {
+    Remote {
+        kind: &'static str,
+        #[serde(rename = "where")]
+        location: &'static str,
+        note: &'static str,
+    },
+    Folder {
+        kind: &'static str,
+        default: String,
+        note: &'static str,
+    },
+}
+
+#[derive(Default, Deserialize)]
+struct ChoicesSnapshot {
+    #[serde(default)]
+    known: Option<Value>,
+    #[serde(default)]
+    models: Option<Value>,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum ModelsRow {
+    Unknown {
+        known: bool,
+    },
+    Listed {
+        account: Option<String>,
+        known: Value,
+        list: Value,
+    },
+}
+
+#[derive(Serialize)]
+struct TargetRow {
+    source: String,
+    title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    harness: Option<String>,
+    host: &'static str,
+    remote: bool,
+    accounts: Vec<String>,
+    profiles: Vec<ProfileRow>,
+    ready: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    missing: Vec<String>,
+    workspace: WorkspaceRow,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    models: Option<ModelsRow>,
+}
+
+#[derive(Default, Serialize)]
+struct FromRow {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    default: Option<String>,
+    #[serde(rename = "maxRunning", skip_serializing_if = "Option::is_none")]
+    max_running: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sources: Option<String>,
+}
+
+#[derive(Serialize)]
+struct UnusedDefaultRow {
+    value: String,
+    layer: String,
+    why: &'static str,
+}
+
+#[derive(Serialize)]
+struct OfferedRow {
+    source: String,
+    title: String,
+    ready: bool,
+}
+
+#[derive(Serialize)]
+struct TargetsReply {
+    targets: Vec<TargetRow>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    roles: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    default: Option<String>,
+    #[serde(rename = "maxRunning", skip_serializing_if = "Option::is_none")]
+    max_running: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sources: Option<Vec<String>>,
+    #[serde(rename = "unusedDefault", skip_serializing_if = "Option::is_none")]
+    unused_default: Option<UnusedDefaultRow>,
+    from: FromRow,
+    context: Vec<&'static str>,
+    #[serde(rename = "contextBytes")]
+    context_bytes: usize,
+    offered: Vec<OfferedRow>,
 }
 
 /// What `session` may delegate to: each source with where it runs, its accounts, whether it is ready and what a workspace is
@@ -246,146 +367,122 @@ pub(crate) fn listing(
         .collect();
     let mut targets = Vec::new();
     for source in shown {
-        let mut target = Map::new();
-        target.insert("source".to_owned(), json!(source.name));
-        target.insert(
-            "title".to_owned(),
-            json!(source.title.as_ref().unwrap_or(&source.name)),
-        );
-        if let Some(harness) = &source.harness {
-            target.insert("harness".to_owned(), json!(harness));
-        }
-        target.insert(
-            "host".to_owned(),
-            json!(if source.remote.is_some() {
-                "another machine"
-            } else {
-                "this host"
-            }),
-        );
-        target.insert("remote".to_owned(), json!(source.remote.is_some()));
-        target.insert("accounts".to_owned(), json!(source.accounts));
-        target.insert(
-            "profiles".to_owned(),
-            json!(
-                source
-                    .profiles
-                    .iter()
-                    .map(|(name, loadouts)| json!({"name": name, "loadouts": loadouts}))
-                    .collect::<Vec<_>>()
-            ),
-        );
-        target.insert("ready".to_owned(), json!(source.missing.is_empty()));
-        if !source.missing.is_empty() {
-            target.insert("missing".to_owned(), json!(source.missing));
-        }
         let workspace = if source.remote.is_some() {
-            json!({"kind": "required", "where": "the other machine",
-                "note": "name a folder there; this session's own folder is never sent"})
+            WorkspaceRow::Remote {
+                kind: "required",
+                location: "the other machine",
+                note: "name a folder there; this session's own folder is never sent",
+            }
         } else {
-            json!({"kind": "folder", "default": session.cwd.to_string_lossy(),
-                "note": "this session's folder or one below it"})
+            WorkspaceRow::Folder {
+                kind: "folder",
+                default: session.cwd.to_string_lossy().into_owned(),
+                note: "this session's folder or one below it",
+            }
         };
-        target.insert("workspace".to_owned(), workspace);
-        if only.is_some() && source.remote.is_none() {
+        let models = if only.is_some() && source.remote.is_none() {
             let account = account.or_else(|| source.accounts.first().map(String::as_str));
             let host = engine.host().ok_or("the host is stopping")?;
             let choices = host.choices(&source.name, &who, account);
-            target.insert(
-                "models".to_owned(),
-                choices.map_or_else(
-                    || json!({"known": false}),
-                    |choices| {
-                        json!({
-                            "account": account,
-                            "known": choices.get("known").cloned().unwrap_or(json!(false)),
-                            "list": choices.get("models").cloned().unwrap_or(json!([])),
-                        })
-                    },
-                ),
-            );
-        }
-        targets.push(Value::Object(target));
+            Some(
+                choices.map_or(ModelsRow::Unknown { known: false }, |choices| {
+                    let snapshot =
+                        serde_json::from_value::<ChoicesSnapshot>(choices).unwrap_or_default();
+                    ModelsRow::Listed {
+                        account: account.map(str::to_owned),
+                        known: snapshot.known.unwrap_or(Value::Bool(false)),
+                        list: snapshot.models.unwrap_or_else(|| Value::Array(Vec::new())),
+                    }
+                }),
+            )
+        } else {
+            None
+        };
+        targets.push(TargetRow {
+            source: source.name.clone(),
+            title: source.title.clone().unwrap_or_else(|| source.name.clone()),
+            harness: source.harness.clone(),
+            host: if source.remote.is_some() {
+                "another machine"
+            } else {
+                "this host"
+            },
+            remote: source.remote.is_some(),
+            accounts: source.accounts.clone(),
+            profiles: source
+                .profiles
+                .iter()
+                .map(|(name, loadouts)| ProfileRow {
+                    name: name.clone(),
+                    loadouts: loadouts.clone(),
+                })
+                .collect(),
+            ready: source.missing.is_empty(),
+            missing: source.missing.clone(),
+            workspace,
+            models,
+        });
     }
     let setup = lock(&session.setup).clone();
-    let mut out = Map::new();
-    out.insert("targets".to_owned(), Value::Array(targets));
-    if only.is_none() {
-        out.insert("roles".to_owned(), super::role::listing(engine, session));
-    }
     // Where each value in effect comes from: `session` for the person's own setting, else the profile layer that suggested it.
-    let mut from = Map::new();
-    if let Some(default) = default_source(engine, session) {
-        out.insert("default".to_owned(), json!(default));
+    let mut from = FromRow::default();
+    let default = default_source(engine, session);
+    if default.is_some() {
         let own = setup.default.is_some();
-        from.insert(
-            "default".to_owned(),
-            json!(if own {
-                "session".to_owned()
-            } else {
-                setup
-                    .hint
-                    .default
-                    .as_ref()
-                    .map_or_else(String::new, |hint| hint.layer.to_string())
-            }),
-        );
+        from.default = Some(if own {
+            "session".to_owned()
+        } else {
+            setup
+                .hint
+                .default
+                .as_ref()
+                .map_or_else(String::new, |hint| hint.layer.to_string())
+        });
     }
-    if let Some(limit) = setup.running_limit() {
-        out.insert("maxRunning".to_owned(), json!(limit));
-        from.insert(
-            "maxRunning".to_owned(),
-            json!(match (&setup.max_running, &setup.hint.max_running) {
-                (None, Some(hint)) => hint.layer.to_string(),
-                _ => "session".to_owned(),
-            }),
-        );
+    let max_running = setup.running_limit();
+    if max_running.is_some() {
+        from.max_running = Some(match (&setup.max_running, &setup.hint.max_running) {
+            (None, Some(hint)) => hint.layer.to_string(),
+            _ => "session".to_owned(),
+        });
     }
-    if let Some(sources) = setup.source_names() {
-        out.insert("sources".to_owned(), json!(sources));
-        from.insert(
-            "sources".to_owned(),
-            json!(match (&setup.sources, &setup.hint.sources) {
-                (None, Some(hint)) => hint.layer.to_string(),
-                _ => "session".to_owned(),
-            }),
-        );
+    let sources = setup.source_names().cloned();
+    if sources.is_some() {
+        from.sources = Some(match (&setup.sources, &setup.hint.sources) {
+            (None, Some(hint)) => hint.layer.to_string(),
+            _ => "session".to_owned(),
+        });
     }
     // What the profile suggested and did not take effect: a default the connection may not use.
-    if let Some(hint) = &setup.hint.default
-        && setup.default.is_none()
-        && !from.contains_key("default")
-    {
-        out.insert(
-            "unusedDefault".to_owned(),
-            json!({"value": hint.value, "layer": hint.layer.to_string(),
-                "why": "the connection may not use that source"}),
-        );
-    }
-    out.insert("from".to_owned(), Value::Object(from));
-    out.insert(
-        "context".to_owned(),
-        json!(
-            setup
-                .context
-                .iter()
-                .map(|kind| kind.name())
-                .collect::<Vec<_>>()
-        ),
-    );
-    out.insert(
-        "contextBytes".to_owned(),
-        json!(engine.config.context_bytes),
-    );
-    // Every source the connection may use, narrowed or not: what the setup chooses among.
-    out.insert(
-        "offered".to_owned(),
-        json!(
-            DelegationAgent::offered(engine, session)
-                .iter()
-                .map(|source| json!({"source": source.name, "title": source.title.as_ref().unwrap_or(&source.name), "ready": source.missing.is_empty()}))
-                .collect::<Vec<_>>()
-        ),
-    );
-    Ok(Value::Object(out))
+    let unused_default = match &setup.hint.default {
+        Some(hint) if setup.default.is_none() && from.default.is_none() => Some(UnusedDefaultRow {
+            value: hint.value.clone(),
+            layer: hint.layer.to_string(),
+            why: "the connection may not use that source",
+        }),
+        _ => None,
+    };
+    let offered = DelegationAgent::offered(engine, session)
+        .iter()
+        .map(|source| OfferedRow {
+            source: source.name.clone(),
+            title: source.title.clone().unwrap_or_else(|| source.name.clone()),
+            ready: source.missing.is_empty(),
+        })
+        .collect();
+    let reply = TargetsReply {
+        targets,
+        roles: only
+            .is_none()
+            .then(|| super::role::listing(engine, session)),
+        default,
+        max_running,
+        sources,
+        unused_default,
+        from,
+        context: setup.context.iter().map(|kind| kind.name()).collect(),
+        context_bytes: engine.config.context_bytes,
+        offered,
+    };
+    serde_json::to_value(reply).map_err(|error| error.to_string())
 }

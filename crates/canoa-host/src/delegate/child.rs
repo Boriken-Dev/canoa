@@ -21,8 +21,8 @@ use coqui_acp_api::{
 };
 use coqui_acp_harness::acp::CHILD_META_KEY;
 use coqui_acp_history::{Body, Document};
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use super::choice::Choice;
 use super::privilege::{self, Modes};
@@ -1226,7 +1226,13 @@ impl Child {
         if let (Some(link), Some(session)) = (link, session) {
             let _ = send(
                 &link,
-                &json!({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": session}}),
+                &RpcNotification {
+                    jsonrpc: "2.0",
+                    method: "session/cancel",
+                    params: SessionIdParam {
+                        session_id: &session,
+                    },
+                },
             );
         }
         if !self.wait_done(GRACE + GRACE) {
@@ -1256,8 +1262,8 @@ pub(crate) fn cancel(session: &Session, task: &str) -> Result<(), A2aError> {
     Ok(())
 }
 
-fn send(link: &Link, message: &Value) -> bool {
-    link.send(message.to_string().as_bytes()).is_ok()
+fn send(link: &Link, message: &impl Serialize) -> bool {
+    serde_json::to_vec(message).is_ok_and(|bytes| link.send(&bytes).is_ok())
 }
 
 /// Everything a task's thread needs.
@@ -1975,10 +1981,7 @@ fn tell_served(session: &Session, child: &Child) {
     let Some(task) = patched(session, child) else {
         return;
     };
-    conn.notify(
-        json!({"sessionId": parent, "taskId": child.task, "event": {"task": task}}),
-        false,
-    );
+    conn.notify(task_event(&parent, &child.task, task), false);
 }
 
 /// The task as the store holds it, with the member and attempt a role gave it.
@@ -1986,9 +1989,9 @@ fn patched(session: &Session, child: &Child) -> Option<Value> {
     let mut task = serde_json::to_value(session.store.snapshot(&child.task)?).ok()?;
     if let Some(served) = child.served() {
         if !task["metadata"].is_object() {
-            task["metadata"] = json!({});
+            task["metadata"] = Value::Object(serde_json::Map::new());
         }
-        task["metadata"]["source"] = json!(child.source());
+        task["metadata"]["source"] = Value::String(child.source());
         task["metadata"]["served"] = served;
     }
     Some(task)
@@ -2011,20 +2014,57 @@ fn once_options(options: &Value) -> Value {
     )
 }
 
+#[derive(Deserialize)]
+struct SelectedAnswer {
+    outcome: SelectedAnswerOutcome,
+}
+
+#[derive(Deserialize)]
+struct SelectedAnswerOutcome {
+    outcome: String,
+    #[serde(rename = "optionId")]
+    option_id: Option<String>,
+}
+
+#[derive(Serialize)]
+struct Cancelled {
+    outcome: CancelledOutcome,
+}
+
+#[derive(Serialize)]
+struct CancelledOutcome {
+    outcome: &'static str,
+}
+
+fn cancelled_outcome() -> Value {
+    serde_json::to_value(Cancelled {
+        outcome: CancelledOutcome {
+            outcome: "cancelled",
+        },
+    })
+    .unwrap_or_default()
+}
+
 /// What the agent is told of a key's answer to its question: the option the key chose when the agent offered it, else a cancel.
 fn chosen(params: &Value, answer: Option<Value>) -> Value {
-    let outcome = answer.as_ref().map(|answer| &answer["outcome"]);
-    let option = outcome
-        .filter(|outcome| outcome["outcome"] == "selected")
-        .map(|outcome| &outcome["optionId"])
-        .filter(|option| {
-            params["options"]
-                .as_array()
-                .is_some_and(|offered| offered.iter().any(|offer| &offer["optionId"] == *option))
-        });
+    let offered = params
+        .get("options")
+        .and_then(|options| serde_json::from_value::<Vec<Offered>>(options.clone()).ok())
+        .unwrap_or_default();
+    let option = answer
+        .and_then(|answer| serde_json::from_value::<SelectedAnswer>(answer).ok())
+        .filter(|selected| selected.outcome.outcome == "selected")
+        .and_then(|selected| selected.outcome.option_id)
+        .filter(|option| offered.iter().any(|offer| offer.option_id == *option));
     match option {
-        Some(option) => json!({"outcome": {"outcome": "selected", "optionId": option}}),
-        None => json!({"outcome": {"outcome": "cancelled"}}),
+        Some(option) => serde_json::to_value(Selected {
+            outcome: SelectedOutcome {
+                outcome: "selected",
+                option_id: &option,
+            },
+        })
+        .unwrap_or_default(),
+        None => cancelled_outcome(),
     }
 }
 
@@ -2072,10 +2112,7 @@ fn tell_usage(engine: &Engine, session: &Session, child: &Child) {
         return;
     };
     task["metadata"]["usage"] = Value::Object(usage);
-    conn.notify(
-        json!({"sessionId": parent, "taskId": child.task, "event": {"task": task}}),
-        false,
-    );
+    conn.notify(task_event(&parent, &child.task, task), false);
 }
 
 fn note(text: &str) -> Message {
@@ -2449,32 +2486,54 @@ fn attempt(
 fn limit_meta(turn: &Value) -> Option<Box<LimitHit>> {
     turn.get("_meta")
         .and_then(|meta| meta.get(LIMIT_META_KEY))
-        .and_then(|hit| serde_json::from_value(hit.clone()).ok())
+        .and_then(|hit| serde_json::from_value::<LimitHit>(hit.clone()).ok())
         .map(Box::new)
+}
+
+#[derive(Serialize)]
+struct InitializeParams<'a> {
+    #[serde(rename = "protocolVersion")]
+    protocol_version: u32,
+    #[serde(rename = "clientCapabilities")]
+    client_capabilities: EmptyObject,
+    #[serde(rename = "clientInfo")]
+    client_info: ClientInfo,
+    #[serde(rename = "_meta", skip_serializing_if = "BTreeMap::is_empty")]
+    meta: BTreeMap<&'static str, &'a str>,
+}
+
+#[derive(Serialize)]
+struct EmptyObject {}
+
+#[derive(Serialize)]
+struct ClientInfo {
+    name: String,
+    version: &'static str,
 }
 
 /// What a task's agent is sent in `initialize`: the account, profile and loadout the task chose, under the keys its entry's host
 /// reads, and nothing else about the person.
 fn initialize_params(choice: &Choice) -> Value {
-    let mut meta = serde_json::Map::new();
+    let mut meta = BTreeMap::new();
     for (key, value) in [
         (crate::ACCOUNT_META, &choice.account),
         (crate::profile::hosted::PROFILE_META, &choice.profile),
         (crate::profile::hosted::LOADOUT_META, &choice.loadout),
     ] {
         if let Some(value) = value {
-            meta.insert(key.to_owned(), json!(value));
+            meta.insert(key, value.as_str());
         }
     }
-    let mut initialize = json!({
-        "protocolVersion": 1,
-        "clientCapabilities": {},
-        "clientInfo": {"name": format!("{}-delegate", canoa::brand::PROGRAM), "version": env!("CARGO_PKG_VERSION")},
-    });
-    if !meta.is_empty() {
-        initialize["_meta"] = Value::Object(meta);
-    }
-    initialize
+    serde_json::to_value(InitializeParams {
+        protocol_version: 1,
+        client_capabilities: EmptyObject {},
+        client_info: ClientInfo {
+            name: format!("{}-delegate", canoa::brand::PROGRAM),
+            version: env!("CARGO_PKG_VERSION"),
+        },
+        meta,
+    })
+    .unwrap_or_default()
 }
 
 /// What an `initialize` answer says of the session's profile and account, as far as a task reads it.
@@ -2680,7 +2739,10 @@ impl Work<'_> {
         } else {
             let opened = self.call(
                 "session/new",
-                json!({"cwd": folder.to_string_lossy(), "mcpServers": []}),
+                NewSessionParams {
+                    cwd: folder.to_string_lossy().into_owned(),
+                    mcp_servers: Vec::new(),
+                },
             )?;
             let Some(id) = opened
                 .get("sessionId")
@@ -3054,7 +3116,11 @@ impl Work<'_> {
         };
         match self.call(
             "session/set_config_option",
-            json!({"sessionId": session, "configId": id, "value": offered}),
+            SetConfigOptionParams {
+                session_id: session,
+                config_id: id,
+                value: &offered,
+            },
         ) {
             Ok(answered) => Ok(answered),
             Err(Outcome::Failed(why)) => Err(Outcome::Rejected(format!(
@@ -3065,22 +3131,29 @@ impl Work<'_> {
     }
 
     fn set_mode(&mut self, modes: &Modes, session: &str, wanted: &str) -> Result<(), Outcome> {
-        let (method, params) = if modes.set_mode {
-            (
+        let answered = if modes.set_mode {
+            self.call(
                 "session/set_mode",
-                json!({"sessionId": session, "modeId": wanted}),
+                SetModeParams {
+                    session_id: session,
+                    mode_id: wanted,
+                },
             )
         } else if let Some(option) = &modes.option {
-            (
+            self.call(
                 "session/set_config_option",
-                json!({"sessionId": session, "configId": option, "value": wanted}),
+                SetConfigOptionParams {
+                    session_id: session,
+                    config_id: option,
+                    value: wanted,
+                },
             )
         } else {
             return Err(Outcome::Rejected(
                 "the agent offers no way to set its mode".to_owned(),
             ));
         };
-        match self.call(method, params) {
+        match answered {
             Ok(_) => Ok(()),
             Err(Outcome::Failed(why)) => Err(Outcome::Rejected(format!(
                 "the agent would not take the mode {wanted}: {why}"
@@ -3090,7 +3163,7 @@ impl Work<'_> {
     }
 
     /// Sends a request and reads until its answer, serving what the agent asks meanwhile.
-    fn call(&mut self, method: &str, params: Value) -> Result<Value, Outcome> {
+    fn call(&mut self, method: &str, params: impl Serialize) -> Result<Value, Outcome> {
         let answered = self.ask(method, params);
         self.failed |= matches!(
             answered,
@@ -3099,10 +3172,15 @@ impl Work<'_> {
         answered
     }
 
-    fn ask(&mut self, method: &str, params: Value) -> Result<Value, Outcome> {
+    fn ask(&mut self, method: &str, params: impl Serialize) -> Result<Value, Outcome> {
         self.next += 1;
         let id = self.next;
-        let request = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        let request = RpcRequest {
+            jsonrpc: "2.0",
+            id,
+            method,
+            params,
+        };
         if !send(&self.link, &request) {
             return Err(self.lost());
         }
@@ -3117,12 +3195,13 @@ impl Work<'_> {
             }
             match self.link.receive(Some(POLL)) {
                 Ok(Some(bytes)) => {
+                    // typed-boundary: free-form ACP JSON-RPC message from child agent
                     let Ok(message) = serde_json::from_slice::<Value>(&bytes) else {
                         continue;
                     };
                     if message.get("method").is_some() {
                         self.incoming(&message);
-                    } else if message.get("id") == Some(&json!(id)) {
+                    } else if message.get("id") == Some(&Value::from(id)) {
                         if method == "session/prompt" {
                             self.record_spending(&message);
                         }
@@ -3161,6 +3240,7 @@ impl Work<'_> {
 
     /// What the agent sent on its own: an update to keep, or a request to answer.
     fn incoming(&mut self, message: &Value) {
+        // typed-boundary: free-form ACP JSON-RPC request or notification from child agent
         let method = message.get("method").and_then(Value::as_str).unwrap_or("");
         let id = message.get("id").cloned();
         match (method, id) {
@@ -3168,8 +3248,14 @@ impl Work<'_> {
             (coqui_acp::steer::NOTIFICATION, None) => self.steered(&message["params"]),
             ("session/request_permission", Some(id)) => self.permission(&id, &message["params"]),
             (_, Some(id)) => {
-                let refusal = json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601,
-                    "message": "this host gives a delegated task no files, terminal or other request of its own"}});
+                let refusal = RpcErrorReply {
+                    jsonrpc: "2.0",
+                    id,
+                    error: RpcRefusal {
+                        code: -32601,
+                        message: "this host gives a delegated task no files, terminal or other request of its own",
+                    },
+                };
                 send(&self.link, &refusal);
             }
             _ => {}
@@ -3193,10 +3279,13 @@ impl Work<'_> {
         *lock(&self.child.activity) = Some((kind.to_owned(), crate::run::clock::now_ms()));
         self.heard = Instant::now();
         if let (Some(conn), Some(session)) = (self.session.conn(), self.session.session_id()) {
-            conn.notify(
-                json!({"sessionId": session, "taskId": self.child.task, "update": update}),
-                true,
-            );
+            let notice = serde_json::to_value(UpdateEventNotice {
+                session_id: &session,
+                task_id: &self.child.task,
+                update,
+            })
+            .unwrap_or_default();
+            conn.notify(notice, true);
         }
         if kind == "session_info_update" && steers(update.get("_meta")) {
             self.steers = true;
@@ -3235,8 +3324,9 @@ impl Work<'_> {
             && let Some(text) = update
                 .pointer("/content/text")
                 .and_then(Value::as_str)
-                .filter(|_| update.pointer("/content/type") == Some(&json!("text")))
+                .filter(|_| update.pointer("/content/type").and_then(Value::as_str) == Some("text"))
         {
+            // typed-boundary: free-form ACP session/update message chunk from child agent
             let message = update.get("messageId").and_then(Value::as_str);
             self.said.hear(text, message, limit);
         }
@@ -3269,11 +3359,8 @@ impl Work<'_> {
         ) else {
             return;
         };
-        task["metadata"]["remote"] = json!(true);
-        conn.notify(
-            json!({"sessionId": session, "taskId": self.child.task, "event": {"task": task}}),
-            false,
-        );
+        task["metadata"]["remote"] = Value::Bool(true);
+        conn.notify(task_event(&session, &self.child.task, task), false);
     }
 
     /// Passes a question of the task's agent to the key that handed the task over: no person of this host's is at the other end
@@ -3291,7 +3378,11 @@ impl Work<'_> {
     fn answer_permission(&mut self, id: &Value, result: &Value) -> bool {
         send(
             &self.link,
-            &json!({"jsonrpc": "2.0", "id": id, "result": result}),
+            &RpcResult {
+                jsonrpc: "2.0",
+                id,
+                result,
+            },
         )
     }
 
@@ -3364,7 +3455,11 @@ impl Work<'_> {
             .into_iter()
             .map(|option| option.option_id)
             .collect();
-        let params = &json!({"toolCall": params["toolCall"], "options": offered});
+        let params = &serde_json::to_value(PermissionQuestion {
+            tool_call: &params["toolCall"],
+            options: offered,
+        })
+        .unwrap_or_default();
         let mut message = Message::text(
             Role::Agent,
             question.clone(),
@@ -3407,11 +3502,17 @@ impl Work<'_> {
         if self.session.is_remote() || self.session.run().is_some() {
             return self.key_permission(id, params);
         }
-        let mut task = json!({"taskId": self.child.task, "title": self.child.title, "source": self.child.source()});
+        let remote = params["_meta"][META]["remote"] == Value::Bool(true);
+        let task = serde_json::to_value(TaskMeta {
+            task_id: &self.child.task,
+            title: &self.child.title,
+            source: self.child.source(),
+            remote: remote.then_some(true),
+        })
+        .unwrap_or_default();
         // A question that came up from an agent on another machine, through a task of this host's own, stays one: the card's
         // task is this one, so it is marked too.
-        if params["_meta"][META]["remote"] == json!(true) {
-            task["remote"] = json!(true);
+        if remote {
             self.mark_remote();
         }
         let store = &self.session.store;
@@ -3436,12 +3537,123 @@ impl Work<'_> {
         let _ = store.update_status(&self.child.task, TaskState::Working, None);
         let result = asked
             .filter(Value::is_object)
-            .unwrap_or_else(|| json!({"outcome": {"outcome": "cancelled"}}));
-        send(
-            &self.link,
-            &json!({"jsonrpc": "2.0", "id": id, "result": result}),
-        );
+            .unwrap_or_else(cancelled_outcome);
+        self.answer_permission(id, &result);
     }
+}
+
+#[derive(Serialize)]
+struct RpcNotification<T> {
+    jsonrpc: &'static str,
+    method: &'static str,
+    params: T,
+}
+
+#[derive(Serialize)]
+struct RpcRequest<'a, T> {
+    jsonrpc: &'static str,
+    id: u64,
+    method: &'a str,
+    params: T,
+}
+
+#[derive(Serialize)]
+struct RpcResult<'a> {
+    jsonrpc: &'static str,
+    id: &'a Value,
+    result: &'a Value,
+}
+
+#[derive(Serialize)]
+struct RpcErrorReply {
+    jsonrpc: &'static str,
+    id: Value,
+    error: RpcRefusal,
+}
+
+#[derive(Serialize)]
+struct RpcRefusal {
+    code: i32,
+    message: &'static str,
+}
+
+#[derive(Serialize)]
+struct SessionIdParam<'a> {
+    #[serde(rename = "sessionId")]
+    session_id: &'a str,
+}
+
+#[derive(Serialize)]
+struct NewSessionParams {
+    cwd: String,
+    #[serde(rename = "mcpServers")]
+    mcp_servers: Vec<Value>,
+}
+
+#[derive(Serialize)]
+struct SetConfigOptionParams<'a> {
+    #[serde(rename = "sessionId")]
+    session_id: &'a str,
+    #[serde(rename = "configId")]
+    config_id: &'a str,
+    value: &'a str,
+}
+
+#[derive(Serialize)]
+struct SetModeParams<'a> {
+    #[serde(rename = "sessionId")]
+    session_id: &'a str,
+    #[serde(rename = "modeId")]
+    mode_id: &'a str,
+}
+
+#[derive(Serialize)]
+struct TaskEventNotice<'a> {
+    #[serde(rename = "sessionId")]
+    session_id: &'a str,
+    #[serde(rename = "taskId")]
+    task_id: &'a str,
+    event: TaskEventBody,
+}
+
+#[derive(Serialize)]
+struct TaskEventBody {
+    task: Value,
+}
+
+fn task_event(session_id: &str, task_id: &str, task: Value) -> Value {
+    serde_json::to_value(TaskEventNotice {
+        session_id,
+        task_id,
+        event: TaskEventBody { task },
+    })
+    .unwrap_or_default()
+}
+
+#[derive(Serialize)]
+struct UpdateEventNotice<'a> {
+    #[serde(rename = "sessionId")]
+    session_id: &'a str,
+    #[serde(rename = "taskId")]
+    task_id: &'a str,
+    update: &'a Value,
+}
+
+#[derive(Serialize)]
+struct PermissionQuestion<'a> {
+    #[serde(rename = "toolCall")]
+    tool_call: &'a Value,
+    options: Value,
+}
+
+#[derive(Serialize)]
+struct TaskMeta<'a> {
+    #[serde(rename = "taskId")]
+    task_id: &'a str,
+    title: &'a str,
+    source: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    remote: Option<bool>,
 }
 
 /// A stop the provider's policy made, read from the words a turn or another machine carried when they carry no structured failure.
