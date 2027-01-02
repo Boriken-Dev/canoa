@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:canoa_client/acp/local_agent.dart';
@@ -225,10 +226,163 @@ String tr(
   });
 }
 
+final _mark = RegExp(r'^( *)(?:│ (?:[+-] |@@ |  )|[•│>+-] |\d+[.)] )');
+
+RegExpMatch? _markOf(Line line) =>
+    _mark.firstMatch(line.firstOrNull?.text ?? '');
+
+/// Display width of [text] (already cleaned, with no spaces, tabs or newlines),
+/// measured with `caney_tui`'s own width rules.
+int _wordWidth(String text) {
+  if (text.isEmpty) return 0;
+  var ascii = true;
+  for (var i = 0; i < text.length; i++) {
+    if (text.codeUnitAt(i) >= 128) {
+      ascii = false;
+      break;
+    }
+  }
+  if (ascii) return text.length;
+  if (text.length == 1) return cells(text);
+  final max = text.length * 2;
+  final full = oneRow(text, max).length;
+  if (full == 0) return 0;
+  var low = 0;
+  var high = max;
+  while (low < high) {
+    final mid = (low + high) >> 1;
+    if (oneRow(text, mid).length == full) {
+      high = mid;
+    } else {
+      low = mid + 1;
+    }
+  }
+  return low;
+}
+
+/// Breaks one prose [line] at spaces into rows that fit [columns], keeping span
+/// styles and the hanging indent of lists and quotes. A single word wider than
+/// [columns] stays whole on its row so the terminal wraps it without a break.
+Iterable<Line> wrapProse(Line line, int columns) sync* {
+  if (columns < 1) {
+    yield line;
+    return;
+  }
+  final prefix = _markOf(line);
+  final indent = (prefix?.end ?? 0) + 2 <= columns ? prefix?.end ?? 0 : 0;
+  final bar = prefix != null && prefix[0]!.startsWith('│', prefix[1]!.length);
+  final barText = bar ? '${prefix[1]}│'.padRight(indent) : '';
+  final barStyle = bar ? line.first.style : Style.normal;
+
+  var row = <Span>[];
+  var column = 0;
+
+  void add(String text, Style style) {
+    if (text.isEmpty) return;
+    if (row.isNotEmpty && row.last.style == style) {
+      row[row.length - 1] = Span(row.last.text + text, style);
+    } else {
+      row.add(Span(text, style));
+    }
+  }
+
+  Line take() {
+    final built = row.isEmpty ? <Span>[const Span('')] : row;
+    if (column > columns && _markOf(built) != null) {
+      built.insert(0, const Span(''));
+    }
+    row = <Span>[];
+    column = 0;
+    return built;
+  }
+
+  void hang() {
+    if (indent == 0) return;
+    add(bar ? barText : ' ' * indent, bar ? barStyle : Style.normal);
+    column = indent;
+  }
+
+  final word = <(String, Style)>[];
+  var width = 0;
+  var spaces = 0;
+  var spaceStyle = Style.normal;
+
+  Iterable<Line> flush() sync* {
+    if (word.isEmpty) return;
+    if (column > 0 &&
+        column + spaces > indent &&
+        column + spaces + width > columns) {
+      yield take();
+      hang();
+      spaces = 0;
+    }
+    if (spaces > 0) {
+      add(' ' * spaces, spaceStyle);
+      column += spaces;
+      spaces = 0;
+    }
+    for (final (part, style) in word) {
+      add(part, style);
+    }
+    column += width;
+    word.clear();
+    width = 0;
+  }
+
+  for (final span in line) {
+    final text = clean(span.text);
+    var start = 0;
+    for (var i = 0; i < text.length; i++) {
+      final code = text.codeUnitAt(i);
+      if (code != 0x20 && code != 0x09 && code != 0x0a) continue;
+      if (i > start) {
+        final part = text.substring(start, i);
+        word.add((part, span.style));
+        width += _wordWidth(part);
+      }
+      start = i + 1;
+      yield* flush();
+      if (code == 0x0a) {
+        if (spaces > 0) {
+          add(' ' * spaces, spaceStyle);
+          column += spaces;
+        }
+        yield take();
+        spaces = 0;
+      } else {
+        if (spaces == 0) {
+          spaceStyle = span.style;
+        } else if (spaceStyle != span.style) {
+          spaceStyle = Style.normal;
+        }
+        spaces += code == 0x09 ? 4 - (column + spaces) % 4 : 1;
+        if (column <= columns && column + spaces > columns) {
+          add(' ' * (columns - column), spaceStyle);
+          column = columns;
+          yield take();
+          hang();
+          spaces = 0;
+        }
+      }
+    }
+    if (start < text.length) {
+      final part = text.substring(start);
+      word.add((part, span.style));
+      width += _wordWidth(part);
+    }
+  }
+  yield* flush();
+  if (spaces > 0) {
+    add(' ' * spaces, spaceStyle);
+    column += spaces;
+  }
+  yield take();
+}
+
 final _inline = RegExp(
   r'\x60([^\x60]+)\x60|\*\*(.+?)\*\*|__(.+?)__|\*([^*]+)\*|_([^_]+)_',
 );
-Iterable<Line> markdown(String text) sync* {
+Iterable<Line> markdown(String text, {int? columns}) sync* {
   var fenced = false;
   for (var line in clean(text).split('\n')) {
     if (line.startsWith('\x60\x60\x60')) {
@@ -236,7 +390,11 @@ Iterable<Line> markdown(String text) sync* {
       continue;
     }
     if (fenced || line.startsWith('    ')) {
-      yield [Span(line, Style.bold)];
+      final code = [Span(line, Style.bold)];
+      // A leading mark would make caney_tui break the code line itself.
+      yield columns != null && _markOf(code) != null
+          ? [const Span(''), ...code]
+          : code;
       continue;
     }
     final heading = RegExp(r'^#{1,6} +').firstMatch(line);
@@ -257,8 +415,82 @@ Iterable<Line> markdown(String text) sync* {
       );
       offset = match.end;
     }
-    yield [...spans, Span(line.substring(offset), base)];
+    final built = [...spans, Span(line.substring(offset), base)];
+    if (columns == null) {
+      yield built;
+    } else {
+      yield* wrapProse(built, columns);
+    }
   }
+}
+
+/// The content of the last fenced or 4-space indented code block in [text], or null.
+String? _lastCodeBlock(String text) {
+  final lines = text.replaceAll('\r\n', '\n').split('\n');
+  String? last;
+  String? fenceChar;
+  var fenceLength = 0;
+  final block = <String>[];
+  var indented = false;
+
+  void finishIndented() {
+    if (!indented) return;
+    indented = false;
+    final content = block.join('\n');
+    block.clear();
+    if (content.isNotEmpty) last = content;
+  }
+
+  for (final line in lines) {
+    if (fenceChar != null) {
+      final close = RegExp(
+        '^ {0,3}${RegExp.escape(fenceChar)}{$fenceLength,}[ \\t]*\$',
+      );
+      if (close.hasMatch(line)) {
+        final content = block.join('\n');
+        block.clear();
+        if (content.isNotEmpty) last = content;
+        fenceChar = null;
+        fenceLength = 0;
+      } else {
+        block.add(line);
+      }
+      continue;
+    }
+    final open = RegExp(r'^ {0,3}(`{3,}|~{3,})').firstMatch(line);
+    if (open != null) {
+      final marker = open.group(1)!;
+      final rest = line.substring(open.end);
+      if (marker[0] != '`' || !rest.contains('`')) {
+        finishIndented();
+        fenceChar = marker[0];
+        fenceLength = marker.length;
+        block.clear();
+        continue;
+      }
+    }
+    if (line.startsWith('    ')) {
+      indented = true;
+      block.add(line.substring(4));
+    } else {
+      finishIndented();
+    }
+  }
+  if (fenceChar != null) {
+    final content = block.join('\n');
+    if (content.isNotEmpty) last = content;
+  } else {
+    finishIndented();
+  }
+  return last;
+}
+
+int _lineCount(String text) {
+  final normalized = text.replaceAll('\r\n', '\n');
+  final trimmed = normalized.endsWith('\n')
+      ? normalized.substring(0, normalized.length - 1)
+      : normalized;
+  return '\n'.allMatches(trimmed).length + 1;
 }
 
 const _tool = {
@@ -773,7 +1005,7 @@ class Conversation {
     _repaint();
   }
 
-  Iterable<Line> _message(ChatMessage m) sync* {
+  Iterable<Line> _message(ChatMessage m, {bool wrap = false}) sync* {
     if (m.tool case final tool?) {
       yield [
         Span(
@@ -782,12 +1014,17 @@ class Conversation {
         ),
       ];
     } else if (m.role == MessageRole.agent) {
-      yield* markdown(m.text);
+      yield* markdown(m.text, columns: wrap ? size.columns : null);
     } else {
-      yield [
+      final line = [
         if (m.role == MessageRole.user) const Span('› ', Style.bold),
         Span(m.text),
       ];
+      if (wrap) {
+        yield* wrapProse(line, size.columns);
+      } else {
+        yield line;
+      }
     }
   }
 
@@ -925,6 +1162,7 @@ class Conversation {
           fixed.addAll(
             markdown(
               part.endsWith('\n') ? part.substring(0, part.length - 1) : part,
+              columns: plain ? null : size.columns,
             ),
           );
           _committed = end;
@@ -938,7 +1176,7 @@ class Conversation {
         _stream = null;
         _committed = 0;
       } else {
-        fixed.addAll(_message(m));
+        fixed.addAll(_message(m, wrap: !plain));
         if (m.tool case final tool?) {
           final edits = tool.blocks.whereType<ToolChange>();
           if (edits.isNotEmpty) {
@@ -1215,7 +1453,8 @@ class Conversation {
       ..add(const _Own('foryou', 'asks.title'))
       ..add(const _Own('usage', 'cmd_usage'))
       ..add(const _Own('accounts', 'cmd_accounts'))
-      ..add(const _Own('roles', 'cmd_roles'));
+      ..add(const _Own('roles', 'cmd_roles'))
+      ..add(const _Own('copy', 'cmd_copy'));
     return owns;
   }
 
@@ -1366,6 +1605,8 @@ class Conversation {
         await _holdDraft(() async {
           if (await view.show() case final why?) note(why);
         });
+      case 'copy':
+        _copy(rest);
       default:
         final option = command.option;
         if (option == null) return;
@@ -1381,6 +1622,51 @@ class Conversation {
               ),
         ], (value) => session.choose(option, value));
     }
+  }
+
+  void _copy(String rest) {
+    if (plain) {
+      note(tr('copy_plain'));
+      return;
+    }
+    final mode = rest.toLowerCase();
+    if (mode.isNotEmpty && mode != 'code') {
+      note(tr('copy_usage'));
+      return;
+    }
+    final reply = _lastReply();
+    if (reply == null) {
+      note(tr('copy_empty'));
+      return;
+    }
+    final codeOnly = mode == 'code';
+    final text = codeOnly ? _lastCodeBlock(reply) : reply;
+    if (text == null) {
+      note(tr('copy_no_code'));
+      return;
+    }
+    final encoded = base64Encode(utf8.encode(text));
+    if (osc?.call('52;c;$encoded') != true) {
+      note(tr('copy_plain'));
+      return;
+    }
+    final count = _lineCount(text);
+    final key = codeOnly
+        ? (count == 1 ? 'copy_code_one' : 'copy_code_many')
+        : (count == 1 ? 'copy_reply_one' : 'copy_reply_many');
+    note(tr(key, {'count': count}));
+  }
+
+  String? _lastReply() {
+    for (var i = session.messages.length - 1; i >= 0; i--) {
+      final message = session.messages[i];
+      if (message.role == MessageRole.agent &&
+          message.tool == null &&
+          message.text.trim().isNotEmpty) {
+        return message.text;
+      }
+    }
+    return null;
   }
 
   Future<void> _resume(String rest) async {

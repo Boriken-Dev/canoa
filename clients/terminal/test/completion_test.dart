@@ -54,7 +54,7 @@ void main() {
     await key(const Stroke.typed('/'));
     await key(const Stroke.chord(Chord('Up')));
     await key(const Stroke.chord(Chord('Tab')));
-    expect(chat.input.text, '/roles ');
+    expect(chat.input.text, '/copy ');
 
     update('state_update', {'state': 'idle'});
     chat.input.clear();
