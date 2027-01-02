@@ -2,9 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../config/canoa_config.dart';
 import '../l10n/app_text.dart';
-import 'hosting_panel.dart' show SaveHosting;
 import 'kb_offers.dart';
 
 /// Where the host's knowledge search gets meaning and ordering, `[host.kb.embedder]` and `[host.kb.ranker]`, and what can do the
@@ -13,20 +11,35 @@ import 'kb_offers.dart';
 /// warm sessions they keep. Canoa chooses none of them, fetches no model, and sends the knowledge searched only where the backend
 /// chosen sends it, which the page says beside the choice.
 ///
-/// What is offered comes from the host (`kb/offers`); without it the backends and models are typed, as canoa.cfg writes them.
+/// The values come from the host (`config/layers`) and are written through `config/change`; what is offered comes from `kb/offers`.
 class KnowledgeSearchPanel extends StatefulWidget {
   const KnowledgeSearchPanel({
     super.key,
-    required this.config,
-    required this.onSave,
-    this.host,
+    required this.host,
+    this.onSaved,
   });
 
-  final CanoaConfig config;
-  final SaveHosting onSave;
+  /// What asks the host for the current settings, the offers, a try of a choice, and writes changes through `config/change`.
+  final KbHost host;
 
-  /// What asks the host for the offers and tries a choice; none leaves the fields to be typed.
-  final KbHost? host;
+  /// Called once `config/change` succeeded, so the rest of the app refreshes its copy of canoa.cfg.
+  final Future<void> Function()? onSaved;
+
+  /// The fields of `[host.kb.embedder]`, `[host.kb.ranker]` and `[sdk.knowledge]` this panel edits; `host_constants_test.dart`
+  /// holds each to a key the host reads.
+  static const kbKeys = [
+    'embedder_use',
+    'embedder_model',
+    'ranker_use',
+    'ranker_model',
+    'server',
+  ];
+
+  /// The name of the server table this panel keeps (`[sdk.knowledge]`).
+  static const knowledgeServer = 'knowledge';
+
+  /// The keys of an `[assist_harness.NAME]` table this panel edits; `host_constants_test.dart` holds each to a key the host reads.
+  static const harnessKeys = ['source', 'title', 'profile', 'account', 'model', 'effort'];
 
   @override
   State<KnowledgeSearchPanel> createState() => _KnowledgeSearchPanelState();
@@ -72,7 +85,7 @@ class _Tried {
 class _HarnessRow {
   _HarnessRow(this.name, Map<String, String> values)
     : fields = {
-        for (final key in CanoaConfig.assistHarnessKeys) key: TextEditingController(text: values[key] ?? ''),
+        for (final key in KnowledgeSearchPanel.harnessKeys) key: TextEditingController(text: values[key] ?? ''),
       };
 
   /// What the table is called; text, so it is edited as one.
@@ -92,7 +105,7 @@ class _HarnessRow {
 }
 
 class _KnowledgeSearchPanelState extends State<KnowledgeSearchPanel> {
-  late CanoaConfig config = widget.config;
+  Map<String, Object?> _doc = const {};
   final _fields = <String, TextEditingController>{};
   final _use = <String, TextEditingController>{};
   final _fallback = <String, List<String>>{};
@@ -114,31 +127,117 @@ class _KnowledgeSearchPanelState extends State<KnowledgeSearchPanel> {
   final _tests = <String, String>{};
   final _testing = <String>{};
 
+  static Map<String, String> _readKb(Map<String, Object?> doc) {
+    final host = doc['host'];
+    final kb = host is Map ? host['kb'] : null;
+    final out = <String, String>{};
+    for (final role in const ['embedder', 'ranker']) {
+      final table = kb is Map ? kb[role] : null;
+      if (table is! Map) continue;
+      for (final key in const ['use', 'model']) {
+        if (table[key] case final String value when value.isNotEmpty) {
+          out['${role}_$key'] = value;
+        }
+      }
+    }
+    final sdk = doc['sdk'];
+    final server = sdk is Map ? sdk[KnowledgeSearchPanel.knowledgeServer] : null;
+    if (server is Map) {
+      if (server['address'] case final String address when address.isNotEmpty) {
+        out['server'] = address;
+      }
+    }
+    return out;
+  }
+
+  static int? _readProviderSeconds(Map<String, Object?> doc) {
+    final host = doc['host'];
+    final kb = host is Map ? host['kb'] : null;
+    return kb is Map && kb['provider_seconds'] is int ? kb['provider_seconds'] as int : null;
+  }
+
+  static Map<String, ({String? use, List<String> fallback})> _readOperations(Map<String, Object?> doc) {
+    final table = doc['assist'];
+    return {
+      if (table is Map)
+        for (final MapEntry(:key, :value) in table.entries)
+          if (value is Map)
+            '$key': (
+              use: value['use'] is String ? value['use'] as String : null,
+              fallback: [if (value['fallback'] is List) for (final each in value['fallback'] as List) if (each is String) each],
+            ),
+    };
+  }
+
+  static Map<String, Map<String, String>> _readHarnesses(Map<String, Object?> doc) {
+    final table = doc['assist_harness'];
+    return {
+      if (table is Map)
+        for (final MapEntry(:key, :value) in table.entries)
+          if (value is Map)
+            '$key': {
+              for (final field in KnowledgeSearchPanel.harnessKeys)
+                if (value[field] is String && (value[field] as String).isNotEmpty) field: value[field] as String,
+            },
+    };
+  }
+
+  static ({int? idleSeconds, int? maxSessions}) _readPool(Map<String, Object?> doc) {
+    final table = doc['assist_pool'];
+    int? number(String key) => table is Map && table[key] is int ? table[key] as int : null;
+    return (idleSeconds: number('idle_seconds'), maxSessions: number('max_sessions'));
+  }
+
   @override
   void initState() {
     super.initState();
-    final kb = config.hostKb;
-    for (final key in CanoaConfig.hostKbKeys) {
-      _fields[key] = TextEditingController(text: kb[key] ?? '')..addListener(_edited);
+    for (final key in KnowledgeSearchPanel.kbKeys) {
+      _fields[key] = TextEditingController()..addListener(_edited);
     }
-    final held = config.assistOperations;
     for (final operation in _operations) {
-      _use[operation] = TextEditingController(text: held[operation]?.use ?? '')..addListener(_edited);
-      _fallback[operation] = [...?held[operation]?.fallback];
+      _use[operation] = TextEditingController()..addListener(_edited);
+      _fallback[operation] = <String>[];
     }
-    for (final MapEntry(:key, :value) in config.assistHarnesses.entries) {
-      _harnesses.add(_HarnessRow(key, value)..fields.values.forEach((each) => each.addListener(_edited)));
-    }
-    final pool = config.assistPool;
-    _idle = TextEditingController(text: '${pool.idleSeconds ?? ''}')..addListener(_edited);
-    _max = TextEditingController(text: '${pool.maxSessions ?? ''}')..addListener(_edited);
-    _providerSeconds = TextEditingController(text: '${config.hostKbProviderSeconds ?? ''}')..addListener(_edited);
-    unawaited(_load());
+    _idle = TextEditingController()..addListener(_edited);
+    _max = TextEditingController()..addListener(_edited);
+    _providerSeconds = TextEditingController()..addListener(_edited);
+    unawaited(_load(initial: true));
   }
 
-  Future<void> _load() async {
-    final offers = await widget.host?.offers();
-    if (mounted && offers != null) setState(() => _offers = offers);
+  void _applyDoc(Map<String, Object?> doc) {
+    _doc = doc;
+    final kb = _readKb(doc);
+    for (final key in KnowledgeSearchPanel.kbKeys) {
+      _fields[key]!.text = kb[key] ?? '';
+    }
+    final held = _readOperations(doc);
+    for (final operation in _operations) {
+      _use[operation]!.text = held[operation]?.use ?? '';
+      _fallback[operation] = [...?held[operation]?.fallback];
+    }
+    for (final row in _harnesses) {
+      row.dispose();
+    }
+    _harnesses.clear();
+    for (final MapEntry(:key, :value) in _readHarnesses(doc).entries) {
+      _harnesses.add(_HarnessRow(key, value)..fields.values.forEach((each) => each.addListener(_edited)));
+    }
+    final pool = _readPool(doc);
+    _idle.text = '${pool.idleSeconds ?? ''}';
+    _max.text = '${pool.maxSessions ?? ''}';
+    _providerSeconds.text = '${_readProviderSeconds(doc) ?? ''}';
+  }
+
+  Future<void> _load({bool initial = false}) async {
+    final (offers, doc) = await (
+      widget.host.offers(),
+      initial && widget.host.readConfig != null ? widget.host.readConfig!() : Future<Map<String, Object?>?>.value(null),
+    ).wait;
+    if (!mounted) return;
+    setState(() {
+      if (doc != null) _applyDoc(doc);
+      if (offers != null) _offers = offers;
+    });
   }
 
   void _edited() {
@@ -188,12 +287,12 @@ class _KnowledgeSearchPanelState extends State<KnowledgeSearchPanel> {
     return null;
   }
 
-  bool get _providerChanged => _providerSeconds.text.trim() != '${config.hostKbProviderSeconds ?? ''}';
+  bool get _providerChanged => _providerSeconds.text.trim() != '${_readProviderSeconds(_doc) ?? ''}';
 
   bool get _kbChanged {
-    final held = config.hostKb;
+    final held = _readKb(_doc);
     final values = _values;
-    return CanoaConfig.hostKbKeys.any((key) => (held[key] ?? '') != values[key]);
+    return KnowledgeSearchPanel.kbKeys.any((key) => (held[key] ?? '') != values[key]);
   }
 
   Map<String, ({String? use, List<String> fallback})> get _operationValues => {
@@ -205,58 +304,142 @@ class _KnowledgeSearchPanelState extends State<KnowledgeSearchPanel> {
   };
 
   bool get _assistChanged {
-    final held = config.assistOperations;
+    final held = _readOperations(_doc);
     for (final operation in _operations) {
       final now = _operationValues[operation]!;
       final was = held[operation];
       if (now.use != was?.use || now.fallback.join('\n') != (was?.fallback ?? const []).join('\n')) return true;
     }
-    final harnesses = config.assistHarnesses;
+    final harnesses = _readHarnesses(_doc);
     if (harnesses.length != _harnesses.length) return true;
     for (final row in _harnesses) {
       final was = harnesses[row.name];
       if (was == null || '${row.values}' != '$was') return true;
     }
-    final pool = config.assistPool;
+    final pool = _readPool(_doc);
     return _idle.text.trim() != '${pool.idleSeconds ?? ''}' || _max.text.trim() != '${pool.maxSessions ?? ''}';
   }
 
   bool get _changed => _kbChanged || _assistChanged || _providerChanged;
 
-  CanoaConfig _next() {
-    var next = _kbChanged ? config.withHostKb(_values) : config;
-    if (_assistChanged) {
-      next = next
-          .withAssistOperations(_operationValues)
-          .withAssistHarnesses({for (final row in _harnesses) row.name: row.values})
-          .withAssistPool(idleSeconds: int.tryParse(_idle.text.trim()), maxSessions: int.tryParse(_max.text.trim()));
+  List<Map<String, Object?>> _ops() {
+    final ops = <Map<String, Object?>>[];
+    if (_kbChanged) {
+      final values = _values;
+      final server = values['server']!;
+      final heldKb = _readKb(_doc);
+      for (final role in const ['embedder', 'ranker']) {
+        final model = values['${role}_model']!;
+        if (model.isEmpty) {
+          if (heldKb.containsKey('${role}_model') || heldKb.containsKey('${role}_use')) {
+            ops.add({'path': ['host', 'kb', role], 'value': null});
+          }
+          continue;
+        }
+        var use = values['${role}_use']!;
+        if (use.isEmpty) use = server.isEmpty ? 'default' : KnowledgeSearchPanel.knowledgeServer;
+        ops
+          ..add({'path': ['host', 'kb', role, 'use'], 'value': use})
+          ..add({'path': ['host', 'kb', role, 'model'], 'value': model});
+      }
+      final heldSdk = _doc['sdk'];
+      final heldServer = heldSdk is Map ? heldSdk[KnowledgeSearchPanel.knowledgeServer] : null;
+      if (server.isEmpty) {
+        if (heldServer != null) ops.add({'path': ['sdk', KnowledgeSearchPanel.knowledgeServer], 'value': null});
+      } else {
+        final kept = heldServer is Map ? Map<String, Object?>.of(heldServer.cast<String, Object?>()) : <String, Object?>{};
+        ops.add({
+          'path': ['sdk', KnowledgeSearchPanel.knowledgeServer],
+          'value': {
+            ...kept,
+            'provider': 'server',
+            'address': server,
+            'capabilities': kept['capabilities'] ?? const ['embed', 'chat'],
+          },
+        });
+      }
     }
-    if (_providerChanged) next = next.withHostKbProviderSeconds(int.tryParse(_providerSeconds.text.trim()));
-    return next;
+    if (_providerChanged) {
+      ops.add({'path': ['host', 'kb', 'provider_seconds'], 'value': int.tryParse(_providerSeconds.text.trim())});
+    }
+    if (_assistChanged) {
+      final heldOps = _readOperations(_doc);
+      final rawAssist = _doc['assist'];
+      for (final operation in _operations) {
+        final now = _operationValues[operation]!;
+        final was = heldOps[operation];
+        if (now.use == was?.use && now.fallback.join('\n') == (was?.fallback ?? const []).join('\n')) continue;
+        final rawEntry = rawAssist is Map && rawAssist[operation] is Map
+            ? Map<String, Object?>.of((rawAssist[operation] as Map).cast<String, Object?>())
+            : <String, Object?>{};
+        if (now.use == null) {
+          rawEntry.remove('use');
+        } else {
+          rawEntry['use'] = now.use;
+        }
+        if (now.fallback.isEmpty) {
+          rawEntry.remove('fallback');
+        } else {
+          rawEntry['fallback'] = [...now.fallback];
+        }
+        ops.add({'path': ['assist', operation], 'value': rawEntry.isEmpty ? null : rawEntry});
+      }
+      final heldHarnesses = _readHarnesses(_doc);
+      final rawHarnesses = _doc['assist_harness'];
+      final currentNames = {for (final row in _harnesses) row.name};
+      for (final gone in heldHarnesses.keys) {
+        if (!currentNames.contains(gone)) ops.add({'path': ['assist_harness', gone], 'value': null});
+      }
+      for (final row in _harnesses) {
+        final was = heldHarnesses[row.name];
+        if (was != null && '${row.values}' == '$was') continue;
+        final fields = rawHarnesses is Map && rawHarnesses[row.name] is Map
+            ? Map<String, Object?>.of((rawHarnesses[row.name] as Map).cast<String, Object?>())
+            : <String, Object?>{};
+        for (final field in KnowledgeSearchPanel.harnessKeys) {
+          final text = row.values[field] ?? '';
+          text.isEmpty ? fields.remove(field) : fields[field] = text;
+        }
+        ops.add({'path': ['assist_harness', row.name], 'value': fields});
+      }
+      final heldPool = _readPool(_doc);
+      final idle = int.tryParse(_idle.text.trim());
+      final max = int.tryParse(_max.text.trim());
+      if (idle != heldPool.idleSeconds || max != heldPool.maxSessions) {
+        final table = <String, Object?>{'idle_seconds': ?idle, 'max_sessions': ?max};
+        ops.add({'path': ['assist_pool'], 'value': table.isEmpty ? null : table});
+      }
+    }
+    return ops;
   }
 
   Future<void> _save() async {
+    final write = widget.host.changeConfig;
+    if (write == null) return;
     setState(() {
       busy = true;
       message = null;
     });
     try {
-      final changed = _next();
-      final problem = await widget.onSave(changed);
+      final ops = _ops();
+      final problem = await write(ops);
       if (!mounted) return;
       if (problem == null) {
-        // What the file holds now, which fills in the backend a role was left to choose.
-        final held = changed.hostKb;
-        for (final MapEntry(:key, :value) in _fields.entries) {
-          if (value.text.trim() != (held[key] ?? '')) value.text = held[key] ?? '';
-        }
+        final fresh = await widget.host.readConfig?.call();
+        if (!mounted) return;
+        setState(() {
+          if (fresh != null) _applyDoc(fresh);
+          saved = true;
+          message = context.t('kb.saved');
+        });
+        await widget.onSaved?.call();
+        unawaited(_load());
+      } else {
+        setState(() {
+          saved = false;
+          message = problem;
+        });
       }
-      setState(() {
-        if (problem == null) config = changed;
-        saved = problem == null;
-        message = problem ?? context.t('kb.saved');
-      });
-      if (problem == null) unawaited(_load());
     } on Object catch (error) {
       if (mounted) {
         setState(() {
@@ -320,9 +503,7 @@ class _KnowledgeSearchPanelState extends State<KnowledgeSearchPanel> {
   }
 
   Future<void> _loadModels(String role, List<String> ops, String id) async {
-    final host = widget.host;
-    if (host == null) return;
-    final offers = await host.offers(id);
+    final offers = await widget.host.offers(id);
     if (!mounted || offers == null) return;
     // A backend that ranks natively is asked for rerank models; one that only chats, for chat models.
     final operation = ops.map(offers.operation).whereType<KbOperation>().where((each) => each.offer(id) != null).firstOrNull;
@@ -334,7 +515,7 @@ class _KnowledgeSearchPanelState extends State<KnowledgeSearchPanel> {
     final held = _models[role];
     final models = held != null && held.$1 == current ? held.$2 : null;
     if (current.isEmpty || models == null) {
-      return current.isEmpty || widget.host == null
+      return current.isEmpty
           ? const SizedBox.shrink()
           : IconButton(
               key: Key('host-kb-${role}_model-load'),
@@ -375,9 +556,8 @@ class _KnowledgeSearchPanelState extends State<KnowledgeSearchPanel> {
   }
 
   Future<void> _test(String role, List<String> ops) async {
-    final host = widget.host;
     final model = _fields['${role}_model']!.text.trim();
-    if (host == null || model.isEmpty) return;
+    if (model.isEmpty) return;
     final use = _fields['${role}_use']!.text.trim();
     setState(() {
       _testing.add(role);
@@ -385,7 +565,7 @@ class _KnowledgeSearchPanelState extends State<KnowledgeSearchPanel> {
     });
     String said;
     try {
-      final answer = await host.test({'role': role, if (use.isNotEmpty) 'use': use, 'model': model});
+      final answer = await widget.host.test({'role': role, if (use.isNotEmpty) 'use': use, 'model': model});
       final ms = '${answer['ms'] ?? ''}';
       if (!mounted) return;
       if (answer['ok'] == true) {
@@ -410,7 +590,7 @@ class _KnowledgeSearchPanelState extends State<KnowledgeSearchPanel> {
   Widget _role(BuildContext context, String role, List<String> ops, {required String title, required String modelLabel}) {
     final text = Theme.of(context).textTheme;
     final where = _where(role, ops);
-    final testable = widget.host != null && _fields['${role}_model']!.text.trim().isNotEmpty;
+    final testable = _fields['${role}_model']!.text.trim().isNotEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -423,8 +603,7 @@ class _KnowledgeSearchPanelState extends State<KnowledgeSearchPanel> {
             padding: const EdgeInsets.only(bottom: 8),
             child: Text(where, key: Key('host-kb-${role}_where'), style: text.bodySmall),
           ),
-        if (widget.host != null)
-          Padding(
+        Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: Row(
               children: [
@@ -578,7 +757,7 @@ class _KnowledgeSearchPanelState extends State<KnowledgeSearchPanel> {
           Text(provider.title, style: text.bodyMedium),
           Text('$covers$from', style: text.bodySmall),
           if (provider.help != null) Text(provider.help!, style: text.bodySmall),
-          if (widget.host != null) _tryProvider(context, provider),
+          _tryProvider(context, provider),
         ],
       ),
     );
@@ -586,16 +765,15 @@ class _KnowledgeSearchPanelState extends State<KnowledgeSearchPanel> {
 
   /// Searches [provider] for a typed query through the host, as an agent's search would ask it, and shows what it found or why not.
   Future<void> _tryIt(KbProviderRow provider) async {
-    final host = widget.host;
     final query = _tryQuery[provider.id]?.text.trim() ?? '';
-    if (host == null || query.isEmpty) return;
+    if (query.isEmpty) return;
     setState(() {
       _trying.add(provider.id);
       _tryResult.remove(provider.id);
     });
     _Tried result;
     try {
-      final answer = await host.test({'role': 'provider', 'provider': provider.id, 'query': query});
+      final answer = await widget.host.test({'role': 'provider', 'provider': provider.id, 'query': query});
       result = answer['ok'] == true ? _Tried.found(answer) : _Tried.failed('${answer['why'] ?? ''}');
     } on Object catch (error) {
       result = _Tried.failed('$error');

@@ -1,12 +1,14 @@
 // Settings > Knowledge search, what the host offers: for each operation who can do it and in what order the host asks, the backend
 // and model of the matcher and the ranker picked from the offers (the models split by what they report), a choice tried with the
 // host, the agents on their own login and the warm sessions they keep, saved to canoa.cfg, in the person's language.
-import 'package:canoa/config/canoa_config.dart';
+import 'package:canoa/config/config_layers.dart' show decodeConfig;
 import 'package:canoa/desktop/kb_offers.dart';
 import 'package:canoa/desktop/knowledge_panel.dart';
 import 'package:canoa/l10n/app_text.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'knowledge_panel_test.dart' show applyConfigOps;
 
 KbOffers _offers({String? model}) => KbOffers.parse({
   'operations': [
@@ -57,11 +59,16 @@ KbOffers _offers({String? model}) => KbOffers.parse({
 })!;
 
 void main() {
-  final saved = <CanoaConfig>[];
+  late Map<String, Object?> doc;
   final tried = <Map<String, Object?>>[];
 
   KbHost host() => KbHost(
     offers: ([offer]) async => _offers(model: offer),
+    readConfig: () async => doc,
+    changeConfig: (ops) async {
+      doc = applyConfigOps(doc, ops);
+      return null;
+    },
     test: (params) async {
       tried.add(params);
       if (params['role'] == 'provider') {
@@ -81,8 +88,8 @@ void main() {
     },
   );
 
-  Future<void> show(WidgetTester tester, CanoaConfig config, {String? language}) async {
-    saved.clear();
+  Future<void> show(WidgetTester tester, String toml, {String? language}) async {
+    doc = decodeConfig(toml).data;
     tried.clear();
     await tester.binding.setSurfaceSize(const Size(900, 3000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -91,14 +98,7 @@ void main() {
         builder: (context, child) => AppTextHost(language: language, child: child!),
         home: Scaffold(
           body: SingleChildScrollView(
-            child: KnowledgeSearchPanel(
-              config: config,
-              host: host(),
-              onSave: (changed) async {
-                saved.add(changed);
-                return null;
-              },
-            ),
+            child: KnowledgeSearchPanel(host: host()),
           ),
         ),
       ),
@@ -110,7 +110,7 @@ void main() {
   String note(WidgetTester tester) => tester.widget<Text>(find.byKey(const Key('host-kb-note'))).data!;
 
   testWidgets('each operation lists who can do it, in the order the host would ask, and says when nothing can', (tester) async {
-    await show(tester, const CanoaConfig());
+    await show(tester, '');
     expect(find.byKey(const Key('assist-embed-offer-openai:work')), findsOneWidget);
     expect(find.byKey(const Key('assist-complete-offer-harness:claude')), findsOneWidget);
     expect(tester.widget<Text>(find.byKey(const Key('assist-embed-asked'))).data, contains('openai:work'));
@@ -119,7 +119,7 @@ void main() {
   });
 
   testWidgets('the knowledge providers the host loaded are listed with the overlays each is searched for', (tester) async {
-    await show(tester, const CanoaConfig());
+    await show(tester, '');
     expect(find.text('Knowledge providers'), findsOneWidget);
     expect(find.descendant(of: find.byKey(const Key('kb-provider-wiki')), matching: find.text('Team wiki')), findsOneWidget);
     expect(find.descendant(of: find.byKey(const Key('kb-provider-wiki')), matching: find.textContaining('apply: team')), findsOneWidget);
@@ -128,7 +128,7 @@ void main() {
   });
 
   testWidgets('a provider is tried with a query: its hits are shown with their reference and score, and an error in words', (tester) async {
-    await show(tester, const CanoaConfig());
+    await show(tester, '');
     expect(tester.widget<OutlinedButton>(find.byKey(const Key('kb-provider-wiki-try'))).onPressed, isNull, reason: 'nothing to search for yet');
     await tester.enterText(find.byKey(const Key('kb-provider-wiki-query')), 'deploy');
     await tester.pumpAndSettle();
@@ -152,7 +152,7 @@ void main() {
   });
 
   testWidgets('the wait for a provider is a setting, saved to [host.kb] provider_seconds, and 0 is refused', (tester) async {
-    await show(tester, CanoaConfig.parse('[host.kb]\nprovider_seconds = 30\n'));
+    await show(tester, '[host.kb]\nprovider_seconds = 30\n');
     expect(held(tester, 'provider_seconds'), '30');
     await tester.enterText(find.byKey(const Key('host-kb-provider_seconds')), '0');
     await tester.pumpAndSettle();
@@ -161,12 +161,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('host-kb-save')));
     await tester.pumpAndSettle();
-    expect(CanoaConfig.parse(saved.single.encode()).hostKbProviderSeconds, 5);
+    expect(((doc['host']! as Map)['kb']! as Map)['provider_seconds'], 5);
     await tester.enterText(find.byKey(const Key('host-kb-provider_seconds')), '');
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('host-kb-save')));
     await tester.pumpAndSettle();
-    expect(CanoaConfig.parse(saved.last.encode()).hostKbProviderSeconds, isNull);
+    expect(doc.containsKey('host'), isFalse);
   });
 
   testWidgets('a host that loaded no knowledge provider shows no section for them', (tester) async {
@@ -174,7 +174,7 @@ void main() {
   });
 
   testWidgets('a backend is picked from the offers, its models are split by what they report, and where the text goes is said', (tester) async {
-    await show(tester, const CanoaConfig());
+    await show(tester, '');
     await tester.tap(find.byKey(const Key('host-kb-embedder_use-pick')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('OpenAI, account work (openai:work)').last);
@@ -197,9 +197,7 @@ void main() {
   testWidgets('a choice is tried with the host, and what it said is shown', (tester) async {
     await show(
       tester,
-      CanoaConfig.parse(
-        '[host.kb.embedder]\nuse = "openai:work"\nmodel = "text-embedding-3-small"\n[host.kb.ranker]\nuse = "harness:claude"\nmodel = "haiku"\n',
-      ),
+      '[host.kb.embedder]\nuse = "openai:work"\nmodel = "text-embedding-3-small"\n[host.kb.ranker]\nuse = "harness:claude"\nmodel = "haiku"\n',
     );
     await tester.tap(find.byKey(const Key('host-kb-embedder_test')));
     await tester.pumpAndSettle();
@@ -214,7 +212,7 @@ void main() {
   });
 
   testWidgets('the first backend, the ones after it in their order, an agent on its login and the warm sessions reach canoa.cfg', (tester) async {
-    await show(tester, const CanoaConfig());
+    await show(tester, '');
     await tester.enterText(find.byKey(const Key('assist-complete-use')), 'openai:work');
     await tester.tap(find.byKey(const Key('assist-complete-fallback-add')));
     await tester.pumpAndSettle();
@@ -232,27 +230,25 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('host-kb-save')));
     await tester.pumpAndSettle();
-    final reread = CanoaConfig.parse(saved.single.encode());
-    expect(reread.assistOperations['complete']?.use, 'openai:work');
-    expect(reread.assistOperations['complete']?.fallback, ['harness:claude']);
-    expect(reread.assistHarnesses, {
+    expect((doc['assist']! as Map)['complete'], {'use': 'openai:work', 'fallback': ['harness:claude']});
+    expect(doc['assist_harness'], {
       'claude': {'source': 'Claude', 'model': 'haiku'},
     });
-    expect(reread.assistPool, (idleSeconds: 90, maxSessions: 1));
+    expect(doc['assist_pool'], {'idle_seconds': 90, 'max_sessions': 1});
     expect(note(tester), contains('Saved'));
   });
 
   testWidgets('a backend asked after another can be moved earlier', (tester) async {
-    await show(tester, CanoaConfig.parse('[assist.embed]\nuse = "a"\nfallback = ["b", "c"]\n'));
+    await show(tester, '[assist.embed]\nuse = "a"\nfallback = ["b", "c"]\n');
     await tester.tap(find.byKey(const Key('assist-embed-fallback-c-earlier')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('host-kb-save')));
     await tester.pumpAndSettle();
-    expect(CanoaConfig.parse(saved.last.encode()).assistOperations['embed']?.fallback, ['c', 'b']);
+    expect(((doc['assist']! as Map)['embed']! as Map)['fallback'], ['c', 'b']);
   });
 
   testWidgets('the words are the person\'s language', (tester) async {
-    await show(tester, const CanoaConfig(), language: 'es');
+    await show(tester, '', language: 'es');
     expect(find.text('Buscar por significado'), findsWidgets);
     expect(find.text('Agregar un backend de agente'), findsOneWidget);
     expect(find.text('Add a harness backend'), findsNothing);

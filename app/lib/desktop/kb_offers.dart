@@ -1,3 +1,4 @@
+import '../config/config_layers.dart' show mergeConfig;
 import '../desktop/control_client.dart';
 import '../desktop/host_control.dart';
 
@@ -193,15 +194,23 @@ final class KbOffers {
 
 List<String> _strings(Object? json) => [if (json is List) for (final each in json) if (each is String) each];
 
-/// What the page asks the host: [KbOffers] (with the models of [offer] when one is named) and a try of a choice.
+/// What the page asks the host: [KbOffers] (with the models of [offer] when one is named), a try of a choice, and reading/writing
+/// the knowledge and assist tables through `config/layers` and `config/change`.
 final class KbHost {
-  const KbHost({required this.offers, required this.test});
+  const KbHost({required this.offers, required this.test, this.readConfig, this.changeConfig});
 
   /// `kb/offers`: null when the host cannot answer (an older host, or a key without the accounts grant).
   final Future<KbOffers?> Function([String? offer]) offers;
 
   /// `kb/test`: `{ok, ms, ...}` or `{ok: false, why}`; throws only when the host cannot be asked at all.
   final Future<Map<String, Object?>> Function(Map<String, Object?> params) test;
+
+  /// `config/layers`, merged lowest-first, so the panel sees `[host.kb]`, `[sdk.knowledge]`, `[assist]`, `[assist_harness]` and
+  /// `[assist_pool]` as the host reads them; null when unavailable.
+  final Future<Map<String, Object?>?> Function()? readConfig;
+
+  /// `config/change` for the person's own layer; returns the host's refusal in words, or null once written.
+  final Future<String?> Function(List<Map<String, Object?>> ops)? changeConfig;
 
   /// The host's own channel.
   factory KbHost.over(HostControl control) => KbHost(
@@ -227,5 +236,43 @@ final class KbHost {
         return {'ok': false, 'why': error.message};
       }
     },
+    readConfig: () async {
+      try {
+        final client = await control.ready(wait: false);
+        final answer = await client.call('config/layers', const {});
+        final layers = answer is Map && answer['layers'] is List ? answer['layers'] as List : const [];
+        var merged = <String, dynamic>{};
+        for (final layer in layers.whereType<Map>()) {
+          if (_plainMap(layer['document']) case final doc?) merged = mergeConfig(merged, doc);
+        }
+        return merged;
+      } on Object {
+        return null;
+      }
+    },
+    changeConfig: (ops) async {
+      if (ops.isEmpty) return null;
+      try {
+        final client = await control.ready(wait: false);
+        await client.call('config/change', {'ops': ops});
+        return null;
+      } on ControlFailed catch (error) {
+        return error.message;
+      } on Object catch (error) {
+        return '$error';
+      }
+    },
   );
 }
+
+Map<String, dynamic>? _plainMap(Object? raw) => raw is Map
+    ? {
+        for (final MapEntry(:key, :value) in raw.entries) '$key': _plainValue(value),
+      }
+    : null;
+
+Object? _plainValue(Object? value) => switch (value) {
+  final Map<dynamic, dynamic> map => {for (final MapEntry(:key, :value) in map.entries) '$key': _plainValue(value)},
+  final List<dynamic> list => [for (final each in list) _plainValue(each)],
+  _ => value,
+};

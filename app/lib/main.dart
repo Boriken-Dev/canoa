@@ -963,10 +963,12 @@ class _CanoaAppState extends State<CanoaApp> {
       onStore: () => unawaited(_showLoadout()),
       browserAsksRunning: _browserAsksRunning,
     ),
-    const SizedBox(height: 24),
-    Text('Knowledge search', style: Theme.of(context).textTheme.titleMedium),
-    const SizedBox(height: 8),
-    KnowledgeSearchPanel(key: const Key('hosts-knowledge-panel'), config: config, onSave: _saveHosting, host: _control == null ? null : KbHost.over(_control!)),
+    if (_control case final control?) ...[
+      const SizedBox(height: 24),
+      Text('Knowledge search', style: Theme.of(context).textTheme.titleMedium),
+      const SizedBox(height: 8),
+      KnowledgeSearchPanel(key: const Key('hosts-knowledge-panel'), host: KbHost.over(control), onSaved: _extensionsSaved),
+    ],
   ]);
 
   /// Shows Settings, at [section] when one is named.

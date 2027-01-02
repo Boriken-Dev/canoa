@@ -109,70 +109,18 @@ connect_timeout = 12
     expect(() => CanoaConfig.parse('[overlays]\nmine = { dir = "mine", kb = "sometimes" }\n'), throwsFormatException);
   });
 
-  test('[host.kb] is read and set by its embedder, its ranker and the server the panel keeps, and the rest stays', () {
+  test('[host.kb], [sdk], [assist_harness] and [assist_pool] stay untouched when settings are saved', () {
     final config = CanoaConfig.parse(
-      '[host.kb]\nchunk_bytes = 512\n[host.kb.embedder]\nuse = "openai:work"\nmodel = "m"\ndimensions = 256\n'
+      '[host.kb]\nchunk_bytes = 512\n[host.kb.embedder]\nuse = "openai:work"\nmodel = "m"\n'
       '[sdk.other]\nprovider = "server"\naddress = "http://h"\n'
-      '[host.agents.a]\nprogram = "agent"\nlisten = "127.0.0.1:7000"\n',
+      '[assist_harness.claude]\nsource = "Claude"\n[assist_pool]\nidle_seconds = 90\n',
     );
-    expect(config.hostKb, {
-      'embedder_use': 'openai:work',
-      'embedder_model': 'm',
-    });
-    expect(const CanoaConfig().hostKb, isEmpty);
-
-    // A server and a ranker with no `use` of its own use the server; the embedder keeps its backend.
-    final changed = config.withHostKb({
-      'embedder_use': 'openai:work',
-      'embedder_model': 'm',
-      'ranker_model': 'q',
-      'server': 'http://127.0.0.1:60570',
-    });
-    final reread = CanoaConfig.parse(changed.encode());
-    expect(reread.hostKb, {
-      'embedder_use': 'openai:work',
-      'embedder_model': 'm',
-      'ranker_use': 'knowledge',
-      'ranker_model': 'q',
-      'server': 'http://127.0.0.1:60570',
-    });
-    expect(
-      ((reread.host!['kb']) as Map)['chunk_bytes'],
-      512,
-      reason: 'a key the app does not edit stays',
-    );
-    expect(
-      (((reread.host!['kb']) as Map)['embedder'] as Map)['dimensions'],
-      256,
-      reason: 'so does one of a role it edits',
-    );
-    expect(reread.hostEntries.single.name, 'a');
-    final sdk = reread.tables['sdk'] as Map;
-    expect(sdk['other'], isNotNull, reason: 'another offer stays');
-    expect((sdk['knowledge'] as Map)['capabilities'], ['embed', 'chat']);
-    expect((sdk['knowledge'] as Map)['provider'], 'server');
-
-    // A role with no model goes, with the server when none is named; a table with nothing left goes; so does a `[host]`.
-    final less = reread.withHostKb({
-      'embedder_use': 'openai:work',
-      'embedder_model': ' ',
-    });
-    expect(CanoaConfig.parse(less.encode()).hostKb, isEmpty);
-    expect(
-      (CanoaConfig.parse(less.encode()).tables['sdk'] as Map).containsKey(
-        'knowledge',
-      ),
-      isFalse,
-    );
-    final bare = CanoaConfig.parse('[host.kb.ranker]\nuse = "x"\nmodel = "q"\n')
-        .withHostKb(const {});
-    expect(bare.host, isNull);
-    expect(CanoaConfig.parse(bare.encode()).hostKb, isEmpty);
-    // With no `use` and no server, a role uses the operation's own choice.
-    expect(const CanoaConfig().withHostKb({'embedder_model': 'm'}).hostKb, {
-      'embedder_use': 'default',
-      'embedder_model': 'm',
-    });
+    final reread = CanoaConfig.parse(config.copyWith(startHidden: true).encode());
+    expect((reread.host!['kb'] as Map)['chunk_bytes'], 512);
+    expect(((reread.host!['kb'] as Map)['embedder'] as Map)['model'], 'm');
+    expect((reread.tables['sdk'] as Map)['other'], {'provider': 'server', 'address': 'http://h'});
+    expect((reread.tables['assist_harness'] as Map)['claude'], {'source': 'Claude'});
+    expect(reread.tables['assist_pool'], {'idle_seconds': 90});
   });
 
   test('a mode is chosen only where the file names one, and a saved file names no other', () {

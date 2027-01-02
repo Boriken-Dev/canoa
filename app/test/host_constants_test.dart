@@ -5,6 +5,7 @@
 import 'dart:io';
 
 import 'package:canoa/config/canoa_config.dart';
+import 'package:canoa/desktop/knowledge_panel.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 String _host(String file) =>
@@ -53,7 +54,7 @@ void main() {
         reason: role,
       );
     }
-    for (final key in CanoaConfig.hostKbKeys.where((key) => key != 'server')) {
+    for (final key in KnowledgeSearchPanel.kbKeys.where((key) => key != 'server')) {
       expect(
         ['embedder', 'ranker'].contains(key.split('_').first),
         isTrue,
@@ -83,7 +84,7 @@ void main() {
       };
     }
 
-    expect(fieldsOf('RawAssistHarness').containsAll(CanoaConfig.assistHarnessKeys), isTrue);
+    expect(fieldsOf('RawAssistHarness').containsAll(KnowledgeSearchPanel.harnessKeys), isTrue);
     expect(fieldsOf('RawAssistPool').containsAll(['idle_seconds', 'max_sessions']), isTrue);
     expect(fieldsOf('RawAssist').containsAll(['use', 'fallback']), isTrue);
   });
