@@ -588,10 +588,7 @@ impl delegate::Host for DelegationHost {
 
     fn note_limit(&self, member: &str, account: Option<&str>, hit: &coqui_acp_api::LimitHit) {
         if let Some(shared) = self.shared.upgrade() {
-            let until = crate::usage_splice::lapses_at(hit);
-            crate::run::readings::noting_hit(hit, || {
-                shared.control.note_role_limit(member, account, until);
-            });
+            shared.control.note_role_limit(member, account, hit);
         }
     }
 
@@ -617,12 +614,9 @@ impl delegate::Host for DelegationHost {
         hit: &coqui_acp_api::LimitHit,
     ) {
         if let Some(shared) = self.shared.upgrade() {
-            let until = crate::usage_splice::lapses_at(hit);
-            crate::run::readings::noting_hit(hit, || {
-                shared
-                    .control
-                    .note_source_limit((source, account), model, until);
-            });
+            shared
+                .control
+                .note_source_limit((source, account), model, hit);
         }
     }
 

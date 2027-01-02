@@ -40,7 +40,12 @@ impl Control {
     /// A task of a role ran out on `member`, on `account` when its agent named it: the pool leaves it out for the next session or
     /// task. With the home's seats the limit is kept for the login and the member's model, where every process of the home reads
     /// it; else this process remembers it.
-    pub(crate) fn note_role_limit(&self, member: &str, account: Option<&str>, until: Option<i64>) {
+    pub(crate) fn note_role_limit(
+        &self,
+        member: &str,
+        account: Option<&str>,
+        hit: &coqui_acp_api::LimitHit,
+    ) {
         let now = crate::usage_splice::unix_now();
         if let Some(book) = &self.seats
             && let Some(config) = self
@@ -48,22 +53,22 @@ impl Control {
                 .ok()
                 .and_then(|accounts| accounts.config().ok())
             && let Some((login, model)) = roles::login_of_member(&config, member, account)
-            && book.note_limit(&login, model.as_deref(), until)
+            && book.note_limit_hit(&login, model.as_deref(), hit)
         {
             return;
         }
         if let Some(hub) = &self.roles {
-            hub.note_limit(member, until, now);
+            hub.note_limit(member, crate::usage_splice::lapses_at(hit), now);
         }
     }
 
-    /// A task given to `source` by its name ran out on `model`, until `until` when the limit said when, on `account` when it named one: kept with the home's seats for
+    /// A task given to `source` by its name ran out on `model`, on `account` when it named one: kept with the home's seats for
     /// that login, so no role is given it meanwhile. Without them nothing is kept: no member's id names such a task.
     pub(crate) fn note_source_limit(
         &self,
         (source, account): (&str, Option<&str>),
         model: Option<&str>,
-        until: Option<i64>,
+        hit: &coqui_acp_api::LimitHit,
     ) {
         let Some(book) = &self.seats else { return };
         let Some(config) = self
@@ -75,7 +80,7 @@ impl Control {
         };
         let login = crate::run::seats::login_of(&config, source, account)
             .unwrap_or_else(|| crate::run::seats::agent_login(source));
-        book.note_limit(&login, model, until);
+        book.note_limit_hit(&login, model, hit);
     }
 
     /// A task ended well on `account` when its agent named it: given to `source` by its name on `model`, or by a role to `member`.

@@ -429,6 +429,7 @@ impl Readings {
     /// Keeps that a turn of `login` on `model` ran into a limit that lapses at `until`. Of two that are in force, the later
     /// `until` stands, since both hold; one that lapsed, or that a reading lifted since, is replaced. A limit that said no
     /// time (`None`) holds as [`untimed_until`] says.
+    /// A refusal for credit applies to the whole login, so it is kept without a model whatever the refused turn asked for.
     ///
     /// # Errors
     ///
@@ -438,33 +439,14 @@ impl Readings {
         runs: &Runs,
         (login, model): (&str, Option<&str>),
         until: Option<i64>,
+        note: LimitNote,
     ) -> Result<(), Error> {
-        self.note_limit_with(runs, (login, model), until, current_note())
-    }
-
-    /// As [`Self::note_limit`], carrying `note` (the limit's kind and service words). A credit refusal applies to the whole
-    /// login, so it is kept without a model name whatever model the refused turn asked for.
-    ///
-    /// # Errors
-    ///
-    /// The database refused.
-    pub(crate) fn note_limit_with(
-        &self,
-        runs: &Runs,
-        (login, model): (&str, Option<&str>),
-        until: Option<i64>,
-        note: Option<LimitNote>,
-    ) -> Result<(), Error> {
-        let is_credit = note.as_ref().is_some_and(LimitNote::is_credit);
-        let model = if is_credit {
+        let model = if note.is_credit() {
             ""
         } else {
             model.unwrap_or_default()
         };
-        let (kind, said) = match note {
-            Some(note) => (note.kind, note.said),
-            None => (None, None),
-        };
+        let LimitNote { kind, said } = note;
         Ok(runs.store().write(|tx| -> Result<(), coqui_db::Error> {
             let noted_at = tx.now()?;
             let last = self.last_in(tx, login)?;
@@ -797,9 +779,6 @@ std::thread_local! {
     /// The seats whose readings the usage reads of this thread go through, while [`through`] runs.
     static THROUGH: core::cell::RefCell<Option<std::sync::Arc<super::seats::SeatBook>>> =
         const { core::cell::RefCell::new(None) };
-    /// The refusal details (`kind`, `said`) attached to a [`Readings::note_limit`] call on this thread while [`noting_hit`] runs.
-    static LIMIT_NOTE: core::cell::RefCell<Option<LimitNote>> =
-        const { core::cell::RefCell::new(None) };
 }
 
 /// Puts back what [`THROUGH`] held, also when the work panics: the thread serves other requests after it.
@@ -809,25 +788,6 @@ impl Drop for Restore {
     fn drop(&mut self) {
         THROUGH.replace(self.0.take());
     }
-}
-
-/// Puts back what [`LIMIT_NOTE`] held, also when the work panics.
-struct RestoreNote(Option<LimitNote>);
-
-impl Drop for RestoreNote {
-    fn drop(&mut self) {
-        LIMIT_NOTE.replace(self.0.take());
-    }
-}
-
-/// Runs `work` with `hit`'s kind and cleaned words attached to any [`Readings::note_limit`] write made on this thread.
-pub(crate) fn noting_hit<T>(hit: &coqui_acp_api::LimitHit, work: impl FnOnce() -> T) -> T {
-    let _restore = RestoreNote(LIMIT_NOTE.replace(Some(LimitNote::from_hit(hit))));
-    work()
-}
-
-fn current_note() -> Option<LimitNote> {
-    LIMIT_NOTE.with(|note| note.borrow().clone())
 }
 
 /// Runs `work` with every usage reading it makes on this thread looked up in, and kept in, the readings of `book`'s home: a

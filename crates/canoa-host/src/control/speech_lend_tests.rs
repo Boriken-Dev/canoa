@@ -1570,15 +1570,17 @@ fn a_limit_on_one_account_of_a_pool_leaves_the_member_on_the_pool_s_other_accoun
             .map(|pick| pick.seat.id)
     };
     let until = Some(crate::usage_splice::unix_now() + 3600);
+    let mut hit = coqui_acp_api::LimitHit::new(crate::usage_splice::unix_now());
+    hit.resets_at = until;
     // The pool's second account served, so it is the one left out: the pool goes on with its first, and so does a member on it.
     // A task on it that ends well, by its role or by the agent's name, lifts it.
     for member in [Some("Claude/both///"), None] {
-        control.note_role_limit("Claude/both///", Some("plain"), until);
+        control.note_role_limit("Claude/both///", Some("plain"), &hit);
         control.lift_task_limit(member, ("Claude", Some("plain")), None);
         let now = crate::usage_splice::unix_now();
         assert_eq!(book.limited_until("plain", None, now), None, "{member:?}");
     }
-    control.note_role_limit("Claude/both///", Some("plain"), until);
+    control.note_role_limit("Claude/both///", Some("plain"), &hit);
     assert_eq!(picked().as_deref(), Ok("Claude/both///"));
     let now = crate::usage_splice::unix_now();
     assert_eq!(book.limited_until("moved", None, now), None);
@@ -1597,7 +1599,7 @@ fn a_limit_on_one_account_of_a_pool_leaves_the_member_on_the_pool_s_other_accoun
     // What the host's own listing read is kept for every process of the home.
     assert!(book.reading("moved").is_some());
     // With both accounts out, no member is left.
-    control.note_role_limit("Claude/both///", Some("moved"), until);
+    control.note_role_limit("Claude/both///", Some("moved"), &hit);
     assert!(matches!(
         picked(),
         Err(crate::delegate::role::NoPick::UsedUp(_))

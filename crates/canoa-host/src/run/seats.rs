@@ -336,7 +336,7 @@ impl SeatBook {
     /// logged, when the database refused. One that said no time holds longer each time it comes back.
     pub(crate) fn note_limit(&self, login: &str, model: Option<&str>, until: Option<i64>) -> bool {
         self.readings
-            .note_limit(&self.runs, (login, model), until)
+            .note_limit(&self.runs, (login, model), until, super::readings::LimitNote::default())
             .inspect_err(|error| tracing::warn!("a login's limit was not kept: {error}"))
             .is_ok()
     }
@@ -352,7 +352,7 @@ impl SeatBook {
         let until = crate::usage_splice::lapses_at(hit);
         let note = super::readings::LimitNote::from_hit(hit);
         self.readings
-            .note_limit_with(&self.runs, (login, model), until, Some(note))
+            .note_limit(&self.runs, (login, model), until, note)
             .inspect_err(|error| tracing::warn!("a login's limit was not kept: {error}"))
             .is_ok()
     }
@@ -435,7 +435,7 @@ impl SeatBook {
 
     /// When `login` was last refused a turn on `model`, while nothing since says that it has room: no reading, and no turn
     /// that ended well.
-    #[cfg_attr(not(test), allow(dead_code, reason = "used by seat unit tests"))]
+    #[cfg(test)]
     pub(crate) fn refused_at(&self, login: &str, model: Option<&str>, now: i64) -> Option<i64> {
         self.last_refusal(login, model, now)
             .map(|refusal| refusal.at)
