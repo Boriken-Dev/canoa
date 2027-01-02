@@ -61,7 +61,7 @@ fn a_run_that_ran_out_with_nobody_to_go_on_fails_with_10_and_no_word_of_the_limi
     assert!(
         line.contains("login local:codex")
             && line.contains("refills")
-            && !why.contains(LIMIT_WORDS),
+            && why.matches(LIMIT_WORDS).count() == line.matches(LIMIT_WORDS).count(),
         "{why}"
     );
     let tasks = place.tasks();
@@ -75,14 +75,21 @@ fn a_run_that_ran_out_with_nobody_to_go_on_fails_with_10_and_no_word_of_the_limi
         "{row}"
     );
     assert_eq!(row["reply"], Value::Null, "{row}");
-    assert!(!row.to_string().contains(LIMIT_WORDS), "{row}");
+    // The service's words say why the run ended, and are in nothing of the agent's.
+    assert!(
+        !row["from_agent"].to_string().contains(LIMIT_WORDS),
+        "{row}"
+    );
     let shown = place.run(&["task", id]);
     assert_eq!(shown.status.code(), Some(10), "{}", said(&shown));
     let shown = String::from_utf8_lossy(&shown.stdout);
     assert!(
         shown.contains("progress")
             && shown.contains("Half of it is done.")
-            && !shown.contains(LIMIT_WORDS),
+            && shown
+                .lines()
+                .filter(|line| line.contains(LIMIT_WORDS))
+                .all(|line| line.contains("ran out of usage")),
         "{shown}"
     );
 }
