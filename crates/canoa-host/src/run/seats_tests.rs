@@ -508,3 +508,79 @@ fn a_turn_that_ended_well_lifts_its_model_s_limit_and_a_lapsed_one_that_named_no
         Some(now + 3600)
     );
 }
+
+#[test]
+fn a_credit_refusal_holds_every_model_of_the_login_and_any_good_turn_lifts_it() {
+    let dir = super::super::tests::scratch("seats-credit");
+    let host = book(&dir, "host");
+    let runner = book(&dir, "runner");
+    let now = crate::usage_splice::unix_now();
+    // An older lapsed refusal on the login is replaced by the newer credit refusal, even when the
+    // new refusal came from a turn that named one specific model.
+    assert!(host.note_limit(LOGIN, None, Some(now - 60)));
+    let mut hit = coqui_acp_api::LimitHit::new(now).kind(coqui_acp_api::LimitKind::Credit);
+    hit.text = Some(
+        "Credit balance is too low · Add funds: https://console.example.com/settings/billing?org=7"
+            .to_owned(),
+    );
+    assert!(runner.note_limit_hit(LOGIN, Some("haiku"), &hit));
+
+    // Held for the login with no model named, and for any other model.
+    assert!(host.limited_until(LOGIN, None, now).is_some());
+    assert!(host.limited_until(LOGIN, Some("sonnet"), now).is_some());
+    let refusal = host
+        .last_refusal(LOGIN, Some("sonnet"), now)
+        .expect("refusal recorded");
+    assert!(refusal.is_credit(), "{refusal:?}");
+    assert!(
+        refusal
+            .said
+            .as_deref()
+            .is_some_and(|s| s.contains("Credit balance is too low") && !s.contains("org=7")),
+        "{refusal:?}"
+    );
+
+    // A turn that ends well on any model lifts the credit refusal immediately, even while it holds.
+    host.lift_limit(LOGIN, Some("sonnet"));
+    assert_eq!(host.limited_until(LOGIN, None, now), None);
+    assert_eq!(host.last_refusal(LOGIN, None, now), None);
+}
+
+#[test]
+fn roles_text_says_no_credit_left_and_keeps_service_words_short_when_lapsed() {
+    use super::super::standing::{MemberRow, Reading, RoleRow, roles_text};
+    let member = MemberRow {
+        id: "key////".to_owned(),
+        agent: "key".to_owned(),
+        account: None,
+        model: None,
+        priority: 0,
+        max_concurrent: None,
+        login: "key".to_owned(),
+        runs: Some(0),
+        serving: false,
+        why_not: None,
+        refused_at: Some(1_798_866_000),
+        refused_kind: Some("credit".to_owned()),
+        refused_said: Some(
+            "Credit balance is too low · Add funds: https://console.example.com/settings/billing"
+                .to_owned(),
+        ),
+        usage: Reading::default(),
+        models: None,
+    };
+    let lines = roles_text(&[RoleRow {
+        name: "executor".to_owned(),
+        strategy: "priority".to_owned(),
+        serving: None,
+        soonest: None,
+        members: vec![member],
+    }]);
+    let text = lines.join("\n");
+    assert!(text.contains("no credit left"), "{text}");
+    assert!(text.contains("Credit balance is too low"), "{text}");
+    assert!(
+        lines.iter().all(|line| line.chars().count() <= 100),
+        "{text}"
+    );
+}

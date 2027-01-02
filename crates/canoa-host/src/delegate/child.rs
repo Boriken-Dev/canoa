@@ -17,8 +17,7 @@ use coqui_a2a::error::A2aError;
 use coqui_a2a::model::{Artifact, Message, Part, Role, TaskState};
 use coqui_a2a::tasks::TaskStore;
 use coqui_acp_api::{
-    DEFAULT_LIMIT_PHRASES, FailureKind, LIMIT_META_KEY, LimitHit, LimitKind, Source, TurnFailure,
-    infer_limit, limit_kind_of,
+    FailureKind, LIMIT_META_KEY, LimitHit, LimitKind, Source, TurnFailure, limit_kind_of,
 };
 use coqui_acp_harness::acp::CHILD_META_KEY;
 use coqui_acp_history::{Body, Document};
@@ -1403,11 +1402,7 @@ fn run(job: Job) {
             && let Some(host) = engine.host()
         {
             let account = lock(&child.account).clone();
-            host.note_limit(
-                &run.seat.id,
-                account.as_deref(),
-                crate::usage_splice::lapses_at(hit),
-            );
+            host.note_limit(&run.seat.id, account.as_deref(), hit);
         }
         member = Some(run.seat.id.clone());
     } else if let Outcome::Limited { hit, .. } = &outcome
@@ -1419,10 +1414,10 @@ fn run(job: Job) {
             &child.source(),
             account.as_deref().or(choice.account.as_deref()),
             choice.model.as_deref(),
-            crate::usage_splice::lapses_at(hit),
+            hit,
         );
     }
-    if matches!(&outcome, Outcome::Reply { limit: None, .. })
+    if matches!(&outcome, Outcome::Reply { stop, limit: None, .. } if stop == "end_turn")
         && !elsewhere
         && let Some(host) = engine.host()
     {
@@ -1590,15 +1585,7 @@ impl RpcError {
 /// The limit `said` names that another member helps with, read by the role's phrases or the usual ones. A limit that follows the
 /// work (the conversation does not fit a context window) is not one.
 fn named_limit(said: &str, own: Option<&[String]>) -> Option<Box<LimitHit>> {
-    let own: Vec<&str> = own
-        .map(|phrases| phrases.iter().map(String::as_str).collect())
-        .unwrap_or_default();
-    let phrases: &[&str] = if own.is_empty() {
-        DEFAULT_LIMIT_PHRASES
-    } else {
-        &own
-    };
-    let mut hit = infer_limit(said, phrases)?;
+    let mut hit = crate::usage_splice::infer_limit_with(said, own)?;
     // The words carry no clock: a wait they name runs from now.
     hit.observed_at = crate::usage_splice::unix_now();
     (hit.continuable != Some(false) && hit.kind != Some(LimitKind::ContextWindow))
@@ -1800,10 +1787,10 @@ fn carry_over(
             .ok_or_else(|| unable("this host carries no histories"))?,
         opener: Arc::clone(host),
     };
-    let phrases: Vec<&str> = phrases.map_or_else(
-        || DEFAULT_LIMIT_PHRASES.to_vec(),
-        |phrases| phrases.iter().map(String::as_str).collect(),
-    );
+    let phrases: Vec<&str> = match phrases {
+        Some(phrases) => phrases.iter().map(String::as_str).collect(),
+        None => crate::usage_splice::default_limit_phrases(),
+    };
     let member = |seat: &super::role::Seat| {
         let mut member = RoleMember::default();
         member.agent.clone_from(&seat.agent);
@@ -1837,11 +1824,7 @@ fn again(
         // The next task of any role must not be given the member that just ran out.
         if let Some(host) = engine.host() {
             let account = lock(&child.account).clone();
-            host.note_limit(
-                &run.seat.id,
-                account.as_deref(),
-                crate::usage_splice::lapses_at(&hit),
-            );
+            host.note_limit(&run.seat.id, account.as_deref(), &hit);
         }
         // The agent that stopped is gone before the next starts.
         if let Some(link) = lock(&child.link).take() {
@@ -2835,9 +2818,19 @@ impl Work<'_> {
         };
         self.leave_open();
         if stop == "refusal"
-            && let Some(hit) = ending_limit(limit.clone(), self.said.last(), self.phrases)
+            && let Some(mut hit) = ending_limit(limit.clone(), self.said.last(), self.phrases)
         {
+            let inferred_line = (limit.is_none() && hit.source == Source::Inferred).then(|| {
+                self.said
+                    .last()
+                    .lines()
+                    .find(|line| named_limit(line, self.phrases).is_some())
+                    .map(str::to_owned)
+            });
             self.said.without(&hit, self.phrases);
+            if let Some(Some(line)) = inferred_line {
+                hit.text = Some(line);
+            }
             if hit.can_continue() {
                 let (text, _, all) = self.said.take();
                 return Ok(Outcome::Limited {
@@ -2960,11 +2953,28 @@ impl Work<'_> {
     /// turn failed says a limit too, so its words are searched for none, and what a policy stopped is never one.
     fn ended_by_error(&mut self, outcome: Outcome) -> Outcome {
         let hit = match &outcome {
-            Outcome::Failed(why) => named_limit(why, self.phrases),
+            Outcome::Failed(why) => {
+                let said = why.strip_prefix("session/prompt failed: ").unwrap_or(why);
+                named_limit(said, self.phrases).map(|mut hit| {
+                    hit.text = Some(said.to_owned());
+                    hit
+                })
+            }
             Outcome::TurnFailed { failure, reported }
                 if failure.kind != Some(FailureKind::Policy) =>
             {
-                reported.clone().filter(|hit| hit.can_continue())
+                reported
+                    .clone()
+                    .filter(|hit| hit.can_continue())
+                    .map(|mut hit| {
+                        if hit.observed_at == 0 {
+                            hit.observed_at = crate::usage_splice::unix_now();
+                        }
+                        if hit.text.is_none() && !failure.message.trim().is_empty() {
+                            hit.text = Some(failure.message.clone());
+                        }
+                        hit
+                    })
             }
             _ => None,
         };
@@ -3876,6 +3886,21 @@ mod tests {
                 }
                 _ => panic!("an unnamed error was not left as a failure"),
             }
+        }
+    }
+
+    #[test]
+    fn a_low_credit_balance_error_is_read_as_a_credit_limit() {
+        for words in [
+            "Credit balance is too low · Add funds: https://console.example.com/settings/billing?org=7",
+            "API error: insufficient credits to complete request",
+            "Request refused: insufficient balance",
+            "Account out of credit",
+        ] {
+            let hit = super::named_limit(words, None)
+                .unwrap_or_else(|| panic!("not read as a limit: {words}"));
+            assert_eq!(hit.kind, Some(LimitKind::Credit), "{words}: {hit:?}");
+            assert!(hit.can_continue(), "{words}: {hit:?}");
         }
     }
 }

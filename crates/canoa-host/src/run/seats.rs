@@ -341,8 +341,25 @@ impl SeatBook {
             .is_ok()
     }
 
-    /// A turn of `login` on `model` ended well with allowance left: the limit kept for the two, if one is, is over, and so is one
-    /// that named no model and has lapsed.
+    /// As [`Self::note_limit`], carrying the kind and cleaned service words of `hit`. A credit refusal applies to the whole
+    /// login regardless of `model`.
+    pub(crate) fn note_limit_hit(
+        &self,
+        login: &str,
+        model: Option<&str>,
+        hit: &coqui_acp_api::LimitHit,
+    ) -> bool {
+        let until = crate::usage_splice::lapses_at(hit);
+        let note = super::readings::LimitNote::from_hit(hit);
+        self.readings
+            .note_limit_with(&self.runs, (login, model), until, Some(note))
+            .inspect_err(|error| tracing::warn!("a login's limit was not kept: {error}"))
+            .is_ok()
+    }
+
+    /// A turn of `login` on `model` ended well with allowance left: the limit kept for the two, if one is, is over, and so is
+    /// any credit refusal on `login` (since a good turn proves the account has credit again) and any lapsed limit that named no
+    /// model.
     pub(crate) fn lift_limit(&self, login: &str, model: Option<&str>) {
         let now = crate::usage_splice::unix_now();
         // Turns end far more often than limits are kept: most need no write.
@@ -350,7 +367,9 @@ impl SeatBook {
             limits
                 .iter()
                 .filter(|limit| {
-                    limit.named() == model || (limit.named().is_none() && limit.until <= now)
+                    limit.named() == model
+                        || limit.is_credit()
+                        || (limit.named().is_none() && limit.until <= now)
                 })
                 .try_for_each(|limit| self.readings.lift_limit(&self.runs, (login, limit.named())))
         });
@@ -393,16 +412,33 @@ impl SeatBook {
             .max()
     }
 
-    /// When `login` was last refused a turn on `model`, while nothing since says that it has room: no reading, and no turn
-    /// that ended well.
-    pub(crate) fn refused_at(&self, login: &str, model: Option<&str>, now: i64) -> Option<i64> {
+    /// The last refusal of `login` on `model` while nothing since says that it has room: when it was noted, its kind and the
+    /// service's own words.
+    pub(crate) fn last_refusal(
+        &self,
+        login: &str,
+        model: Option<&str>,
+        now: i64,
+    ) -> Option<super::readings::Refusal> {
         let limits = self.readings.limits(&self.runs, login).unwrap_or_default();
         let last = self.reading(login);
         limits
-            .iter()
+            .into_iter()
             .filter(|limit| limit.unanswered(model, last.as_ref(), now))
-            .map(|limit| limit.noted_at.seconds())
-            .max()
+            .max_by_key(|limit| limit.noted_at)
+            .map(|limit| super::readings::Refusal {
+                at: limit.noted_at.seconds(),
+                kind: limit.kind,
+                said: limit.said,
+            })
+    }
+
+    /// When `login` was last refused a turn on `model`, while nothing since says that it has room: no reading, and no turn
+    /// that ended well.
+    #[cfg_attr(not(test), allow(dead_code, reason = "used by seat unit tests"))]
+    pub(crate) fn refused_at(&self, login: &str, model: Option<&str>, now: i64) -> Option<i64> {
+        self.last_refusal(login, model, now)
+            .map(|refusal| refusal.at)
     }
 
     /// Gives back the seat of `run`, if this process holds one.

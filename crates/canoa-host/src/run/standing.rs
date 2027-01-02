@@ -76,6 +76,12 @@ pub(crate) struct MemberRow {
     /// When its login was last refused a turn, in Unix seconds, while nothing since says that it has room.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) refused_at: Option<i64>,
+    /// What kind of limit refused it (`credit`, `rate_limit`, `usage_quota`, ...), when known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) refused_kind: Option<String>,
+    /// The service's own words for the refusal, kept short and without URL queries, when known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) refused_said: Option<String>,
     pub(crate) usage: Reading,
     /// The model families the member's account offers, when its usage was read.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -411,6 +417,7 @@ fn role_row(
             reasons, soonest, ..
         }) => (None, reasons.clone(), *soonest),
     };
+    let now = crate::usage_splice::unix_now();
     let members = role
         .members
         .iter()
@@ -418,14 +425,21 @@ fn role_row(
         .enumerate()
         .map(|(at, (member, login))| {
             let id = member.id();
-            let why_not = skipped
-                .iter()
-                .find(|each| each.member == id)
-                .map(|each| WhyNot {
+            let refusal =
+                book.and_then(|book| book.last_refusal(login, member.model.as_deref(), now));
+            let why_not = skipped.iter().find(|each| each.member == id).map(|each| {
+                let text = match (&each.reason, &refusal) {
+                    (Reason::Refused { .. }, Some(refusal)) if refusal.is_credit() => {
+                        credit_text(refusal.said.as_deref())
+                    }
+                    _ => each.reason.text(),
+                };
+                WhyNot {
                     kind: kind_of(&each.reason),
-                    text: each.reason.text(),
+                    text,
                     until: each.reason.until(),
-                });
+                }
+            });
             MemberRow {
                 serving: serving.as_deref() == Some(id.as_str()),
                 id,
@@ -440,13 +454,9 @@ fn role_row(
                     .and_then(|room| room.accounts.get(at))
                     .map(|each| each.active),
                 why_not,
-                refused_at: book.and_then(|book| {
-                    book.refused_at(
-                        login,
-                        member.model.as_deref(),
-                        crate::usage_splice::unix_now(),
-                    )
-                }),
+                refused_at: refusal.as_ref().map(|refusal| refusal.at),
+                refused_kind: refusal.as_ref().and_then(|refusal| refusal.kind.clone()),
+                refused_said: refusal.as_ref().and_then(|refusal| refusal.said.clone()),
                 usage: reading_of(book.and_then(|book| book.reading(login))),
                 models: None,
             }
@@ -611,6 +621,13 @@ fn runs_text(runs: Option<u32>, max: Option<u32>) -> String {
     }
 }
 
+fn credit_text(said: Option<&str>) -> String {
+    match said {
+        Some(said) if !said.is_empty() => format!("no credit left: {said}"),
+        _ => "no credit left".to_owned(),
+    }
+}
+
 /// The text `canoa roles` prints.
 pub(crate) fn roles_text(rows: &[RoleRow]) -> Vec<String> {
     let mut lines = Vec::new();
@@ -636,12 +653,25 @@ pub(crate) fn roles_text(rows: &[RoleRow]) -> Vec<String> {
             role.name, role.strategy
         )));
         for member in &role.members {
+            let credit = member.refused_kind.as_deref() == Some(super::readings::CREDIT_KIND);
             let state = match (&member.why_not, member.serving, member.refused_at) {
+                (_, true, Some(at)) if credit => {
+                    format!(
+                        "serving; no credit left {}, no word of room since",
+                        when(at)
+                    )
+                }
                 (_, true, Some(at)) => {
                     format!("serving; refused {}, no word of room since", when(at))
                 }
                 (_, true, None) => "serving".to_owned(),
                 (Some(why), ..) => why.text.clone(),
+                (None, false, Some(at)) if credit => {
+                    format!(
+                        "to be tried; no credit left {}, no word of room since",
+                        when(at)
+                    )
+                }
                 (None, false, Some(at)) => {
                     format!("to be tried; refused {}, no word of room since", when(at))
                 }
@@ -660,6 +690,12 @@ pub(crate) fn roles_text(rows: &[RoleRow]) -> Vec<String> {
             } else {
                 lines.push(fit(&named));
                 lines.push(fit(&format!("      {state}")));
+            }
+            if member.why_not.is_none()
+                && credit
+                && let Some(said) = &member.refused_said
+            {
+                lines.push(fit(&format!("      it said: {said}")));
             }
             lines.extend(reading_lines(&member.usage));
             if let Some(models) = &member.models {

@@ -13,7 +13,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
-use coqui_acp_api::{DEFAULT_LIMIT_PHRASES, LIMIT_META_KEY, LimitHit, LimitKind, infer_limit};
+use coqui_acp_api::{LIMIT_META_KEY, LimitHit, LimitKind};
 use coqui_acp_history::TurnRecord;
 use coqui_acp_pool::{AtTurn, HowEnded};
 use serde::Serialize;
@@ -171,22 +171,29 @@ impl Hub {
         hits.insert(member.to_owned(), hit);
     }
 
-    /// A session's turn on `member`, on the account whose usage is recorded under `account`, ran into a limit until `until`: kept with
-    /// the home's seats, for the login and the member's model, where every process of the home reads it and a later reading lifts
-    /// it; without them, or when they refuse, remembered here.
+    /// A session's turn on `member`, on the account whose usage is recorded under `account`, ran into a limit until `until`
+    /// (with `hit` when one was reported or inferred): kept with the home's seats, for the login and the member's model (or the
+    /// whole login for credit), where every process of the home reads it and a later reading lifts it; without them, or when they
+    /// refuse, remembered here.
     fn ran_out(
         &self,
         config: &Config,
         (member, account): (&str, Option<&str>),
         until: Option<i64>,
+        hit: Option<&LimitHit>,
         now: i64,
     ) {
         let account = account.and_then(|id| super::account_recorded_as(config, id));
         if let Some(book) = self.book.get()
             && let Some((login, model)) = super::login_of_member(config, member, account)
-            && book.note_limit(&login, model.as_deref(), until)
         {
-            return;
+            let kept = match hit {
+                Some(hit) => book.note_limit_hit(&login, model.as_deref(), hit),
+                None => book.note_limit(&login, model.as_deref(), until),
+            };
+            if kept {
+                return;
+            }
         }
         self.note_limit(member, until, now);
     }
@@ -357,10 +364,6 @@ impl Hub {
         let backing = self.backing.get()?;
         let config = backing.config().ok()?;
         let role = config.roles.get(&binding.role)?;
-        let phrases: Vec<&str> = config.limit_phrases.as_ref().map_or_else(
-            || DEFAULT_LIMIT_PHRASES.to_vec(),
-            |own| own.iter().map(String::as_str).collect(),
-        );
         let now = crate::usage_splice::unix_now();
         // What the agent said of the limit itself, when it said: it knows a limit no other member helps with (a session's budget)
         // and which of its messages are the limit's words.
@@ -373,7 +376,9 @@ impl Hub {
         let inferred = ended
             .failure
             .is_none()
-            .then(|| infer_limit(&ended.said, &phrases))
+            .then(|| {
+                crate::usage_splice::infer_limit_with(&ended.said, config.limit_phrases.as_deref())
+            })
             .flatten()
             .map(|mut hit| {
                 // The words carry no clock: a wait they name runs from now.
@@ -392,17 +397,20 @@ impl Hub {
         };
         let served = (binding.member.as_str(), ended.account.as_deref());
         // A session's budget or a full context window is the work's own limit: the login still serves other sessions.
-        let the_work_s = reported.as_ref().or(inferred.as_ref()).is_some_and(|hit| {
+        let active_hit = reported.as_ref().or(inferred.as_ref());
+        let the_work_s = active_hit.is_some_and(|hit| {
             hit.continuable == Some(false) || hit.kind == Some(LimitKind::ContextWindow)
         });
         match how {
             HowEnded::Limit { .. } if the_work_s => {}
             HowEnded::Limit { until } => {
                 // A session of another role, or a task, asking next must not be given a member that just ran out.
-                self.ran_out(&config, served, until, now);
+                self.ran_out(&config, served, until, active_hit, now);
             }
             // A turn that used the allowance up without a limit ending it holds the member the same way.
-            HowEnded::Finished if ended.exhausted => self.ran_out(&config, served, None, now),
+            HowEnded::Finished if ended.exhausted => {
+                self.ran_out(&config, served, None, None, now);
+            }
             // A turn that ended well with allowance left shows the member serves: a hold from earlier no longer stands.
             HowEnded::Finished => self.release(&config, served),
             _ => {}

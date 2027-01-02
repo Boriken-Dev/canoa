@@ -14,7 +14,7 @@ use coqui_acp_api::guatiao::{FromValue, Schema, Timestamp, ToValue};
 use coqui_acp_api::{Bucket, Coverage, Refill, UsageReport};
 use coqui_acp_pool::{Standing, Usage};
 use coqui_db::Value;
-use coqui_db::records::{Filter, Order, RecordSchema, RecordTx, Table};
+use coqui_db::records::{Filter, Order, RecordSchema, RecordTx, Step, Table};
 use sha2::{Digest as _, Sha256};
 
 use super::records::{Error, Runs};
@@ -26,9 +26,13 @@ pub(crate) const FRESH: Duration = Duration::from_secs(120);
 /// The schema's name and version.
 const SCHEMA: &str = "canoa_readings";
 const VERSION: i64 = 1;
-/// The limits' own schema.
+/// The limits' own schema. Version 2 adds `kind` and `said`.
 const LIMITS_SCHEMA: &str = "canoa_limits";
-const LIMITS_VERSION: i64 = 1;
+const LIMITS_VERSION: i64 = 2;
+/// The `kind` recorded for a prepaid credit or spending-cap refusal, which applies to the whole login.
+pub(crate) const CREDIT_KIND: &str = "credit";
+/// The most characters kept of the service's own words for a refusal.
+const REFUSAL_SAID_CHARS: usize = 120;
 const FAILURES_SCHEMA: &str = "canoa_reading_failures";
 /// The wait after a refusal for asking too often (429) that names no time.
 const RETRY_SECONDS: i64 = 30;
@@ -45,6 +49,22 @@ pub(crate) fn without_queries(said: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// The service's own words for a refusal, on one line, without URL queries or control characters, and kept short.
+pub(crate) fn short_said(said: &str) -> Option<String> {
+    let cleaned = super::said::shown(&without_queries(said));
+    let cleaned = cleaned.trim();
+    if cleaned.is_empty() {
+        return None;
+    }
+    if cleaned.chars().count() <= REFUSAL_SAID_CHARS {
+        Some(cleaned.to_owned())
+    } else {
+        let mut cut: String = cleaned.chars().take(REFUSAL_SAID_CHARS - 1).collect();
+        cut.push('…');
+        Some(cut)
+    }
 }
 
 /// Why a reading failed, in the provider's own words where it gave any.
@@ -125,23 +145,71 @@ pub(crate) struct Read {
     pub(crate) made: bool,
 }
 
+/// What a login's last unanswered refusal says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Refusal {
+    /// When it was noted, in Unix seconds.
+    pub(crate) at: i64,
+    /// What kind of limit refused it (`credit`, `rate_limit`, `usage_quota`, ...), when known.
+    pub(crate) kind: Option<String>,
+    /// The service's own words, kept short and without URL queries, when known.
+    pub(crate) said: Option<String>,
+}
+
+impl Refusal {
+    /// Whether the refusal was for exhausted prepaid credit.
+    pub(crate) fn is_credit(&self) -> bool {
+        self.kind.as_deref() == Some(CREDIT_KIND)
+    }
+}
+
+/// What a limit hit carries beside its end time when noted in `login_limits`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct LimitNote {
+    pub(crate) kind: Option<String>,
+    pub(crate) said: Option<String>,
+}
+
+impl LimitNote {
+    /// Reads the kind and cleaned service words from `hit`.
+    pub(crate) fn from_hit(hit: &coqui_acp_api::LimitHit) -> Self {
+        Self {
+            kind: hit.kind.clone().map(String::from),
+            said: hit.text.as_deref().and_then(short_said),
+        }
+    }
+
+    pub(crate) fn is_credit(&self) -> bool {
+        self.kind.as_deref() == Some(CREDIT_KIND)
+    }
+}
+
 /// The limit a login's turn on one model ran into.
 #[derive(ToValue, FromValue, Schema, Clone, Debug, PartialEq)]
 #[map(crate = ::coqui_acp_api::guatiao)]
 pub(crate) struct Limit {
     pub(crate) login: String,
-    /// The model the turn was asked for, as canoa.cfg names it; empty when it named none.
+    /// The model the turn was asked for, as canoa.cfg names it; empty when it named none or applies to the whole login.
     pub(crate) model: String,
     /// The Unix second it lapses at.
     pub(crate) until: i64,
     /// When it was noted, by the database's clock: a reading made after it that shows room lifts it.
     pub(crate) noted_at: Timestamp,
+    /// What kind of limit refused it (`credit`, `rate_limit`, `usage_quota`, ...), when known.
+    pub(crate) kind: Option<String>,
+    /// The service's own words, kept short and without URL queries, when known.
+    pub(crate) said: Option<String>,
 }
 
 impl Limit {
     /// The model it names, when it names one.
     pub(crate) fn named(&self) -> Option<&str> {
         (!self.model.is_empty()).then_some(self.model.as_str())
+    }
+
+    /// Whether this refusal was for exhausted prepaid credit.
+    pub(crate) fn is_credit(&self) -> bool {
+        self.kind.as_deref() == Some(CREDIT_KIND)
     }
 
     /// Whether it holds a turn on `model` at `now`, given the login's last reading. A limit whose turn named no model may be any
@@ -152,7 +220,7 @@ impl Limit {
 
     /// Whether it is about `model` and no reading made since shows room for that model, lapsed or not.
     pub(crate) fn unanswered(&self, model: Option<&str>, last: Option<&Last>, now: i64) -> bool {
-        (self.model.is_empty() || model == Some(self.model.as_str()))
+        (self.model.is_empty() || self.is_credit() || model == Some(self.model.as_str()))
             && !last.is_some_and(|last| {
                 last.read_at > self.noted_at
                     && last
@@ -325,6 +393,8 @@ impl Readings {
         let limits = Table::new::<Limit>("login_limits").key(&["login", "model"]);
         let limits_schema = RecordSchema::builder(LIMITS_SCHEMA, LIMITS_VERSION)
             .table(&limits)
+            .step(2, Step::add_column("login_limits", "kind"))
+            .step(2, Step::add_column("login_limits", "said"))
             .build()?;
         let failures = Table::new::<FailedRead>("reading_failures").key(&["login"]);
         let warned = Table::new::<Warned>("reading_warnings").key(&["login", "reason"]);
@@ -369,7 +439,32 @@ impl Readings {
         (login, model): (&str, Option<&str>),
         until: Option<i64>,
     ) -> Result<(), Error> {
-        let model = model.unwrap_or_default();
+        self.note_limit_with(runs, (login, model), until, current_note())
+    }
+
+    /// As [`Self::note_limit`], carrying `note` (the limit's kind and service words). A credit refusal applies to the whole
+    /// login, so it is kept without a model name whatever model the refused turn asked for.
+    ///
+    /// # Errors
+    ///
+    /// The database refused.
+    pub(crate) fn note_limit_with(
+        &self,
+        runs: &Runs,
+        (login, model): (&str, Option<&str>),
+        until: Option<i64>,
+        note: Option<LimitNote>,
+    ) -> Result<(), Error> {
+        let is_credit = note.as_ref().is_some_and(LimitNote::is_credit);
+        let model = if is_credit {
+            ""
+        } else {
+            model.unwrap_or_default()
+        };
+        let (kind, said) = match note {
+            Some(note) => (note.kind, note.said),
+            None => (None, None),
+        };
         Ok(runs.store().write(|tx| -> Result<(), coqui_db::Error> {
             let noted_at = tx.now()?;
             let last = self.last_in(tx, login)?;
@@ -378,16 +473,25 @@ impl Readings {
                 .get(&self.limits, &[Value::from(login), Value::from(model)])?
                 .map(|had| had.row)
                 .filter(|had| had.unanswered(had.named(), last.as_ref(), now));
-            let until = match until {
-                Some(until) => had
-                    .filter(|had| had.until > now)
-                    .map_or(until, |had| until.max(had.until)),
+            let (until, noted_at) = match until {
+                Some(until) => (
+                    had.filter(|had| had.until > now)
+                        .map_or(until, |had| until.max(had.until)),
+                    noted_at,
+                ),
                 None => {
-                    let had = had.map(|had| (had.noted_at.seconds(), had.until));
-                    let Some(until) = untimed_until(had, now) else {
+                    let had_pair = had.as_ref().map(|had| (had.noted_at.seconds(), had.until));
+                    if let Some(until) = untimed_until(had_pair, now) {
+                        (until, noted_at)
+                    } else if let Some(had) = had
+                        && ((kind.is_some() && had.kind != kind)
+                            || (said.is_some() && had.said != said))
+                    {
+                        // The existing untimed hold stays in force without extending its backoff; enrich its details.
+                        (had.until, had.noted_at)
+                    } else {
                         return Ok(());
-                    };
-                    until
+                    }
                 }
             };
             tx.put(
@@ -397,6 +501,8 @@ impl Readings {
                     model: model.to_owned(),
                     until,
                     noted_at,
+                    kind: kind.clone(),
+                    said: said.clone(),
                 },
             )?;
             Ok(())
@@ -691,6 +797,9 @@ std::thread_local! {
     /// The seats whose readings the usage reads of this thread go through, while [`through`] runs.
     static THROUGH: core::cell::RefCell<Option<std::sync::Arc<super::seats::SeatBook>>> =
         const { core::cell::RefCell::new(None) };
+    /// The refusal details (`kind`, `said`) attached to a [`Readings::note_limit`] call on this thread while [`noting_hit`] runs.
+    static LIMIT_NOTE: core::cell::RefCell<Option<LimitNote>> =
+        const { core::cell::RefCell::new(None) };
 }
 
 /// Puts back what [`THROUGH`] held, also when the work panics: the thread serves other requests after it.
@@ -700,6 +809,25 @@ impl Drop for Restore {
     fn drop(&mut self) {
         THROUGH.replace(self.0.take());
     }
+}
+
+/// Puts back what [`LIMIT_NOTE`] held, also when the work panics.
+struct RestoreNote(Option<LimitNote>);
+
+impl Drop for RestoreNote {
+    fn drop(&mut self) {
+        LIMIT_NOTE.replace(self.0.take());
+    }
+}
+
+/// Runs `work` with `hit`'s kind and cleaned words attached to any [`Readings::note_limit`] write made on this thread.
+pub(crate) fn noting_hit<T>(hit: &coqui_acp_api::LimitHit, work: impl FnOnce() -> T) -> T {
+    let _restore = RestoreNote(LIMIT_NOTE.replace(Some(LimitNote::from_hit(hit))));
+    work()
+}
+
+fn current_note() -> Option<LimitNote> {
+    LIMIT_NOTE.with(|note| note.borrow().clone())
 }
 
 /// Runs `work` with every usage reading it makes on this thread looked up in, and kept in, the readings of `book`'s home: a

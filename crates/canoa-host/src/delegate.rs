@@ -229,8 +229,8 @@ pub(crate) trait Host: Send + Sync {
     }
 
     /// `member` of a role ran out of usage in a task that ran on `account` (of a pool, the one that served; `None` when the agent
-    /// named none), until `until` when the limit said when: no task or session of a role is given it meanwhile.
-    fn note_limit(&self, _member: &str, _account: Option<&str>, _until: Option<i64>) {}
+    /// named none), with `hit`: no task or session of a role is given it meanwhile.
+    fn note_limit(&self, _member: &str, _account: Option<&str>, _hit: &coqui_acp_api::LimitHit) {}
 
     /// As [`Self::note_limit`], for a task given to `source` by its name, on `model` when it asked for one.
     fn note_source_limit(
@@ -238,7 +238,7 @@ pub(crate) trait Host: Send + Sync {
         _source: &str,
         _account: Option<&str>,
         _model: Option<&str>,
-        _until: Option<i64>,
+        _hit: &coqui_acp_api::LimitHit,
     ) {
     }
 

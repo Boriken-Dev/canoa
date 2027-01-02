@@ -2774,6 +2774,8 @@ mod tests {
             model: String::new(),
             until: now + 900,
             noted_at: at(now - 10),
+            kind: None,
+            said: None,
         }];
         assert_eq!(
             login_used_up(Some(&ran_out(None)), ended_ms, None, &guessed, None, now),

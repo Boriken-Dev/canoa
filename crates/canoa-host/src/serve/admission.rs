@@ -586,9 +586,12 @@ impl delegate::Host for DelegationHost {
             .delegation_seat(source, account)
     }
 
-    fn note_limit(&self, member: &str, account: Option<&str>, until: Option<i64>) {
+    fn note_limit(&self, member: &str, account: Option<&str>, hit: &coqui_acp_api::LimitHit) {
         if let Some(shared) = self.shared.upgrade() {
-            shared.control.note_role_limit(member, account, until);
+            let until = crate::usage_splice::lapses_at(hit);
+            crate::run::readings::noting_hit(hit, || {
+                shared.control.note_role_limit(member, account, until);
+            });
         }
     }
 
@@ -611,12 +614,15 @@ impl delegate::Host for DelegationHost {
         source: &str,
         account: Option<&str>,
         model: Option<&str>,
-        until: Option<i64>,
+        hit: &coqui_acp_api::LimitHit,
     ) {
         if let Some(shared) = self.shared.upgrade() {
-            shared
-                .control
-                .note_source_limit((source, account), model, until);
+            let until = crate::usage_splice::lapses_at(hit);
+            crate::run::readings::noting_hit(hit, || {
+                shared
+                    .control
+                    .note_source_limit((source, account), model, until);
+            });
         }
     }
 

@@ -221,6 +221,8 @@ fn a_roles_listing_names_each_members_families_within_its_width() {
         serving: true,
         why_not: None,
         refused_at: None,
+        refused_kind: None,
+        refused_said: None,
         usage: Reading::default(),
         models: Some(crate::control::typed_wire::Typed(AccountModels {
             families,

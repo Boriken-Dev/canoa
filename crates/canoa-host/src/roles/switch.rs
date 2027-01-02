@@ -14,7 +14,7 @@ use std::cell::RefCell;
 use std::sync::Arc;
 use std::time::Duration;
 
-use coqui_acp_api::{DEFAULT_LIMIT_PHRASES, LimitHit};
+use coqui_acp_api::LimitHit;
 use coqui_acp_history::{Body, Document, Line, LossReport, Stop, StopReason, TurnRecord};
 use coqui_acp_pool::{
     AtTurn, Carried, Carry, Cleaning, Ended, Member, Pool, Resume, Started, Starter, Switchboard,
@@ -512,10 +512,10 @@ impl Switch<'_> {
         let gather = Gather::new(self.config, self.accounts, self.endpoints, config)
             .limited_by(self.limits.clone())
             .watched_by(self.hub.clone());
-        let phrases: Vec<&str> = self.config.limit_phrases.as_ref().map_or_else(
-            || DEFAULT_LIMIT_PHRASES.to_vec(),
-            |own| own.iter().map(String::as_str).collect(),
-        );
+        let phrases: Vec<&str> = match &self.config.limit_phrases {
+            Some(own) => own.iter().map(String::as_str).collect(),
+            None => crate::usage_splice::default_limit_phrases(),
+        };
         let mover = Mover::new(self.hands, end.cwd, &phrases)
             .holding(self.hold)
             .landing(self.landed)

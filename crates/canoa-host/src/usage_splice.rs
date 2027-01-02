@@ -126,6 +126,40 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Extra default limit phrases covering exhausted prepaid credit and spending caps across
+/// providers, beyond `coqui_acp_api::DEFAULT_LIMIT_PHRASES`.
+const EXTRA_LIMIT_PHRASES: &[&str] = &[
+    "credit balance",
+    "insufficient credit",
+    "insufficient balance",
+    "out of credit",
+    "balance is too low",
+    "billing hard limit",
+    "spending limit",
+    "spend limit",
+];
+
+/// The limit phrases used when canoa.cfg sets none of its own: `coqui_acp_api::DEFAULT_LIMIT_PHRASES`
+/// plus prepaid credit and spending-cap phrases.
+pub(crate) fn default_limit_phrases() -> Vec<&'static str> {
+    DEFAULT_LIMIT_PHRASES
+        .iter()
+        .copied()
+        .chain(EXTRA_LIMIT_PHRASES.iter().copied())
+        .collect()
+}
+
+/// Reads `text` as a limit refusal using `own` phrases when non-empty, else [`default_limit_phrases`].
+pub(crate) fn infer_limit_with(text: &str, own: Option<&[String]>) -> Option<LimitHit> {
+    match own {
+        Some(phrases) if !phrases.is_empty() => {
+            let phrases: Vec<&str> = phrases.iter().map(String::as_str).collect();
+            infer_limit(text, &phrases)
+        }
+        _ => infer_limit(text, &default_limit_phrases()),
+    }
+}
+
 /// When `hit` stops holding, in Unix seconds; `None` when only a good turn ends it.
 pub(crate) fn lapses_at(hit: &LimitHit) -> Option<i64> {
     hit.resets_at.or_else(|| {
@@ -231,7 +265,7 @@ impl Inference {
     /// Reads `text` from a failed turn; `true` when the report changed.
     pub(crate) fn observe(&self, text: &str, now: i64) -> bool {
         let found = match &self.phrases {
-            None => infer_limit(text, DEFAULT_LIMIT_PHRASES),
+            None => infer_limit(text, &default_limit_phrases()),
             Some(phrases) => {
                 let phrases: Vec<&str> = phrases.iter().map(String::as_str).collect();
                 infer_limit(text, &phrases)

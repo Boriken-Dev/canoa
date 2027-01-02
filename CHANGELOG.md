@@ -824,6 +824,7 @@ The terminal chat prints plain lines when you pass `--plain`, when TERM is dumb,
 ### Fixed
 - **Long code lines and addresses in terminal chat copy without added line breaks.** Finished code blocks and single words wider than the window are handed to the terminal whole while finished prose still wraps at spaces, keeping span styles, list and quote indents, and the same breaks as while streaming.
 - **Pasting an image with Ctrl+V in the web app attaches it to the message.** The message box no longer consumes the paste key before the browser fires its paste event, in the page and in a conversation's own window, and unnamed clipboard images get numbered `Pasted image` names as on the desktop.
+- **A credit or usage refusal on a named agent is kept for its account, and `canoa roles` says when no credit is left.** A run started with `--agent` now records a low-credit refusal for the account across models and lifts it when a later turn ends well; `canoa roles` reports "no credit left" with the service's shortened words rather than only "refused".
 - **The Office add-in loads on a computer without Visual C++'s runtime library.** The DLL carries it, and needs only what Windows has.
 - **More than a few chats with one agent can be open at once.** An entry serves 64 connections where it served 4 when `max_peers` is not set, a question about worktrees no longer uses one of them, and past the limit the chat says so instead of losing its connection.
 - A secret that could not be kept names the vault that refused it, and the reason is said in your language.

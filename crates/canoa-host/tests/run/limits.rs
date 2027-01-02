@@ -171,6 +171,85 @@ fn a_login_that_ran_out_in_one_run_is_not_picked_by_the_next() {
     );
 }
 
+/// A scripted agent `ana` and a role `r` of it whose one member is `member` (`agent = "ana"` and what more it names).
+fn ana_and_a_role(member: &str) -> String {
+    format!(
+        "[host.agents.ana]\nprogram = {}\nargs = [\"--scripted\", \"--modes=default,bypassPermissions\"]\nlisten = \"127.0.0.1:0\"\n\n\
+         [host.roles.r]\nmembers = [{{ agent = \"ana\"{member} }}]\n",
+        quoted(&example("stdio_agent", false).to_string_lossy())
+    )
+}
+
+/// `canoa run --agent ana --model fast` of `brief`, with no role; what it printed.
+fn run_on_ana(place: &Place, brief: &str) -> Output {
+    let file = place
+        .scratch
+        .0
+        .join(format!("brief-{}.txt", super::nanos()));
+    std::fs::write(&file, brief).expect("written");
+    let work = place.work();
+    place.run(&[
+        "run",
+        "--agent",
+        "ana",
+        "--model",
+        "fast",
+        "--cwd",
+        work.to_str().expect("text"),
+        "--brief",
+        file.to_str().expect("text"),
+    ])
+}
+
+/// What the service said when the balance of the account was used up.
+const NO_CREDIT: &str =
+    "Credit balance is too low · Add funds: https://console.example.com/settings/billing?org=7";
+
+/// A run given to an agent by its name, with a model of its own, is refused for credit: the refusal is kept for the agent's
+/// login whatever model a role's member names, and `roles` says it was for credit in the service's words.
+#[test]
+fn a_refusal_for_credit_in_a_run_of_an_agent_by_its_name_is_kept_for_its_login() {
+    let place = Place::new(&ana_and_a_role(""));
+    let began = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("after 1970")
+        .as_secs();
+    let refused = run_on_ana(&place, &format!("fail {NO_CREDIT}"));
+    assert_ne!(refused.status.code(), Some(0), "{}", said(&refused));
+    let member = place.role()["members"][0].clone();
+    let at = member["refused_at"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("the refusal was not kept: {member}"));
+    assert!(at + 5 >= began, "an older refusal is shown: {member}");
+    assert_eq!(member["refused_kind"], "credit", "{member}");
+    assert!(!member["serving"].as_bool().unwrap_or(true), "{member}");
+    let shown = place.run(&["roles", "r"]);
+    let text = String::from_utf8_lossy(&shown.stdout);
+    assert!(text.contains("no credit left"), "{text}");
+    assert!(text.contains("Credit balance is too low"), "{text}");
+    assert!(!text.contains("org=7"), "{text}");
+}
+
+/// A turn that ends well on an agent given a run by its name is a word of room for its login, as one of a role's is.
+#[test]
+fn a_run_of_an_agent_by_its_name_that_ends_well_lifts_what_refused_its_login() {
+    for refusal in [
+        format!("fail {NO_CREDIT}"),
+        "fail usage limit reached".to_owned(),
+    ] {
+        let place = Place::new(&ana_and_a_role(", model = \"fast\""));
+        let refused = run_on_ana(&place, &refusal);
+        assert_ne!(refused.status.code(), Some(0), "{}", said(&refused));
+        let member = place.role()["members"][0].clone();
+        assert!(member["refused_at"].is_u64(), "{refusal}: {member}");
+        let well = run_on_ana(&place, "Say hello");
+        assert_eq!(well.status.code(), Some(0), "{refusal}: {}", said(&well));
+        let member = place.role()["members"][0].clone();
+        assert!(member["refused_at"].is_null(), "{refusal}: {member}");
+        assert!(member["why_not"].is_null(), "{refusal}: {member}");
+    }
+}
+
 /// A role that keeps a run where it started still has the limit kept for the runs after it.
 #[test]
 fn a_limit_of_a_run_that_is_not_moved_is_kept_too() {
