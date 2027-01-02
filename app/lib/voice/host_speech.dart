@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import '../config/canoa_config.dart' show defaultVoiceBackend;
 import '../desktop/control_client.dart';
+import '../desktop/kb_offers.dart' show KbOffers;
 import '../l10n/app_text.dart';
 import '../desktop/host_control.dart';
 import '../desktop/host_grants.dart';
@@ -240,6 +241,34 @@ final class HostSpeechCatalog extends ChangeNotifier {
   List<SpeechOffer> _offers = const [];
   String? _problem;
   bool _loaded = false;
+  bool _assistTranscribes = false;
+  bool _assistSpeaks = false;
+  bool _assistLoaded = false;
+
+  /// Whether `[assist.transcribe] use` is set on the host, as last learned from `kb/offers`.
+  bool get assistTranscribes => _assistTranscribes;
+
+  /// Whether `[assist.speak] use` is set on the host, as last learned from `kb/offers`.
+  bool get assistSpeaks => _assistSpeaks;
+
+  /// Notes what `[assist.transcribe]` and `[assist.speak]` hold from a `kb/offers` answer.
+  void noteAssistOffers(KbOffers offers) {
+    _assistTranscribes = offers.operation('transcribe')?.use != null;
+    _assistSpeaks = offers.operation('speak')?.use != null;
+    _assistLoaded = true;
+  }
+
+  /// Reads `[assist.transcribe]` and `[assist.speak]` from `kb/offers`, once (or again with [force]).
+  Future<void> refreshAssist({bool force = false}) async {
+    if (_assistLoaded && !force) return;
+    try {
+      final offers = KbOffers.parse(await call('kb/offers', const {}, within: wait));
+      if (offers != null) noteAssistOffers(offers);
+    } on SpeechFailure {
+      // A host without `kb/offers` or a key without `accounts` leaves both off.
+    }
+    _assistLoaded = true;
+  }
 
   List<SpeechKind> get types => _types;
   List<HostSpeechProvider> get providers => _providers;

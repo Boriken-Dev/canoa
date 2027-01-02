@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../desktop/kb_offers.dart';
 import '../l10n/app_text.dart';
-import '../settings/settings_controller.dart';
 import '../settings/settings_row.dart';
 import 'host_speech.dart';
 import 'pcm_player.dart';
@@ -20,15 +19,13 @@ const assistRecordRate = 16000;
 const assistVoiceOperations = ['transcribe', 'speak'];
 
 /// Settings > Voice, the host's half: who turns a whole recording into text and a whole text into sound when the host is asked for
-/// either (`assist/transcribe`, `assist/speak`). Each operation has the backend asked first and the ones after it, the way the
-/// knowledge operations do, written to `[assist.transcribe]` and `[assist.speak]`; what is offered comes from `kb/offers`. A Try
-/// speaks a short text, or transcribes a short recording, through the host exactly as another caller's request would be answered.
+/// either (`assist/transcribe`, `assist/speak`). Each operation has the backend asked first and the ones after it, read from
+/// `kb/offers` and written to `[assist.transcribe]` and `[assist.speak]` through `config/change`. A Try speaks a short text, or
+/// transcribes a short recording, through the host exactly as another caller's request would be answered.
 class AssistVoiceGroup extends StatefulWidget {
-  const AssistVoiceGroup({super.key, required this.controller, required this.host, this.player});
+  const AssistVoiceGroup({super.key, required this.host, this.player});
 
-  final SettingsController controller;
-
-  /// The host's channel: `kb/offers`, `assist/transcribe`, `assist/speak`, and the recorder the host catalog holds.
+  /// The host's channel: `kb/offers`, `config/change`, `assist/transcribe`, `assist/speak`, and the recorder the host catalog holds.
   final HostSpeechCatalog host;
 
   /// Plays what `assist/speak` answers; null where this build has no way to, which the Try says.
@@ -41,6 +38,7 @@ class AssistVoiceGroup extends StatefulWidget {
 class _AssistVoiceGroupState extends State<AssistVoiceGroup> {
   KbOffers? _offers;
   String? _why;
+  String? _saveError;
 
   late final _sayText = TextEditingController(text: '');
   bool _saying = false;
@@ -72,6 +70,7 @@ class _AssistVoiceGroupState extends State<AssistVoiceGroup> {
     try {
       final answer = await widget.host.call('kb/offers', const {}, within: const Duration(minutes: 1));
       final offers = KbOffers.parse(answer);
+      if (offers != null) widget.host.noteAssistOffers(offers);
       if (!mounted) return;
       setState(() {
         _offers = offers;
@@ -82,11 +81,31 @@ class _AssistVoiceGroupState extends State<AssistVoiceGroup> {
     }
   }
 
-  ({String? use, List<String> fallback}) _held(String operation) =>
-      widget.controller.config.assistOperations[operation] ?? (use: null, fallback: const <String>[]);
+  ({String? use, List<String> fallback}) _held(String operation) {
+    final op = _offers?.operation(operation);
+    return (use: op?.use, fallback: op?.fallback ?? const <String>[]);
+  }
 
   void _set(String operation, ({String? use, List<String> fallback}) value) {
-    unawaited(widget.controller.change((c) => c.withAssistOperations({operation: value})).then((_) => _load()));
+    unawaited(_write(operation, value));
+  }
+
+  Future<void> _write(String operation, ({String? use, List<String> fallback}) value) async {
+    final table = <String, Object?>{
+      if (value.use != null) 'use': value.use,
+      if (value.fallback.isNotEmpty) 'fallback': value.fallback,
+    };
+    try {
+      await widget.host.call('config/change', {
+        'ops': [
+          {'path': ['assist', operation], 'value': table.isEmpty ? null : table},
+        ],
+      });
+      if (mounted && _saveError != null) setState(() => _saveError = null);
+      await _load();
+    } on SpeechFailure catch (failure) {
+      if (mounted) setState(() => _saveError = failure.message);
+    }
   }
 
   String _label(KbOffer offer) => '${offer.title} (${offer.id})';
@@ -395,29 +414,31 @@ class _AssistVoiceGroupState extends State<AssistVoiceGroup> {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: widget.controller,
-    builder: (context, _) => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SettingsGroup(
-          title: context.t('voice.assist.title'),
-          children: [
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      SettingsGroup(
+        title: context.t('voice.assist.title'),
+        children: [
+          SettingsRow(
+            key: const Key('voice-assist-intro'),
+            title: context.t('voice.assist.intro_title'),
+            description: context.t('voice.assist.intro'),
+          ),
+          if (_why != null)
             SettingsRow(
-              key: const Key('voice-assist-intro'),
-              title: context.t('voice.assist.intro_title'),
-              description: context.t('voice.assist.intro'),
+              key: const Key('voice-assist-unread'),
+              title: context.t('voice.assist.unread', {'why': _why!}),
+              child: true,
             ),
-            if (_why != null)
-              SettingsRow(
-                key: const Key('voice-assist-unread'),
-                title: context.t('voice.assist.unread', {'why': _why!}),
-                child: true,
-              ),
-          ],
-        ),
-        if (_why == null) for (final operation in assistVoiceOperations) _operation(context, operation),
-      ],
-    ),
+          if (_saveError != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Text(_saveError!, key: const Key('voice-assist-save-error'), style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            ),
+        ],
+      ),
+      if (_why == null) for (final operation in assistVoiceOperations) _operation(context, operation),
+    ],
   );
 }

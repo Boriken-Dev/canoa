@@ -140,11 +140,19 @@ void main() {
       });
 
       testWidgets('Voice with the host\'s choices: who turns speech into text and reads aloud, the order, and a Try of each', (tester) async {
-        final catalog = HostSpeechCatalog(HostControl.dialing(() async => AssistVoiceHost()));
+        final catalog = HostSpeechCatalog(
+          HostControl.dialing(
+            () async => AssistVoiceHost(
+              speakUse: 'say:piper',
+              speakFallback: const ['openai:work', 'say:system'],
+              transcribeUse: 'speech:whisper',
+            ),
+          ),
+        );
         await tester.runAsync(catalog.refresh);
         await openSettings(
           tester,
-          config: CanoaConfig.parse('$_config\n[assist.speak]\nuse = "say:piper"\nfallback = ["openai:work", "say:system"]\n[assist.transcribe]\nuse = "speech:whisper"\n'),
+          config: CanoaConfig.parse(_config),
           size: label == 'desktop' ? const Size(1280, 1500) : const Size(390, 2200),
           section: 'voice',
           hostSpeech: catalog,

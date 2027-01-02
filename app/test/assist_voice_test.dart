@@ -51,7 +51,6 @@ Future<void> settle(WidgetTester tester) async {
 
 Future<({SettingsHarness harness, AssistVoiceHost host, FakePlayer player, _Microphone microphone})> open(
   WidgetTester tester, {
-  String config = '',
   AssistVoiceHost? host,
   String? language,
 }) async {
@@ -62,7 +61,7 @@ Future<({SettingsHarness harness, AssistVoiceHost host, FakePlayer player, _Micr
   await tester.runAsync(catalog.refresh);
   final harness = await openSettings(
     tester,
-    config: CanoaConfig.parse(config),
+    config: const CanoaConfig(),
     section: 'voice',
     hostSpeech: catalog,
     pcmPlayer: player,
@@ -77,7 +76,11 @@ void main() {
   testWidgets('the rows show what [assist.speak] and [assist.transcribe] hold, with the order the host would ask in', (tester) async {
     await open(
       tester,
-      config: '[assist.speak]\nuse = "openai:work"\nfallback = ["say:piper", "say:system"]\n[assist.transcribe]\nuse = "speech:whisper"\n',
+      host: AssistVoiceHost(
+        speakUse: 'openai:work',
+        speakFallback: const ['say:piper', 'say:system'],
+        transcribeUse: 'speech:whisper',
+      ),
     );
     expect(find.text('Turn speech into text'), findsOneWidget);
     expect(find.text('Read text aloud'), findsOneWidget);
@@ -89,27 +92,33 @@ void main() {
   });
 
   testWidgets('choosing a backend writes `use`, and Automatic takes it out again', (tester) async {
-    final rig = await open(tester, config: '[assist.speak]\nuse = "say:piper"\n');
+    final rig = await open(tester, host: AssistVoiceHost(speakUse: 'say:piper'));
     await choose(tester, 'voice-assist-speak-use', 'OpenAI, account work (openai:work)');
-    expect(rig.harness.last.assistOperations['speak']?.use, 'openai:work');
-    expect(rig.harness.last.encode(), contains("use = 'openai:work'"));
+    await settle(tester);
+    expect(rig.host.speakUse, 'openai:work');
+    expect(rig.host.asked['config/change']!.last['ops'], [
+      {'path': ['assist', 'speak'], 'value': {'use': 'openai:work'}},
+    ]);
     await choose(tester, 'voice-assist-speak-use', 'Automatic');
-    expect(rig.harness.last.assistOperations['speak'], isNull, reason: 'a table with no `use` and no `fallback` goes');
-    expect(rig.harness.last.encode(), isNot(contains('[assist.speak]')));
+    await settle(tester);
+    expect(rig.host.speakUse, isNull, reason: 'a table with no `use` and no `fallback` goes');
+    expect(rig.host.asked['config/change']!.last['ops'], [
+      {'path': ['assist', 'speak'], 'value': null},
+    ]);
     // The host is asked what it would ask now, since the file changed.
     expect(rig.host.asked['kb/offers']!.length, greaterThan(1));
   });
 
   testWidgets('a fallback is added, put earlier and removed, in the order written', (tester) async {
-    final rig = await open(tester, config: '[assist.transcribe]\nuse = "speech:whisper"\n');
+    final rig = await open(tester, host: AssistVoiceHost(transcribeUse: 'speech:whisper'));
     await tester.tap(find.byKey(const Key('voice-assist-transcribe-fallback-add')));
     await tester.pumpAndSettle();
     // The menu lists the one other backend; the one asked first is only the dropdown's own value.
     expect(find.text('whisper.cpp (speech:whisper)'), findsOneWidget, reason: 'the one asked first is not offered again');
     await tester.tap(find.text('OpenAI, account work (openai:work)').last);
     await settle(tester);
-    expect(rig.harness.last.assistOperations['transcribe']?.fallback, ['openai:work']);
-    expect(rig.harness.last.assistOperations['transcribe']?.use, 'speech:whisper');
+    expect(rig.host.transcribeFallback, ['openai:work']);
+    expect(rig.host.transcribeUse, 'speech:whisper');
 
     await tester.tap(find.byKey(const Key('voice-assist-speak-fallback-add')));
     await tester.pumpAndSettle();
@@ -119,15 +128,15 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('OpenAI, account work (openai:work)').last);
     await settle(tester);
-    expect(rig.harness.last.assistOperations['speak']?.fallback, ['say:piper', 'openai:work']);
+    expect(rig.host.speakFallback, ['say:piper', 'openai:work']);
 
     await tester.tap(find.byKey(const Key('voice-assist-speak-fallback-openai:work-earlier')));
     await settle(tester);
-    expect(rig.harness.last.assistOperations['speak']?.fallback, ['openai:work', 'say:piper']);
+    expect(rig.host.speakFallback, ['openai:work', 'say:piper']);
 
     tester.widget<InputChip>(find.byKey(const Key('voice-assist-speak-fallback-openai:work'))).onDeleted!();
     await settle(tester);
-    expect(rig.harness.last.assistOperations['speak']?.fallback, ['say:piper']);
+    expect(rig.host.speakFallback, ['say:piper']);
   });
 
   testWidgets('Try reading aloud sends the typed text to assist/speak and plays the sound it answers with', (tester) async {

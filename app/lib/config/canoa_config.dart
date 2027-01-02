@@ -520,34 +520,6 @@ final class CanoaConfig {
     return _withTable('overlays', raw, overlays: overlays);
   }
 
-  /// `[assist.OPERATION]`: for each operation (`complete`, `embed`, `rerank`) the backend the host asks first (`use`) and the ones it
-  /// asks after it (`fallback`), in order.
-  Map<String, ({String? use, List<String> fallback})> get assistOperations {
-    final table = tables['assist'];
-    return {
-      if (table is Map)
-        for (final MapEntry(:key, :value) in table.entries)
-          if (value is Map)
-            '$key': (
-              use: value['use'] is String ? value['use'] as String : null,
-              fallback: [if (value['fallback'] is List) for (final each in value['fallback'] as List) if (each is String) each],
-            ),
-    };
-  }
-
-  /// This configuration with `[assist.OPERATION]` as [operations] says; an operation that names no backend and no fallback goes.
-  CanoaConfig withAssistOperations(Map<String, ({String? use, List<String> fallback})> operations) {
-    final raw = _deepCopy((tables['assist'] as Map?) ?? const {});
-    for (final MapEntry(:key, :value) in operations.entries) {
-      final held = raw[key] is Map ? Map<String, dynamic>.of((raw[key] as Map).cast<String, dynamic>()) : <String, dynamic>{};
-      final use = value.use?.trim() ?? '';
-      use.isEmpty ? held.remove('use') : held['use'] = use;
-      value.fallback.isEmpty ? held.remove('fallback') : held['fallback'] = [...value.fallback];
-      held.isEmpty ? raw.remove(key) : raw[key] = held;
-    }
-    return _withTable('assist', raw);
-  }
-
   /// This configuration with the option values [options] for the overlay [name], or none when [options] is empty. A string
   /// entry `NAME = "source"` becomes `{ source }` to carry them.
   CanoaConfig withOverlayOptions(String name, Map<String, Object?> options) {

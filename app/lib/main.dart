@@ -2062,9 +2062,11 @@ class _CanoaAppState extends State<CanoaApp> {
   /// not asked, and a host that was down is asked again.
   Future<void> _speechReady() async {
     final catalog = _hostSpeech, grants = _grants;
-    if (catalog == null || (catalog.loaded && catalog.problem == null)) return;
+    if (catalog == null) return;
+    await catalog.refreshAssist();
     // `assist/transcribe` needs none of the providers listed.
-    if (config.assistOperations['transcribe']?.use != null) return;
+    if (catalog.assistTranscribes) return;
+    if (catalog.loaded && catalog.problem == null) return;
     if (_speech.any((each) => each.id == config.voice.backend)) return;
     if (grants != null && !grants.known) await grants.refresh();
     if (grants == null || grants.may(HostGrants.voice)) await catalog.refresh();
@@ -2100,9 +2102,10 @@ class _CanoaAppState extends State<CanoaApp> {
     final speak = config.voice.speak;
     // Settings > Voice names a backend for `speak`: the host's `assist/speak` reads aloud, unless the person chose a voice of this
     // app or page.
-    final assist = _hostSpeech?.assistOutput;
-    if (assist != null && config.assistOperations['speak']?.use != null && (speak.output == null || speak.output!.startsWith('host:'))) {
-      return (output: assist, choices: const SpeakChoices());
+    final catalog = _hostSpeech;
+    if (catalog != null && (speak.output == null || speak.output!.startsWith('host:'))) {
+      await catalog.refreshAssist();
+      if (catalog.assistSpeaks) return (output: catalog.assistOutput, choices: const SpeakChoices());
     }
     await _voiceOutputs.ready();
     final output = _voiceOutputs.resolve(speak.output);
@@ -2147,7 +2150,7 @@ class _CanoaAppState extends State<CanoaApp> {
       _speech,
       _hostSpeech?.backends ?? const [],
       // Settings > Voice names a backend for `transcribe`: the host's `assist/transcribe` serves the dictation.
-      assist: config.assistOperations['transcribe']?.use == null ? null : _hostSpeech?.assistBackend,
+      assist: (_hostSpeech?.assistTranscribes ?? false) ? _hostSpeech?.assistBackend : null,
     ),
     voice: () => config.voice,
     // Where the audio goes is told once per service, and kept.

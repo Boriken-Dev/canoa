@@ -6,14 +6,21 @@ import 'dart:convert';
 import 'package:canoa/desktop/host_tool.dart';
 
 /// The operations `kb/offers` lists for the voice page: speech to text and reading aloud, each with what offers it.
-Map<String, Object?> assistVoiceOffers({List<String> askedSpeak = const ['say:piper'], List<String> askedTranscribe = const ['speech:whisper']}) => {
+Map<String, Object?> assistVoiceOffers({
+  List<String> askedSpeak = const ['say:piper'],
+  List<String> askedTranscribe = const ['speech:whisper'],
+  String? speakUse,
+  List<String> speakFallback = const [],
+  String? transcribeUse,
+  List<String> transcribeFallback = const [],
+}) => {
   'operations': [
     {
       'id': 'transcribe',
       'title': 'Turn speech into text',
       'capability': 'speech_to_text',
-      'use': null,
-      'fallback': <String>[],
+      'use': transcribeUse,
+      'fallback': transcribeFallback,
       'asked': askedTranscribe,
       'offers': [
         {'id': 'speech:whisper', 'title': 'whisper.cpp', 'kind': 'server', 'location': 'The audio stays on this host.'},
@@ -24,8 +31,8 @@ Map<String, Object?> assistVoiceOffers({List<String> askedSpeak = const ['say:pi
       'id': 'speak',
       'title': 'Read text aloud',
       'capability': 'text_to_speech',
-      'use': null,
-      'fallback': <String>[],
+      'use': speakUse,
+      'fallback': speakFallback,
       'asked': askedSpeak,
       'offers': [
         {'id': 'say:piper', 'title': 'Piper', 'kind': 'server', 'location': 'The text stays on this host.'},
@@ -40,11 +47,25 @@ Map<String, Object?> assistVoiceOffers({List<String> askedSpeak = const ['say:pi
 };
 
 final class AssistVoiceHost implements HostLink {
-  AssistVoiceHost({this.speakFails, this.transcribeFails, this.offers = true, this.encoding = 'pcm_s16le'});
+  AssistVoiceHost({
+    this.speakFails,
+    this.transcribeFails,
+    this.offers = true,
+    this.encoding = 'pcm_s16le',
+    this.speakUse,
+    List<String> speakFallback = const [],
+    this.transcribeUse,
+    List<String> transcribeFallback = const [],
+  }) : speakFallback = [...speakFallback],
+       transcribeFallback = [...transcribeFallback];
 
   /// A refusal `assist/speak` answers with, when set.
   String? speakFails;
   String? transcribeFails;
+
+  /// Current `[assist.speak]` and `[assist.transcribe]` choices on this stand-in host, updated by `config/change`.
+  String? speakUse, transcribeUse;
+  List<String> speakFallback, transcribeFallback;
 
   /// Whether `kb/offers` is answered.
   final bool offers;
@@ -73,10 +94,32 @@ final class AssistVoiceHost implements HostLink {
     switch (method) {
       case 'kb/offers':
         if (offers) {
-          result = assistVoiceOffers();
+          result = assistVoiceOffers(
+            speakUse: speakUse,
+            speakFallback: speakFallback,
+            transcribeUse: transcribeUse,
+            transcribeFallback: transcribeFallback,
+          );
         } else {
           refusal = 'This key has no accounts grant';
         }
+      case 'config/change':
+        for (final op in (params['ops'] as List<Object?>? ?? const []).whereType<Map>()) {
+          final path = (op['path'] as List<Object?>? ?? const []).map((each) => '$each').toList();
+          if (path.length == 2 && path[0] == 'assist') {
+            final value = op['value'];
+            final use = value is Map && value['use'] is String ? value['use'] as String : null;
+            final fallback = value is Map && value['fallback'] is List ? [for (final each in value['fallback'] as List) '$each'] : <String>[];
+            if (path[1] == 'speak') {
+              speakUse = use;
+              speakFallback = fallback;
+            } else if (path[1] == 'transcribe') {
+              transcribeUse = use;
+              transcribeFallback = fallback;
+            }
+          }
+        }
+        result = {'revision': 'r1', 'restart': true};
       case 'speech/providers':
         result = {'types': <Object?>[], 'providers': <Object?>[]};
       case 'speech/offers':

@@ -78,7 +78,7 @@ class _VoiceSectionState extends State<VoiceSection> {
       onChosen: (id) => _set((v) => v.copyWith(backend: id, clearModel: true, clearLanguage: true, clearDevice: true)),
     ),
     HostProvidersGroup(catalog: host),
-    AssistVoiceGroup(controller: widget.controller, host: host, player: widget.player),
+    AssistVoiceGroup(host: host, player: widget.player),
   ]);
 
   Future<_Choices> _load(SpeechBackend backend) async =>
