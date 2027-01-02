@@ -1786,11 +1786,16 @@ fn usage_report_in(
         built,
     } = through(config, (name, account), store, endpoints, in_folder)?;
     let harness = harness.as_str();
+    // The harness's reader tells of the harness's own login, so the account of a maker no harness owns is not read with it.
+    let own_login = account.owner.is_some()
+        || crate::accounts::matching::Catalogs::new(config)
+            .made(&account.kind)
+            .is_none_or(|(made, _)| made.harness.is_some());
     // Every way of reading asks as the account leaves the host: its provider, a reader of the stored login, and a program
     // started to be read.
     crate::network::routes::on_account(&account.id, |way| {
         let report = limits::read(&built, name, account)?;
-        if report.supported {
+        if report.supported || !own_login {
             return Ok(UsageRead {
                 report,
                 account: None,

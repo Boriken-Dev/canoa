@@ -364,4 +364,24 @@ fn antigravity_usage_read_without_session_starts_nothing_and_says_when_no_one_is
         !marker.exists(),
         "the program was started to read the account"
     );
+
+    // A Gemini key that Antigravity runs on is not its own login, so nothing is said of that login under the key's name.
+    let key = crate::config::AccountConfig {
+        owner: None,
+        id: "id-key".to_owned(),
+        kind: "gemini-api-key".to_owned(),
+        ..crate::config::AccountConfig::local("antigravity")
+    };
+    let why = match crate::options::usage_report_for(
+        &cfg,
+        ("key", &key),
+        &store,
+        &Endpoints::default(),
+    ) {
+        Ok(read) => read.report.unsupported_because.unwrap_or_default(),
+        Err(why) => why,
+    };
+    assert!(!why.is_empty(), "a key has no usage to read");
+    assert_ne!(why, NOT_SIGNED_IN);
+    assert!(!marker.exists(), "the program was started for the key");
 }

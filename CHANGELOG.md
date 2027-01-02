@@ -15,6 +15,7 @@ The terminal chat prints plain lines when you pass `--plain`, when TERM is dumb,
 
 ### Added
 
+- **Antigravity runs on a Gemini API key.** A Gemini key account can be chosen for Antigravity too, beside its Google sign-in, which is left as it is: the key's sessions have an Antigravity folder of their own, so the settings of your `~/.gemini` do not apply to them. A key that is refused ends the turn as a failure, not as a reply.
 - **A Gemini API key is an account of its own.** Add it under Accounts or with `canoa accounts add`, and Pi, OpenCode and any other program that takes the Gemini API can run on it, with the models the key can use.
 - **Copy the last reply from terminal chat.** `/copy` copies the agent's last reply as Markdown to the clipboard through OSC 52 (working over SSH and tmux) and `/copy code` copies its last code block; plain mode says it needs a terminal.
 - **Check usage, accounts and roles in terminal chat.** `/usage` shows each account's limits with bars, local refill times and key spending, `/accounts` lists account state and switches the current conversation's account where allowed, `/roles` inspects members and starts conversations on a role, role moves and questions show inline, and the status line warns when the tightest limit runs low.

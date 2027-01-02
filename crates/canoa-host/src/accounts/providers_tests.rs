@@ -182,7 +182,7 @@ fn a_gemini_key_is_made_by_gemini_and_fits_the_programs_that_take_its_api() {
     let info = catalogs.kind(&account).expect("its kind");
     assert_eq!(info.provides, ["gemini-api"]);
     let fits = fitting(&catalogs, &account, &info);
-    for harness in ["pi", "opencode"] {
+    for harness in ["antigravity", "pi", "opencode"] {
         assert!(fits.iter().any(|each| each == harness), "{fits:?}");
     }
     for harness in ["claude", "codex"] {
