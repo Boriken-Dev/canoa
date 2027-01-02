@@ -336,7 +336,12 @@ impl SeatBook {
     /// logged, when the database refused. One that said no time holds longer each time it comes back.
     pub(crate) fn note_limit(&self, login: &str, model: Option<&str>, until: Option<i64>) -> bool {
         self.readings
-            .note_limit(&self.runs, (login, model), until, super::readings::LimitNote::default())
+            .note_limit(
+                &self.runs,
+                (login, model),
+                until,
+                super::readings::LimitNote::default(),
+            )
             .inspect_err(|error| tracing::warn!("a login's limit was not kept: {error}"))
             .is_ok()
     }
