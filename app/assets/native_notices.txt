@@ -542,6 +542,7 @@ coqui-acp-claude
 coqui-acp-codex
 coqui-acp-env
 coqui-acp-gateway
+coqui-acp-gemini
 coqui-acp-harness
 coqui-acp-history
 coqui-acp-hub

@@ -47,6 +47,7 @@ fn every_account_provider_is_listed_once_an_agents_own_with_its_agent_and_a_make
     for maker in [
         "anthropic_accounts",
         "openai_accounts",
+        "gemini_api_accounts",
         "litellm_accounts",
         "foundry_accounts",
         "api_gateway_accounts",
@@ -165,6 +166,28 @@ fn an_openai_key_is_made_by_openai_and_fits_codex() {
     let fits = fitting(&catalogs, &account, &info);
     assert!(fits.iter().any(|harness| harness == "codex"), "{fits:?}");
     assert!(fits.iter().all(|harness| harness != "claude"), "{fits:?}");
+}
+
+#[test]
+fn a_gemini_key_is_made_by_gemini_and_fits_the_programs_that_take_its_api() {
+    let config = config("");
+    let catalogs = Catalogs::new(&config);
+    let (made, _) = catalogs
+        .made("gemini-api-key")
+        .expect("the Gemini key kind");
+    assert_eq!(made.provider, "gemini_api_accounts");
+    assert_eq!(made.harness, None);
+
+    let account = account("gemini-api-key", None);
+    let info = catalogs.kind(&account).expect("its kind");
+    assert_eq!(info.provides, ["gemini-api"]);
+    let fits = fitting(&catalogs, &account, &info);
+    for harness in ["pi", "opencode"] {
+        assert!(fits.iter().any(|each| each == harness), "{fits:?}");
+    }
+    for harness in ["claude", "codex"] {
+        assert!(fits.iter().all(|each| each != harness), "{fits:?}");
+    }
 }
 
 #[test]

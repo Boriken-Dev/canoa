@@ -15,6 +15,7 @@ The terminal chat prints plain lines when you pass `--plain`, when TERM is dumb,
 
 ### Added
 
+- **A Gemini API key is an account of its own.** Add it under Accounts or with `canoa accounts add`, and Pi, OpenCode and any other program that takes the Gemini API can run on it, with the models the key can use.
 - **Copy the last reply from terminal chat.** `/copy` copies the agent's last reply as Markdown to the clipboard through OSC 52 (working over SSH and tmux) and `/copy code` copies its last code block; plain mode says it needs a terminal.
 - **Check usage, accounts and roles in terminal chat.** `/usage` shows each account's limits with bars, local refill times and key spending, `/accounts` lists account state and switches the current conversation's account where allowed, `/roles` inspects members and starts conversations on a role, role moves and questions show inline, and the status line warns when the tightest limit runs low.
 - **Open a terminal conversation on another screen.** Use `/open` to open the same shared conversation in the desktop app or on the web, or copy its link for your phone.
@@ -822,6 +823,7 @@ The terminal chat prints plain lines when you pass `--plain`, when TERM is dumb,
   before this needs `git add --renormalize .` or a fresh clone.
 
 ### Fixed
+- **A key whose balance is used up is marked as out of credit when the program reports only the words.** Other runs pass it over, and `canoa roles` says why.
 - **Long code lines and addresses in terminal chat copy without added line breaks.** Finished code blocks and single words wider than the window are handed to the terminal whole while finished prose still wraps at spaces, keeping span styles, list and quote indents, and the same breaks as while streaming.
 - **Pasting an image with Ctrl+V in the web app attaches it to the message.** The message box no longer consumes the paste key before the browser fires its paste event, in the page and in a conversation's own window, and unnamed clipboard images get numbered `Pasted image` names as on the desktop.
 - **A credit or usage refusal on a named agent is kept for its account, and `canoa roles` says when no credit is left.** A run started with `--agent` now records a low-credit refusal for the account across models and lifts it when a later turn ends well; `canoa roles` reports "no credit left" with the service's shortened words rather than only "refused".

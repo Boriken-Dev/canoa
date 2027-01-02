@@ -271,6 +271,11 @@ pub(crate) const INCLUDED: &[Included] = &[
         helper: None,
     },
     Included {
+        name: coqui_acp_gemini::LIBRARY,
+        library: coqui_acp_gemini::library,
+        helper: None,
+    },
+    Included {
         name: coqui_acp_openai::LIBRARY,
         library: coqui_acp_openai::library,
         helper: None,

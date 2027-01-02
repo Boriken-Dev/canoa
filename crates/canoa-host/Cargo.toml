@@ -87,6 +87,7 @@ clap.workspace = true
 coqui-acp = { workspace = true, features = ["secret"] }
 coqui-acp-api = { workspace = true, features = ["reader", "rpc"] }
 coqui-acp-anthropic.workspace = true
+coqui-acp-gemini.workspace = true
 coqui-acp-openai.workspace = true
 coqui-acp-litellm.workspace = true
 coqui-acp-openwebui.workspace = true
