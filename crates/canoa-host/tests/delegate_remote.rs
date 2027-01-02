@@ -575,10 +575,11 @@ fn a_link_lost_mid_task_ends_the_mirror_failed_and_never_completed() {
     far.host.stop();
     let status = convo.status(&session, &task, 20_000);
     assert_eq!(status["state"], "failed", "{status}");
+    // A host that stops ends its agents first, so its own word of that can arrive before the link is lost.
     assert!(
-        status["message"]
-            .as_str()
-            .is_some_and(|message| message.contains("link")),
+        status["message"].as_str().is_some_and(
+            |message| message.contains("link") || message.contains("connection ended")
+        ),
         "{status}"
     );
     drop(link);
